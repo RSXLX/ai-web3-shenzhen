@@ -45,14 +45,14 @@ async function main() {
   // ============================================
   console.log("2. 部署 PredictionMarket 合约...");
   const PredictionMarket = await ethers.getContractFactory("PredictionMarket");
-  const predictionMarket = await PredictionMarket.deploy(tokenAddress);
+  const predictionMarket = await PredictionMarket.deploy(tokenAddress, deployer.address);
   await predictionMarket.waitForDeployment();
 
   const marketAddress = await predictionMarket.getAddress();
   console.log("✅ PredictionMarket 部署成功!");
   console.log("   合约地址:", marketAddress);
-  console.log("   关联代币:", await predictionMarket.kmToken());
-  console.log("   平台费率:", await predictionMarket.platformFeeRate(), "basis points\n");
+  console.log("   关联代币:", await predictionMarket.kmarkToken());
+  console.log("   平台费率:", await predictionMarket.defaultPlatformFeeRate(), "basis points\n");
 
   // ============================================
   // 步骤 3: 初始化配置 (可选)
@@ -60,10 +60,10 @@ async function main() {
   console.log("3. 配置初始参数...");
 
   // 设置平台费率 (如果环境变量与默认值不同)
-  const currentFeeRate = await predictionMarket.platformFeeRate();
+  const currentFeeRate = await predictionMarket.defaultPlatformFeeRate();
   if (currentFeeRate.toString() !== INITIAL_PLATFORM_FEE_RATE) {
     console.log("   设置平台费率:", INITIAL_PLATFORM_FEE_RATE, "basis points");
-    const setFeeRateTx = await predictionMarket.setPlatformFeeRate(INITIAL_PLATFORM_FEE_RATE);
+    const setFeeRateTx = await predictionMarket.setDefaultPlatformFeeRate(INITIAL_PLATFORM_FEE_RATE);
     await setFeeRateTx.wait();
     console.log("   ✅ 平台费率已更新");
   }
@@ -93,7 +93,7 @@ async function main() {
   console.log("\n部署账户:", deployer.address);
   console.log("剩余余额:", ethers.formatEther(await ethers.provider.getBalance(deployer.address)), "BNB");
   console.log("\n配置参数:");
-  console.log("  平台费率:", await predictionMarket.platformFeeRate(), "basis points");
+  console.log("  平台费率:", await predictionMarket.defaultPlatformFeeRate(), "basis points");
   console.log("  最小下注:", ethers.formatEther(await predictionMarket.minBetAmount()), "KMARK");
   console.log("=========================================");
 
@@ -118,7 +118,7 @@ async function main() {
       PredictionMarket: {
         address: marketAddress,
         tokenAddress: tokenAddress,
-        platformFeeRate: Number(await predictionMarket.platformFeeRate()),
+        platformFeeRate: Number(await predictionMarket.defaultPlatformFeeRate()),
         minBetAmount: ethers.formatEther(await predictionMarket.minBetAmount()),
       },
     },
