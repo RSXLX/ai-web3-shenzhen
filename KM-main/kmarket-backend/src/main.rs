@@ -1,0 +1,158 @@
+use actix_web::{App, HttpServer, web, middleware};
+use actix_files::Files;
+use actix_cors::Cors;
+use tracing_subscriber;
+
+mod state;
+mod routes;
+mod repository;
+mod models;
+mod utils;
+mod risk_daemon;
+
+#[actix_web::main]
+async fn main() -> std::io::Result<()> {
+    dotenv::dotenv().ok();
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::from_default_env()
+                .add_directive(tracing::Level::INFO.into())
+        )
+        .init();
+
+    let app_state = state::AppState::new()
+        .await
+        .expect("Failed to initialize AppState");
+
+    let server_addr = std::env::var("SERVER_ADDR")
+        .unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+    tracing::info!("Server listening on http://{}", server_addr);
+
+    // 壁纸静态目录：可通过环境变量 WALLPAPER_DIR 覆盖；默认指向前端仓库中的资源目录
+    // 注意：默认目录名按现有路径拼写为 "wallpapaer"
+    let wallpaper_dir = std::env::var("WALLPAPER_DIR")
+        .unwrap_or_else(|_| "../fronted/lib/wallpapaer".to_string());
+
+    let _risk = risk_daemon::spawn_risk_daemon(app_state.clone());
+    HttpServer::new(move || {
+        let cors = Cors::default()
+            .allow_any_origin()
+            .allow_any_method()
+            .allow_any_header()
+            .max_age(3600);
+
+        App::new()
+            .app_data(web::Data::new(app_state.clone()))
+            .wrap(cors)
+            .wrap(middleware::Logger::default())
+            .wrap(middleware::Compress::default())
+            .route("/leaderboard", web::get().to(routes::leaderboard::alias_list))
+            .route("/leaderboard/{address}", web::get().to(routes::leaderboard::alias_one))
+            // 静态壁纸服务：直接映射文件系统目录到 /api/wallpaper
+            .service(
+                Files::new("/api/wallpaper", wallpaper_dir.clone())
+                    .prefer_utf8(true)
+                    .use_last_modified(true)
+            )
+            .service(
+                web::scope("/api/v1")
+                    .route("/markets", web::get().to(routes::markets::get_markets))
+                    .route("/markets", web::post().to(routes::markets::create_market))
+                    .route("/markets/{id}", web::get().to(routes::markets::get_market_detail))
+                    .route("/markets/{id}", web::delete().to(routes::markets::delete_market))
+                    .route("/markets/{id}", web::put().to(routes::markets::update_market_status))
+                    .route("/markets/{id}/stats", web::get().to(routes::markets::get_market_stats))
+                    .route("/markets/raw/by-market-id", web::get().to(routes::markets::get_market_raw_by_market_id))
+                    .route("/orders", web::post().to(routes::orders::create_order))
+                    .route("/orders/{id}", web::get().to(routes::orders::get_order))
+                    .route("/orders/{id}", web::put().to(routes::orders::update_order_status))
+                    .route("/orders/{id}", web::delete().to(routes::orders::delete_order))
+                    .route("/users/{address}/orders", web::get().to(routes::orders::get_user_orders))
+                    .route("/users/{address}/stats", web::get().to(routes::orders::get_user_stats))
+                    .route("/users", web::post().to(routes::users::create_user))
+                    .route("/users/{id}", web::get().to(routes::users::get_user))
+                    .route("/users/{id}", web::put().to(routes::users::update_user_email))
+                    .route("/users/{id}", web::delete().to(routes::users::delete_user))
+                    .route("/users/{address}/profile", web::get().to(routes::users::get_user_profile))
+                    .route("/users/{address}/profile", web::put().to(routes::users::update_user_profile))
+                    // Leaderboard
+                    .route("/leaderboard", web::get().to(routes::leaderboard::list))
+                    .route("/leaderboard/{address}", web::get().to(routes::leaderboard::get_one))
+                    .route("/sports/fixtures", web::get().to(routes::sports::get_fixtures))
+                    .route("/sports/live/scores", web::post().to(routes::sports_live::post_scores))
+                    .route("/sports/live/odds", web::post().to(routes::sports_live::post_odds))
+                    .route("/sports/live/events", web::post().to(routes::sports_live::post_events))
+                    .route("/sports/live/finish", web::post().to(routes::sports_live::post_finish))
+                    .route("/sports/live/stream", web::get().to(routes::sports_live::stream))
+                    .route("/sports/live/view", web::get().to(routes::sports_live::view))
+                    .route("/sports/live/odds/random", web::get().to(routes::sports_live::get_random_odds))
+                    .route("/sports/history/odds", web::get().to(routes::sports_live::get_history_odds))
+                    .route("/odds_ticks/history", web::get().to(routes::sports_live::get_odds_ticks_history))
+                    .route("/odds_ticks/latest", web::get().to(routes::sports_live::get_odds_ticks_latest))
+                    .route("/sports/live/sim/start", web::post().to(routes::sports_live::sim_start))
+                    .route("/sports/live/sim/stop", web::post().to(routes::sports_live::sim_stop))
+                    .route("/admin/auth/login", web::post().to(routes::admin_auth::login))
+                    // Admin markets
+                    .route("/admin/markets", web::get().to(routes::admin_markets::list_markets))
+                    .route("/admin/markets", web::post().to(routes::admin_markets::create_market))
+                    .route("/admin/markets/{id}", web::put().to(routes::admin_markets::update_market))
+                    .route("/admin/markets/{id}/deactivate", web::post().to(routes::admin_markets::deactivate_market))
+                    .route("/admin/markets/dedupe", web::post().to(|state: web::Data<state::AppState>, body: web::Json<routes::admin_maintenance::DedupeBody>, req: actix_web::HttpRequest| async move { routes::admin_maintenance::dedupe_markets(state, body, req).await }))
+                    .service(routes::admin_maintenance::inspect_markets)
+                    .route("/admin/markets/{id}/settle", web::post().to(routes::admin_markets::settle_market))
+                    .route("/admin/markets/{id}/bind_onchain", web::post().to(routes::admin_markets::bind_onchain))
+                    .route("/admin/markets/binding-suggestions", web::get().to(routes::admin_markets::binding_suggestions))
+                    // Admin NBA import
+                    .route("/admin/nba/teams/import", web::post().to(routes::admin_nba::import_teams))
+                    .route("/admin/nba/players/import", web::post().to(routes::admin_nba::import_players))
+                    .route("/admin/nba/teams/resolve", web::get().to(routes::admin_nba::resolve_teams))
+                    .route("/admin/nba/import/stats", web::get().to(routes::admin_nba::import_stats))
+                    .route("/admin/nba/simulate-market", web::post().to(routes::admin_nba::simulate_market))
+                    
+                    // Admin orders
+                    .route("/admin/orders", web::get().to(routes::admin_orders::list_orders))
+                    .route("/admin/orders/{id}", web::get().to(routes::admin_orders::get_order_detail))
+                    .route("/admin/orders/{id}/cancel", web::post().to(routes::admin_orders::cancel_order))
+                    .route("/admin/orders/{id}/settle", web::post().to(routes::admin_orders::settle_order))
+                    // Admin users
+                    .route("/admin/users", web::get().to(routes::admin_users::list_users))
+                    .route("/admin/users/{id}", web::get().to(routes::admin_users::get_user_detail))
+                    .route("/admin/users/{id}/status", web::put().to(routes::admin_users::update_user_status))
+                    .route("/admin/users/{id}/blacklist", web::post().to(routes::admin_users::set_blacklist))
+                    .route("/admin/users/{id}/whitelist", web::post().to(routes::admin_users::set_whitelist))
+                    .route("/admin/users/{id}/stats", web::get().to(routes::admin_users::get_user_stats))
+                    // Admin audit
+                    .route("/admin/audit", web::get().to(routes::admin_audit::list_audit))
+                    // Admin carousel
+                    .route("/admin/carousel", web::get().to(routes::admin_carousel::list_items))
+                    .route("/admin/carousel", web::post().to(routes::admin_carousel::create_item))
+                    .route("/admin/carousel/{id}", web::put().to(routes::admin_carousel::update_item))
+                    .route("/admin/carousel/{id}", web::delete().to(routes::admin_carousel::delete_item))
+                    .route("/payments/x402/intents", web::post().to(routes::payments_x402::create_intent))
+                    .route("/payments/x402/status", web::get().to(routes::payments_x402::get_intent_status))
+                    // Wallet ledger persistence
+                    .route("/wallet-ledger", web::post().to(routes::wallet_ledger::store_wallet_ledger))
+                    // Wallet balances snapshot persistence
+                    .route("/wallet/balances", web::post().to(routes::wallet_balance::store_wallet_balances))
+                    // Wallet balances pull from RPC (server-side)
+                    .route("/wallet/balances/pull", web::post().to(routes::wallet_balance::pull_wallet_balances))
+                    .route("/wallet/balances/pull-evm", web::post().to(routes::wallet_balance::pull_wallet_balances_evm))
+                    .route("/wallet/balances/{address}", web::get().to(routes::wallet_balance::get_wallet_balances))
+                    // 兼容输出：前端 database.ts 对齐结构
+                    .service(
+                        web::scope("/compat")
+                            .route("/markets", web::get().to(routes::compat::get_frontend_markets))
+                            .route("/users/{address}/positions", web::get().to(routes::compat::get_frontend_positions))
+                            .route("/positions", web::post().to(routes::compat::create_frontend_position))
+                            .route("/positions/close", web::post().to(routes::compat::close_frontend_position))
+                            .route("/markets/resolve", web::post().to(routes::compat::resolve_market_compat))
+                            .route("/positions/claim", web::post().to(routes::compat::claim_position_compat))
+                    )
+            )
+            .route("/health", web::get().to(routes::health::health_check))
+    })
+    .bind(&server_addr)?
+    .run()
+    .await
+}

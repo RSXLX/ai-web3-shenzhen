@@ -1,0 +1,467 @@
+use actix_web::{web, HttpResponse, Result, HttpRequest};
+use serde::Deserialize;
+use sqlx::Row;
+
+use crate::state::AppState;
+use crate::utils::response::ApiResponse;
+use bigdecimal::ToPrimitive;
+
+#[derive(Deserialize)]
+pub struct AdminMarketsQuery {
+    pub page: Option<i64>,
+    pub limit: Option<i64>,
+    pub status: Option<String>,
+    pub q: Option<String>,
+}
+
+pub async fn list_markets(req: HttpRequest, state: web::Data<AppState>, query: web::Query<AdminMarketsQuery>) -> Result<HttpResponse> {
+    // auth guard
+    let _actor = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let page = query.page.unwrap_or(1).max(1);
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let offset = (page - 1) * limit;
+
+    let mut count_sql = String::from("SELECT COUNT(*) AS total FROM markets");
+    let mut idx = 1;
+    let mut has_where = false;
+    if let Some(status) = &query.status {
+        if !has_where { count_sql.push_str(" WHERE "); has_where = true; } else { count_sql.push_str(" AND "); }
+        count_sql.push_str(&format!("status = ${}", idx));
+        idx += 1;
+    }
+    if let Some(_q) = &query.q {
+        if !has_where { count_sql.push_str(" WHERE "); has_where = true; } else { count_sql.push_str(" AND "); }
+        count_sql.push_str(&format!("(title ILIKE ${} OR option_a ILIKE ${} OR option_b ILIKE ${})", idx, idx + 1, idx + 2));
+        idx += 3;
+    }
+    let mut qc = sqlx::query(&count_sql);
+    if let Some(status) = &query.status { qc = qc.bind(status); }
+    if let Some(q) = &query.q { let pat = format!("%{}%", q); qc = qc.bind(pat.clone()).bind(pat.clone()).bind(pat); }
+    let row = qc.fetch_one(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let total: i64 = row.try_get("total").unwrap_or(0);
+
+    let mut data_sql = String::from(
+        "SELECT id, market_id, title, description, option_a, option_b, start_time, end_time, status, winning_option, odds_home_bps, odds_away_bps, total_bets, total_volume FROM markets"
+    );
+    let mut idx2 = 1;
+    let mut has_where2 = false;
+    if let Some(status) = &query.status {
+        if !has_where2 { data_sql.push_str(" WHERE "); has_where2 = true; } else { data_sql.push_str(" AND "); }
+        data_sql.push_str(&format!("status = ${}", idx2));
+        idx2 += 1;
+    }
+    if let Some(_q) = &query.q {
+        if !has_where2 { data_sql.push_str(" WHERE "); has_where2 = true; } else { data_sql.push_str(" AND "); }
+        data_sql.push_str(&format!("(title ILIKE ${} OR option_a ILIKE ${} OR option_b ILIKE ${})", idx2, idx2 + 1, idx2 + 2));
+        idx2 += 3;
+    }
+    data_sql.push_str(&format!(" ORDER BY start_time DESC LIMIT ${} OFFSET ${}", idx2, idx2 + 1));
+    let mut qd = sqlx::query(&data_sql);
+    if let Some(status) = &query.status { qd = qd.bind(status); }
+    if let Some(q) = &query.q { let pat = format!("%{}%", q); qd = qd.bind(pat.clone()).bind(pat.clone()).bind(pat); }
+    qd = qd.bind(limit).bind(offset);
+    let rows = qd.fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    let items: Vec<serde_json::Value> = rows.into_iter().map(|row| {
+        serde_json::json!({
+            "id": row.try_get::<i64, _>("id").unwrap_or_default(),
+            "market_id": row.try_get::<i64, _>("market_id").unwrap_or_default(),
+            "title": row.try_get::<String, _>("title").unwrap_or_default(),
+            "description": row.try_get::<Option<String>, _>("description").ok().flatten(),
+            "option_a": row.try_get::<String, _>("option_a").unwrap_or_default(),
+            "option_b": row.try_get::<String, _>("option_b").unwrap_or_default(),
+            "start_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("start_time").ok(),
+            "end_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("end_time").ok(),
+            "status": row.try_get::<String, _>("status").unwrap_or_default(),
+            "winning_option": row.try_get::<Option<i16>, _>("winning_option").ok().flatten(),
+            "odds_home_bps": row.try_get::<Option<i32>, _>("odds_home_bps").ok().flatten(),
+            "odds_away_bps": row.try_get::<Option<i32>, _>("odds_away_bps").ok().flatten(),
+            "total_bets": row.try_get::<Option<i32>, _>("total_bets").ok().flatten(),
+            "total_volume": row.try_get::<Option<bigdecimal::BigDecimal>, _>("total_volume").ok().flatten(),
+        })
+    }).collect();
+
+    let body = serde_json::json!({
+        "items": items,
+        "pagination": { "page": page, "limit": limit, "total": total, "totalPages": ((total + limit - 1) / limit) }
+    });
+    Ok(HttpResponse::Ok().json(ApiResponse::success(body)))
+}
+
+#[derive(Deserialize)]
+pub struct CreateAdminMarket {
+    pub market_id: i64,
+    pub title: String,
+    pub description: Option<String>,
+    pub option_a: String,
+    pub option_b: String,
+    pub start_time: chrono::DateTime<chrono::Utc>,
+    pub end_time: chrono::DateTime<chrono::Utc>,
+    pub status: String,
+    pub odds_home_bps: Option<i32>,
+    pub odds_away_bps: Option<i32>,
+    pub home_code: Option<i32>,
+    pub away_code: Option<i32>,
+    pub home_name: Option<String>,
+    pub away_name: Option<String>,
+}
+
+pub async fn create_market(req: HttpRequest, state: web::Data<AppState>, payload: web::Json<CreateAdminMarket>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let p = payload.into_inner();
+    if p.end_time <= p.start_time { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_time", "end_time must be after start_time"))); }
+    if !["pending","active","settled","cancelled"].contains(&p.status.as_str()) {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_status", "status must be one of pending/active/settled/cancelled")));
+    }
+
+    // auto-complete from nba_teams when possible
+    let mut home_code = p.home_code;
+    let mut away_code = p.away_code;
+    let mut home_name = p.home_name.clone();
+    let mut away_name = p.away_name.clone();
+    if home_code.is_none() || home_name.as_ref().map(|s| s.is_empty()).unwrap_or(true) {
+        let abbr = home_name.as_ref().map(|s| s.trim().to_uppercase()).unwrap_or_default();
+        let like = home_name.as_ref().map(|s| format!("%{}%", s.trim())).unwrap_or("%".to_string());
+        if let Ok(row) = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE abbreviation = $1 OR full_name ILIKE $2 LIMIT 1")
+            .bind(abbr)
+            .bind(like)
+            .fetch_optional(&state.db_pool).await {
+            if let Some(r) = row {
+                home_code = Some(r.try_get::<i32,_>("team_id").unwrap_or(0));
+                home_name = Some(r.try_get::<String,_>("full_name").unwrap_or_else(|_| home_name.clone().unwrap_or_else(|| "Home".to_string())));
+            }
+        }
+    }
+    if away_code.is_none() || away_name.as_ref().map(|s| s.is_empty()).unwrap_or(true) {
+        let abbr = away_name.as_ref().map(|s| s.trim().to_uppercase()).unwrap_or_default();
+        let like = away_name.as_ref().map(|s| format!("%{}%", s.trim())).unwrap_or("%".to_string());
+        if let Ok(row) = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE abbreviation = $1 OR full_name ILIKE $2 LIMIT 1")
+            .bind(abbr)
+            .bind(like)
+            .fetch_optional(&state.db_pool).await {
+            if let Some(r) = row {
+                away_code = Some(r.try_get::<i32,_>("team_id").unwrap_or(0));
+                away_name = Some(r.try_get::<String,_>("full_name").unwrap_or_else(|_| away_name.clone().unwrap_or_else(|| "Away".to_string())));
+            }
+        }
+    }
+    let rec = sqlx::query(
+        r#"INSERT INTO markets (market_id, title, description, option_a, option_b, start_time, end_time, status, odds_home_bps, odds_away_bps, home_code, away_code, home_name, away_name, market_address)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+           RETURNING id"#
+    )
+        .bind(p.market_id)
+        .bind(&p.title)
+        .bind(&p.description)
+        .bind(&p.option_a)
+        .bind(&p.option_b)
+        .bind(p.start_time)
+        .bind(p.end_time)
+        .bind(&p.status)
+        .bind(p.odds_home_bps)
+        .bind(p.odds_away_bps)
+        .bind(home_code)
+        .bind(away_code)
+        .bind(home_name)
+        .bind(away_name)
+        .bind(format!("market_{}", p.market_id))
+        .fetch_one(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let id: i64 = rec.try_get("id").unwrap_or_default();
+
+    // Audit
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+        .bind(actor_id)
+        .bind("admin.market_create")
+        .bind("markets")
+        .bind(id)
+        .bind(serde_json::json!({"market_id": p.market_id, "title": p.title}))
+        .execute(&state.db_pool)
+        .await;
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id}))))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateAdminMarket {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub option_a: Option<String>,
+    pub option_b: Option<String>,
+    pub start_time: Option<chrono::DateTime<chrono::Utc>>,
+    pub end_time: Option<chrono::DateTime<chrono::Utc>>,
+    pub status: Option<String>,
+    pub odds_home_bps: Option<i32>,
+    pub odds_away_bps: Option<i32>,
+    pub home_code: Option<i32>,
+    pub away_code: Option<i32>,
+    pub home_name: Option<String>,
+    pub away_name: Option<String>,
+}
+
+pub async fn update_market(req: HttpRequest, state: web::Data<AppState>, path: web::Path<i64>, payload: web::Json<UpdateAdminMarket>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let id = path.into_inner();
+    let p = payload.into_inner();
+    let mut sets: Vec<String> = Vec::new();
+    let mut binds: Vec<serde_json::Value> = Vec::new();
+
+    macro_rules! push_set { ($field:expr, $val:expr) => {{ sets.push(format!("{} = ${}", $field, sets.len() + 1)); binds.push(serde_json::json!($val)); }} }
+
+    if let Some(v) = p.title { push_set!("title", v); }
+    if let Some(v) = p.description { push_set!("description", v); }
+    if let Some(v) = p.option_a { push_set!("option_a", v); }
+    if let Some(v) = p.option_b { push_set!("option_b", v); }
+    if let Some(v) = p.start_time { push_set!("start_time", v); }
+    if let Some(v) = p.end_time { push_set!("end_time", v); }
+    if let Some(v) = p.status { push_set!("status", v); }
+    if let Some(v) = p.odds_home_bps { push_set!("odds_home_bps", v); }
+    if let Some(v) = p.odds_away_bps { push_set!("odds_away_bps", v); }
+    let mut home_code = p.home_code;
+    let mut away_code = p.away_code;
+    let mut home_name = p.home_name.clone();
+    let mut away_name = p.away_name.clone();
+    if home_code.is_none() && home_name.is_some() {
+        let abbr = home_name.as_ref().map(|s| s.trim().to_uppercase()).unwrap_or_default();
+        let like = home_name.as_ref().map(|s| format!("%{}%", s.trim())).unwrap_or("%".to_string());
+        if let Ok(row) = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE abbreviation = $1 OR full_name ILIKE $2 LIMIT 1")
+            .bind(abbr)
+            .bind(like)
+            .fetch_optional(&state.db_pool).await {
+            if let Some(r) = row {
+                home_code = Some(r.try_get::<i32,_>("team_id").unwrap_or(0));
+                home_name = Some(r.try_get::<String,_>("full_name").unwrap_or_else(|_| home_name.clone().unwrap_or_else(|| "Home".to_string())));
+            }
+        }
+    }
+    if away_code.is_none() && away_name.is_some() {
+        let abbr = away_name.as_ref().map(|s| s.trim().to_uppercase()).unwrap_or_default();
+        let like = away_name.as_ref().map(|s| format!("%{}%", s.trim())).unwrap_or("%".to_string());
+        if let Ok(row) = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE abbreviation = $1 OR full_name ILIKE $2 LIMIT 1")
+            .bind(abbr)
+            .bind(like)
+            .fetch_optional(&state.db_pool).await {
+            if let Some(r) = row {
+                away_code = Some(r.try_get::<i32,_>("team_id").unwrap_or(0));
+                away_name = Some(r.try_get::<String,_>("full_name").unwrap_or_else(|_| away_name.clone().unwrap_or_else(|| "Away".to_string())));
+            }
+        }
+    }
+    if let Some(v) = home_code { push_set!("home_code", v); }
+    if let Some(v) = away_code { push_set!("away_code", v); }
+    if let Some(v) = home_name { push_set!("home_name", v); }
+    if let Some(v) = away_name { push_set!("away_name", v); }
+
+    if sets.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("no_fields", "no fields to update"))); }
+    let mut sql = format!("UPDATE markets SET {} WHERE id = ${} RETURNING id", sets.join(", "), sets.len() + 1);
+    let mut q = sqlx::query(&sql);
+    for v in binds {
+        q = match v {
+            serde_json::Value::String(s) => q.bind(s),
+            serde_json::Value::Number(n) => {
+                if let Some(i) = n.as_i64() { q.bind(i) } else if let Some(f) = n.as_f64() { q.bind(f) } else { q.bind(n.to_string()) }
+            },
+            serde_json::Value::Bool(b) => q.bind(b),
+            _ => {
+                // Attempt common types
+                if let Some(dt) = v.as_str() { q.bind(dt.to_string()) } else { q.bind(serde_json::to_string(&v).unwrap_or_default()) }
+            }
+        };
+    }
+    q = q.bind(id);
+    let rec = q.fetch_one(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let rid: i64 = rec.try_get("id").unwrap_or(id);
+
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id) VALUES ($1, $2, $3, $4)")
+        .bind(actor_id)
+        .bind("admin.market_update")
+        .bind("markets")
+        .bind(rid)
+        .execute(&state.db_pool)
+        .await;
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": rid}))))
+}
+
+pub async fn deactivate_market(req: HttpRequest, state: web::Data<AppState>, path: web::Path<i64>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let id = path.into_inner();
+    let rec = sqlx::query("UPDATE markets SET status = 'cancelled' WHERE id = $1 RETURNING id")
+        .bind(id)
+        .fetch_one(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let rid: i64 = rec.try_get("id").unwrap_or(id);
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id) VALUES ($1, $2, $3, $4)")
+        .bind(actor_id)
+        .bind("admin.market_deactivate")
+        .bind("markets")
+        .bind(rid)
+        .execute(&state.db_pool)
+        .await;
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": rid, "status": "cancelled"}))))
+}
+
+#[derive(Deserialize)]
+pub struct SettleAdminMarket { pub winning_option: i16, pub resolved_at: Option<chrono::DateTime<chrono::Utc>> }
+
+pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: web::Path<i64>, payload: web::Json<SettleAdminMarket>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let id = path.into_inner();
+    let p = payload.into_inner();
+    let resolved_at = p.resolved_at.unwrap_or_else(|| chrono::Utc::now());
+    let rec = sqlx::query("UPDATE markets SET status = 'settled', winning_option = $1, resolved_at = $2 WHERE id = $3 RETURNING id")
+        .bind(p.winning_option)
+        .bind(resolved_at)
+        .bind(id)
+        .fetch_one(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let rid: i64 = rec.try_get("id").unwrap_or(id);
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id) VALUES ($1, $2, $3, $4)")
+        .bind(actor_id)
+        .bind("admin.market_settle")
+        .bind("markets")
+        .bind(rid)
+        .execute(&state.db_pool)
+        .await;
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": rid, "status": "settled"}))))
+}
+
+#[derive(Deserialize)]
+pub struct SettleAndOrdersPayload { pub winning_option: Option<i16>, pub resolved_at: Option<chrono::DateTime<chrono::Utc>> }
+
+pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppState>, path: web::Path<i64>, payload: web::Json<SettleAndOrdersPayload>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let id = path.into_inner();
+    let p = payload.into_inner();
+    let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let market_row = sqlx::query("SELECT winning_option FROM markets WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let mut winning = market_row.and_then(|r| r.try_get::<Option<i16>, _>("winning_option").ok()).flatten();
+    if winning.is_none() { winning = p.winning_option; }
+    let resolved_at = p.resolved_at.unwrap_or_else(|| chrono::Utc::now());
+    let _ = sqlx::query("UPDATE markets SET status = 'settled', winning_option = $1, resolved_at = $2 WHERE id = $3")
+        .bind(winning.unwrap_or(1))
+        .bind(resolved_at)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let ords = sqlx::query("SELECT id, user_id, amount, odds, option FROM orders WHERE market_id = $1 AND status = 'placed'")
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let mut settled_count: i64 = 0;
+    let mut total_pnl: f64 = 0.0;
+    for r in ords {
+        let oid: i64 = r.try_get("id").unwrap_or_default();
+        let uid: i64 = r.try_get("user_id").unwrap_or_default();
+        let amount_dec: bigdecimal::BigDecimal = r.try_get("amount").unwrap_or_else(|_| bigdecimal::BigDecimal::from(0));
+        let amount = amount_dec.to_f64().unwrap_or(0.0);
+        let odds_dec: bigdecimal::BigDecimal = r.try_get("odds").unwrap_or_else(|_| bigdecimal::BigDecimal::from(1));
+        let odds = odds_dec.to_f64().unwrap_or(1.0);
+        let option: i16 = r.try_get("option").unwrap_or(0);
+        let is_win = winning.map(|w| w == option).unwrap_or(false);
+        let close_price = if is_win { amount * odds } else { 0.0 };
+        let close_pnl = close_price - amount;
+        let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
+            .bind(resolved_at)
+            .bind(close_price)
+            .bind(close_pnl)
+            .bind(oid)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        let _ = sqlx::query("UPDATE users SET total_pnl = COALESCE(total_pnl, 0) + $1 WHERE id = $2")
+            .bind(close_pnl)
+            .bind(uid)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+            .bind(actor_id)
+            .bind("admin.order_settle_batch")
+            .bind("orders")
+            .bind(oid)
+            .bind(serde_json::json!({"close_price": close_price, "close_pnl": close_pnl, "winning_option": winning, "option": option }))
+            .execute(&mut *tx)
+            .await;
+        settled_count += 1;
+        total_pnl += close_pnl;
+    }
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+        .bind(actor_id)
+        .bind("admin.market_settle_and_orders")
+        .bind("markets")
+        .bind(id)
+        .bind(serde_json::json!({"settled_count": settled_count, "total_pnl": total_pnl}))
+        .execute(&mut *tx)
+        .await;
+    tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "settled_orders": settled_count, "total_pnl": total_pnl}))))
+}
+
+#[derive(Deserialize)]
+pub struct BindOnchainPayload { pub onchain_market_id: i64, pub contract_address: String, pub state: Option<i32> }
+
+pub async fn bind_onchain(req: HttpRequest, state: web::Data<AppState>, path: web::Path<i64>, payload: web::Json<BindOnchainPayload>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let id = path.into_inner();
+    let p = payload.into_inner();
+    if p.onchain_market_id <= 0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_onchain_id", "onchain_market_id must be positive"))); }
+    if p.contract_address.trim().is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_address", "contract_address is required"))); }
+
+    let rec = sqlx::query(
+        r#"UPDATE markets SET market_id = $1, market_address = $2, state = COALESCE($3, state), close_time = COALESCE(close_time, end_time) WHERE id = $4 RETURNING id"#
+    )
+        .bind(p.onchain_market_id)
+        .bind(p.contract_address.clone())
+        .bind(p.state)
+        .bind(id)
+        .fetch_one(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let rid: i64 = rec.try_get("id").unwrap_or(id);
+
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+        .bind(actor_id)
+        .bind("admin.market_bind_onchain")
+        .bind("markets")
+        .bind(rid)
+        .bind(serde_json::json!({"onchain_market_id": p.onchain_market_id, "contract_address": p.contract_address.clone(), "state": p.state}))
+        .execute(&state.db_pool)
+        .await;
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": rid, "market_id": p.onchain_market_id, "market_address": p.contract_address}))))
+}
+
+#[derive(Deserialize)]
+pub struct BindingSuggestionsQuery { pub limit: Option<i64> }
+
+pub async fn binding_suggestions(req: HttpRequest, state: web::Data<AppState>, query: web::Query<BindingSuggestionsQuery>) -> Result<HttpResponse> {
+    let _actor = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let rows = sqlx::query(
+        r#"SELECT id, market_id, title, option_a, option_b, start_time, end_time FROM markets WHERE (market_address IS NULL OR market_address = '' OR market_address LIKE 'market_%') ORDER BY start_time DESC LIMIT $1"#
+    )
+        .bind(limit)
+        .fetch_all(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let items: Vec<serde_json::Value> = rows.into_iter().map(|row| serde_json::json!({
+        "id": row.try_get::<i64, _>("id").unwrap_or_default(),
+        "market_id": row.try_get::<i64, _>("market_id").unwrap_or_default(),
+        "title": row.try_get::<String, _>("title").unwrap_or_default(),
+        "option_a": row.try_get::<String, _>("option_a").unwrap_or_default(),
+        "option_b": row.try_get::<String, _>("option_b").unwrap_or_default(),
+        "start_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("start_time").ok(),
+        "end_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("end_time").ok()
+    })).collect();
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"items": items, "count": items.len()}))))
+}

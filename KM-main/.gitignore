@@ -1,0 +1,26 @@
+# Anchor build artifacts
+anchor/**/target/
+anchor/**/test-ledger/
+
+# Next.js/Node artifacts (fallback at repo root)
+fronted/node_modules/
+fronted/.next/
+fronted/out/
+fronted/coverage/
+
+# Rust build artifacts
+kmarket-backend/target/
+
+# IDE/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+
+# Env files
+*.env
+.env*.local

@@ -1,0 +1,173 @@
+'use client';
+
+import React from 'react';
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import apiClient from '@/lib/apiClient';
+import { useWallet } from '@solana/wallet-adapter-react';
+import { LiveOddsChart } from '@/components/sports/LiveOddsChart';
+
+type ViewData = {
+  ok: boolean;
+  fixture_id: string;
+  title?: string;
+  teams?: { home?: { name?: string; }; away?: { name?: string; } };
+  homeScore?: number;
+  awayScore?: number;
+  finishedAt?: string | number | null;
+  resultCode?: 'home' | 'away' | 'draw' | null;
+  winningOption?: 'home' | 'away' | 'draw' | null;
+  highlights?: string[];
+  status?: string;
+};
+
+export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hookData?: any }) {
+  const [loading, setLoading] = React.useState<boolean>(true);
+  const [view, setView] = React.useState<ViewData | null>(null);
+  const [positions, setPositions] = React.useState<any[]>([]);
+  const [claiming, setClaiming] = React.useState<number | null>(null);
+  const [history, setHistory] = React.useState<Array<{ t: number; ts: number; home: number; away: number }>>([]);
+  const wallet = useWallet();
+
+  const loadAll = React.useCallback(async () => {
+    if (!fixtureId) return;
+    setLoading(true);
+    try {
+      const v = await apiClient.get('/api/v1/sports/live/view', { query: { fixture_id: String(fixtureId) }, timeoutMs: 8000 });
+      setView(v as ViewData);
+      try {
+        const h = await apiClient.get('/api/v1/sports/history/odds', { query: { fixture_id: String(fixtureId), limit: 20000 }, timeoutMs: 15000 });
+        const arr = Array.isArray(h?.series) ? h.series : [];
+        const series = arr.map((p: any, i: number) => ({ t: i + 1, ts: (new Date(p.ts)).getTime(), home: Number(p.home || 0), away: Number(p.away || 0) }));
+        setHistory(series);
+      } catch {}
+      if (wallet.publicKey) {
+        const list = await apiClient.get('/api/positions', { query: { wallet_address: wallet.publicKey.toBase58(), fixture_id: String(fixtureId), limit: 100 }, timeoutMs: 10000 });
+        const arr = Array.isArray(list?.positions) ? list.positions : [];
+        setPositions(arr);
+      } else {
+        setPositions([]);
+      }
+    } catch (e) {
+    } finally {
+      setLoading(false);
+    }
+  }, [fixtureId, wallet.publicKey]);
+
+  React.useEffect(() => { loadAll(); }, [loadAll]);
+
+  const settled = positions.filter(p => Number(p.status) === 2);
+
+  const claim = async (orderId: number) => {
+    if (!wallet.publicKey) return;
+    try {
+      setClaiming(orderId);
+      await apiClient.post('/api/positions/claim', { order_id: orderId, wallet_address: wallet.publicKey.toBase58() }, { timeoutMs: 12000 });
+      await loadAll();
+      alert('领取成功');
+    } catch (e: any) {
+      alert(e?.message || '领取失败');
+    } finally {
+      setClaiming(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <Card className="mt-4">
+        <CardContent className="p-6 text-center text-muted-foreground">加载赛后数据...</CardContent>
+      </Card>
+    );
+  }
+
+  const home = view?.teams?.home?.name || 'Home';
+  const away = view?.teams?.away?.name || 'Away';
+  const hs = Number(view?.homeScore || 0);
+  const as = Number(view?.awayScore || 0);
+  const finished = view?.finishedAt ? (() => { try { return new Date(view!.finishedAt as any).toLocaleString(); } catch { return String(view!.finishedAt); } })() : '';
+
+  return (
+    <div className="mt-4 space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-center text-lg">比赛结束</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center justify-center gap-8">
+            <div className="text-center">
+              <div className="text-sm text-muted-foreground">{home}</div>
+              <div className="text-2xl font-semibold">{hs}</div>
+            </div>
+            <div className="text-center text-muted-foreground">—</div>
+            <div className="text-center">
+              <div className="text-sm text-muted-foreground">{away}</div>
+              <div className="text-2xl font-semibold">{as}</div>
+            </div>
+          </div>
+          <div className="mt-2 text-center text-xs text-muted-foreground">结束时间：{finished || '-'}</div>
+          {view?.winningOption && (
+            <div className="mt-2 text-center text-sm">胜方：{view.winningOption === 'home' ? home : view.winningOption === 'away' ? away : '平局'}</div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">我的结算</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {(!wallet.publicKey) && (
+            <div className="text-sm text-muted-foreground">请先连接钱包查看结算</div>
+          )}
+          {(wallet.publicKey && !settled.length) && (
+            <div className="text-sm text-muted-foreground">暂无已结算订单</div>
+          )}
+          {wallet.publicKey && settled.length > 0 && (
+            <div className="space-y-3">
+              {settled.map((p) => (
+                <div key={p.id} className="flex items-center justify-between border rounded p-3 text-sm">
+                  <div className="flex-1">
+                    <div className="font-medium">订单 #{p.id}</div>
+                    <div className="text-muted-foreground text-xs">金额 {p.amount} / 返还 {p.close_price ?? p.payout_expected ?? '-'} / 队伍 {p.selected_team === 1 ? home : away}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" disabled={claiming === Number(p.id)} onClick={() => claim(Number(p.id))}>{claiming === Number(p.id) ? '领取中...' : '领取'}</Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">复盘</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {(history?.length || 0) > 0 ? (
+            <LiveOddsChart
+              homeCode={String(hookData?.matchData?.teams?.home?.code || 'HOME')}
+              awayCode={String(hookData?.matchData?.teams?.away?.code || 'AWAY')}
+              data={history}
+              liquidation={Number(hookData?.matchData?.odds?.liquidation || 0)}
+              selectedTeam={hookData?.matchData?.wager?.selectedTeam || null}
+            />
+          ) : hookData?.liveChartData?.length > 0 ? (
+            <LiveOddsChart
+              homeCode={String(hookData.matchData?.teams?.home?.code || 'HOME')}
+              awayCode={String(hookData.matchData?.teams?.away?.code || 'AWAY')}
+              data={hookData.liveChartData}
+              liquidation={Number(hookData.matchData?.odds?.liquidation || 0)}
+              selectedTeam={hookData.matchData?.wager?.selectedTeam || null}
+            />
+          ) : (
+            <div className="text-sm text-muted-foreground">暂无可用的赔率走势数据。</div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export default PostMatchView

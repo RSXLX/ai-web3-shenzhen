@@ -1,0 +1,187 @@
+use actix_web::{web, HttpResponse, Result};
+use serde::Deserialize;
+use sqlx::Row;
+use sqlx::QueryBuilder;
+
+use crate::state::AppState;
+use crate::utils::response::ApiResponse;
+
+#[derive(Deserialize)]
+pub struct FixturesQuery {
+    pub status: Option<String>,
+    pub sport: Option<String>,
+    pub league: Option<String>,
+    pub q: Option<String>,
+    pub team: Option<String>,
+    pub page: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+pub async fn get_fixtures(state: web::Data<AppState>, query: web::Query<FixturesQuery>) -> Result<HttpResponse> {
+    let page = query.page.unwrap_or(1).max(1);
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let offset = (page - 1) * limit;
+
+    let mut qb_count = QueryBuilder::<sqlx::Postgres>::new("SELECT COUNT(*) as total FROM markets");
+    let mut has_where = false;
+    if let Some(status) = &query.status {
+        let s = status.to_lowercase();
+        if !has_where { qb_count.push(" WHERE "); has_where = true; } else { qb_count.push(" AND "); }
+        match s.as_str() {
+            "final" => { qb_count.push("status IN ('settled','cancelled','closed')"); }
+            "live" => { qb_count.push("status = ").push_bind("active"); }
+            "pre" => { qb_count.push("status = ").push_bind("pending"); }
+            _ => { qb_count.push("status = ").push_bind(status); }
+        }
+    }
+    if let Some(sport) = &query.sport {
+        if !has_where { qb_count.push(" WHERE "); has_where = true; } else { qb_count.push(" AND "); }
+        qb_count.push("sport = ").push_bind(sport);
+    }
+    if let Some(league) = &query.league {
+        if !has_where { qb_count.push(" WHERE "); has_where = true; } else { qb_count.push(" AND "); }
+        qb_count.push("league = ").push_bind(league);
+    }
+    if let Some(q) = &query.q {
+        if !has_where { qb_count.push(" WHERE "); has_where = true; } else { qb_count.push(" AND "); }
+        let pat = format!("%{}%", q);
+        let pat2 = pat.clone();
+        let pat3 = pat.clone();
+        qb_count.push("(title ILIKE ")
+            .push_bind(pat)
+            .push(" OR home_name ILIKE ")
+            .push_bind(pat2)
+            .push(" OR away_name ILIKE ")
+            .push_bind(pat3)
+            .push(")");
+    }
+    if let Some(team) = &query.team {
+        if !has_where { qb_count.push(" WHERE "); has_where = true; } else { qb_count.push(" AND "); }
+        let pat = format!("%{}%", team);
+        let pat2 = pat.clone();
+        qb_count.push("(home_name ILIKE ")
+            .push_bind(pat)
+            .push(" OR away_name ILIKE ")
+            .push_bind(pat2)
+            .push(")");
+    }
+    let row = qb_count.build().fetch_one(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let total: i64 = row.try_get("total").unwrap_or(0);
+
+    let mut qb_data = QueryBuilder::<sqlx::Postgres>::new(
+        "SELECT market_id::TEXT AS id, title, sport, league, home_name, away_name, home_code, away_code, start_time, end_time, status, odds_home_bps, odds_away_bps, live_odds_home_bps, live_odds_away_bps, home_score, away_score, sim_started_at, sim_ends_at FROM markets"
+    );
+    let mut has_where2 = false;
+    if let Some(status) = &query.status {
+        let s = status.to_lowercase();
+        if !has_where2 { qb_data.push(" WHERE "); has_where2 = true; } else { qb_data.push(" AND "); }
+        match s.as_str() {
+            "final" => { qb_data.push("status IN ('settled','cancelled','closed')"); }
+            "live" => { qb_data.push("status = ").push_bind("active"); }
+            "pre" => { qb_data.push("status = ").push_bind("pending"); }
+            _ => { qb_data.push("status = ").push_bind(status); }
+        }
+    }
+    if let Some(sport) = &query.sport {
+        if !has_where2 { qb_data.push(" WHERE "); has_where2 = true; } else { qb_data.push(" AND "); }
+        qb_data.push("sport = ").push_bind(sport);
+    }
+    if let Some(league) = &query.league {
+        if !has_where2 { qb_data.push(" WHERE "); has_where2 = true; } else { qb_data.push(" AND "); }
+        qb_data.push("league = ").push_bind(league);
+    }
+    if let Some(q) = &query.q {
+        if !has_where2 { qb_data.push(" WHERE "); has_where2 = true; } else { qb_data.push(" AND "); }
+        let pat = format!("%{}%", q);
+        let pat2 = pat.clone();
+        let pat3 = pat.clone();
+        qb_data.push("(title ILIKE ")
+            .push_bind(pat)
+            .push(" OR home_name ILIKE ")
+            .push_bind(pat2)
+            .push(" OR away_name ILIKE ")
+            .push_bind(pat3)
+            .push(")");
+    }
+    if let Some(team) = &query.team {
+        if !has_where2 { qb_data.push(" WHERE "); has_where2 = true; } else { qb_data.push(" AND "); }
+        let pat = format!("%{}%", team);
+        let pat2 = pat.clone();
+        qb_data.push("(home_name ILIKE ")
+            .push_bind(pat)
+            .push(" OR away_name ILIKE ")
+            .push_bind(pat2)
+            .push(")");
+    }
+    qb_data.push(" ORDER BY start_time DESC LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
+    let rows = qb_data.build().fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // Map to MockFixture-compatible shape
+    let fixtures: Vec<serde_json::Value> = rows.into_iter().map(|row| {
+        let id: String = row.try_get("id").unwrap_or_default();
+        let title: String = row.try_get("title").unwrap_or_default();
+        let sport: String = row.try_get("sport").unwrap_or_else(|_| "Sports".into());
+        let league: Option<String> = row.try_get("league").ok();
+        let home_team: String = row.try_get("home_name").unwrap_or_default();
+        let away_team: String = row.try_get("away_name").unwrap_or_default();
+        let home_code: Option<i32> = row.try_get("home_code").ok();
+        let away_code: Option<i32> = row.try_get("away_code").ok();
+        let start_time: chrono::DateTime<chrono::Utc> = row.try_get("start_time").unwrap_or_else(|_| chrono::Utc::now());
+        let end_time: Option<chrono::DateTime<chrono::Utc>> = row.try_get("end_time").ok();
+        let raw_status: String = row.try_get("status").unwrap_or_else(|_| "pre".into());
+        let status: String = match raw_status.as_str() { "active" => "live".into(), "pending" => "pre".into(), "settled" | "cancelled" | "closed" => "final".into(), _ => raw_status };
+        let odds_home_bps: i64 = row.try_get("odds_home_bps").unwrap_or(0);
+        let odds_away_bps: i64 = row.try_get("odds_away_bps").unwrap_or(0);
+        let live_home_bps: i64 = row.try_get("live_odds_home_bps").unwrap_or(0);
+        let live_away_bps: i64 = row.try_get("live_odds_away_bps").unwrap_or(0);
+        let mut pre_home = (odds_home_bps as f64)/10000.0;
+        let mut pre_away = (odds_away_bps as f64)/10000.0;
+        if pre_home <= 0.0 && pre_away <= 0.0 { pre_home = 1.9; pre_away = 1.95; }
+        let mut live_home = if live_home_bps>0 { (live_home_bps as f64)/10000.0 } else { 0.0 };
+        let mut live_away = if live_away_bps>0 { (live_away_bps as f64)/10000.0 } else { 0.0 };
+        let home_score: i64 = row.try_get("home_score").unwrap_or(0);
+        let away_score: i64 = row.try_get("away_score").unwrap_or(0);
+        if live_home <= 0.0 || live_away <= 0.0 {
+            let d = (home_score - away_score) as f64;
+            let k = 0.08f64;
+            let p_home = 1.0 / (1.0 + (-k * d).exp());
+            live_home = (1.0 / p_home).clamp(1.5, 3.5);
+            live_away = (1.0 / (1.0 - p_home)).clamp(1.5, 3.5);
+        }
+        let pre_odds = serde_json::json!({"home": pre_home, "away": pre_away});
+        let live_odds = serde_json::json!({"home": live_home, "away": live_away});
+        let sim_started_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("sim_started_at").ok();
+        let sim_ends_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("sim_ends_at").ok();
+
+        serde_json::json!({
+            "id": id,
+            "title": title,
+            "sport": sport,
+            "league": league,
+            "homeTeam": home_team,
+            "awayTeam": away_team,
+            "homeTeamId": home_code,
+            "awayTeamId": away_code,
+            "kickoffTime": start_time,
+            "status": status,
+            "preOdds": pre_odds,
+            "liveOdds": live_odds,
+            "homeScore": home_score,
+            "awayScore": away_score,
+            "simStartedAt": sim_started_at,
+            "simEndsAt": sim_ends_at,
+            "endTime": end_time,
+        })
+    }).collect();
+
+    let body = serde_json::json!({
+        "fixtures": fixtures,
+        "pagination": {
+            "page": page,
+            "limit": limit,
+            "total": total,
+            "totalPages": ((total + limit - 1) / limit),
+        }
+    });
+    Ok(HttpResponse::Ok().json(ApiResponse::success(body)))
+}

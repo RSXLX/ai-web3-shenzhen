@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
+<rect x="20" y="20" width="240" height="60" fill="#e6f7ff" stroke="#1890ff"/>
+<text x="40" y="58" font-family="Arial" font-size="18">开始：平仓触发</text>
+
+<rect x="20" y="120" width="320" height="80" fill="#fffbe6" stroke="#faad14"/>
+<text x="40" y="150" font-family="Arial" font-size="16">用户手动平仓</text>
+<text x="40" y="170" font-family="Arial" font-size="14">`/api/positions/close` → 兼容后端</text>
+
+<rect x="380" y="120" width="320" height="80" fill="#fffbe6" stroke="#faad14"/>
+<text x="400" y="150" font-family="Arial" font-size="16">事件驱动平仓</text>
+<text x="400" y="170" font-family="Arial" font-size="14">BetClosed 事件 → 选择 OPEN 持仓</text>
+
+<rect x="740" y="120" width="320" height="80" fill="#fffbe6" stroke="#faad14"/>
+<text x="760" y="150" font-family="Arial" font-size="16">管理员取消订单</text>
+<text x="760" y="170" font-family="Arial" font-size="14">`/admin/orders/{id}/cancel`</text>
+
+<line x1="140" y1="80" x2="180" y2="120" stroke="#666" marker-end="url(#arrow)"/>
+<line x1="140" y1="80" x2="540" y2="120" stroke="#666" marker-end="url(#arrow)"/>
+<line x1="140" y1="80" x2="900" y2="120" stroke="#666" marker-end="url(#arrow)"/>
+
+<rect x="20" y="240" width="350" height="100" fill="#f6ffed" stroke="#52c41a"/>
+<text x="40" y="270" font-family="Arial" font-size="16">读取订单与版本</text>
+<text x="40" y="292" font-family="Arial" font-size="14">`orders(id, version, amount)`</text>
+<text x="40" y="314" font-family="Arial" font-size="14">并校验参数有效性</text>
+
+<rect x="400" y="240" width="350" height="100" fill="#f6ffed" stroke="#52c41a"/>
+<text x="420" y="270" font-family="Arial" font-size="16">计算平仓字段</text>
+<text x="420" y="292" font-family="Arial" font-size="14">`close_price` 与 `close_pnl = close_price - amount`</text>
+<text x="420" y="314" font-family="Arial" font-size="14">若未提供价格则盈亏为 0</text>
+
+<rect x="780" y="240" width="380" height="120" fill="#f6ffed" stroke="#52c41a"/>
+<text x="800" y="270" font-family="Arial" font-size="16">写入与结算</text>
+<text x="800" y="292" font-family="Arial" font-size="14">更新 `orders.status='cancelled'`、`closed_at`、`close_*`</text>
+<text x="800" y="314" font-family="Arial" font-size="14">审计日志：`order_audits` / `audit_logs`</text>
+<text x="800" y="336" font-family="Arial" font-size="14">聚合：`users.total_pnl += close_pnl`</text>
+
+<line x1="200" y1="200" x2="195" y2="240" stroke="#666" marker-end="url(#arrow)"/>
+<line x1="540" y1="200" x2="570" y2="240" stroke="#666" marker-end="url(#arrow)"/>
+<line x1="900" y1="200" x2="970" y2="240" stroke="#666" marker-end="url(#arrow)"/>
+
+<rect x="20" y="400" width="1100" height="100" fill="#f0f5ff" stroke="#2f54eb"/>
+<text x="40" y="430" font-family="Arial" font-size="16">返回结果与刷新视图</text>
+<text x="40" y="452" font-family="Arial" font-size="14">响应成功后前端刷新 `positions_v` 视图与用户统计</text>
+
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#666"/>
+  </marker>
+  <style><![CDATA[text{dominant-baseline:middle}]]></style>
+</defs>
+</svg>
