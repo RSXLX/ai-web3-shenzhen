@@ -321,14 +321,14 @@ impl OrderRepository {
         let mut idx = 2;
         if let Some(st) = &status {
             match st.as_str() {
-                "current" | "open" => { count_sql.push_str(&format!(" AND o.status = ${}", idx)); idx += 1; }
-                "history" | "closed" => { count_sql.push_str(&format!(" AND o.status <> ${}", idx)); idx += 1; }
+                "current" | "open" => { count_sql.push_str(&format!(" AND o.status = ${}::order_status", idx)); idx += 1; }
+                "history" | "closed" => { count_sql.push_str(&format!(" AND o.status <> ${}::order_status", idx)); idx += 1; }
                 _ => {}
             }
         }
         if let Some(fid) = &fixture_id {
             if fid.chars().all(|c| c.is_ascii_digit()) {
-                count_sql.push_str(&format!(" AND m.market_id = ${}", idx)); idx += 1;
+                count_sql.push_str(&format!(" AND m.id = ${}", idx)); idx += 1;
             } else {
                 count_sql.push_str(&format!(" AND m.market_address = ${}", idx)); idx += 1;
             }
@@ -354,6 +354,12 @@ impl OrderRepository {
                 ROUND(o.odds * 10000)::INT AS multiplier_bps,
                 m.odds_home_bps AS odds_home_bps,
                 m.odds_away_bps AS odds_away_bps,
+                m.home_name AS home_name,
+                m.away_name AS away_name,
+                m.state AS state,
+                m.result AS result,
+                m.start_time AS start_time,
+                m.close_time AS close_time,
                 (o.amount * o.odds)::TEXT AS payout_expected,
                 CASE o.status WHEN 'placed' THEN 1 WHEN 'cancelled' THEN 4 WHEN 'settled' THEN 2 WHEN 'liquidated' THEN 5 ELSE 1 END AS status,
                 FALSE AS is_claimed,
@@ -376,13 +382,13 @@ impl OrderRepository {
         let mut didx = 2;
         if let Some(st) = &status {
             match st.as_str() {
-                "current" | "open" => { data_sql.push_str(&format!(" AND o.status = ${}", didx)); didx += 1; }
-                "history" | "closed" => { data_sql.push_str(&format!(" AND o.status <> ${}", didx)); didx += 1; }
+                "current" | "open" => { data_sql.push_str(&format!(" AND o.status = ${}::order_status", didx)); didx += 1; }
+                "history" | "closed" => { data_sql.push_str(&format!(" AND o.status <> ${}::order_status", didx)); didx += 1; }
                 _ => {}
             }
         }
         if let Some(fid) = &fixture_id {
-            if fid.chars().all(|c| c.is_ascii_digit()) { data_sql.push_str(&format!(" AND m.market_id = ${}", didx)); didx += 1; } else { data_sql.push_str(&format!(" AND m.market_address = ${}", didx)); didx += 1; }
+            if fid.chars().all(|c| c.is_ascii_digit()) { data_sql.push_str(&format!(" AND m.id = ${}", didx)); didx += 1; } else { data_sql.push_str(&format!(" AND m.market_address = ${}", didx)); didx += 1; }
         }
         data_sql.push_str(" ORDER BY o.created_at DESC LIMIT $"); data_sql.push_str(&(didx.to_string())); data_sql.push_str(" OFFSET $"); data_sql.push_str(&(didx + 1).to_string());
 
@@ -406,6 +412,12 @@ impl OrderRepository {
             multiplier_bps: row.try_get("multiplier_bps").unwrap_or(0),
             odds_home_bps: row.try_get::<Option<i32>, _>("odds_home_bps").ok().flatten(),
             odds_away_bps: row.try_get::<Option<i32>, _>("odds_away_bps").ok().flatten(),
+            home_name: row.try_get::<Option<String>, _>("home_name").ok().flatten(),
+            away_name: row.try_get::<Option<String>, _>("away_name").ok().flatten(),
+            state: row.try_get::<Option<i32>, _>("state").ok().flatten(),
+            result: row.try_get::<Option<i32>, _>("result").ok().flatten(),
+            start_time: row.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("start_time").ok().flatten(),
+            close_time: row.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("close_time").ok().flatten(),
             payout_expected: row.try_get::<Option<String>, _>("payout_expected").ok().flatten(),
             status: row.try_get("status").unwrap_or(1),
             is_claimed: false,

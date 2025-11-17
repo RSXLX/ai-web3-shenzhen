@@ -109,7 +109,7 @@ export function LiveInPlayGrid({ matches, status = 'live' }: LiveInPlayGridProps
 
   useEffect(() => {
     if (!open || !selected || status !== 'live') return;
-    const base = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
+    const base = '';
     const rawId = String(selected.id);
     const norm1 = rawId.replace(/^market_/i, '').replace(/^0+/, '');
     const fid = norm1.match(/\d+$/)?.[0] || norm1;
@@ -133,7 +133,7 @@ export function LiveInPlayGrid({ matches, status = 'live' }: LiveInPlayGridProps
     const arr = Array.isArray(matches) ? matches : [];
     if (!arr.length) return;
     setData(arr);
-    const base = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
+    const base = '';
     const SUBSCRIBE_TOP_N = 8;
     const subs = arr.slice(0, SUBSCRIBE_TOP_N).map((m) => {
       const rawId = String(m.id);

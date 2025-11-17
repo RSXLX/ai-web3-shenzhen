@@ -4,6 +4,7 @@ import React from 'react';
 import { CheckCircle, ExternalLink, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { getExplorerTxUrl, getNetwork } from '@/lib/explorer';
 
 interface PaymentSuccessModalProps {
   isOpen: boolean;
@@ -27,7 +28,10 @@ export function PaymentSuccessModal({
   if (!isOpen) return null;
 
   const isGateway = (network || '').startsWith('gateway:');
-  const explorerUrl = !isGateway ? `https://explorer.solana.com/tx/${transactionSignature}?cluster=${network}` : '';
+  const resolvedNetwork = getNetwork();
+  const explorerUrl = !isGateway && transactionSignature
+    ? getExplorerTxUrl(resolvedNetwork, transactionSignature)
+    : '';
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">

@@ -7,6 +7,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
+import { getActivePublicClient, getPredictionMarketContract, predictionMarketAbi, getWalletClient } from '@/lib/web3';
+import { getEnvAddresses } from '@/lib/evm';
+import { decodeEventLog, decodeErrorResult } from 'viem';
 import {
   Select,
   SelectContent,
@@ -152,8 +155,9 @@ export default function AdminMarketsPage() {
     try {
       const startSec = Math.floor(new Date(chainCreateForm.start_time).getTime() / 1000);
       const endSec = Math.floor(new Date(chainCreateForm.end_time).getTime() / 1000);
-      const { createMarketOnChain } = await import('@/lib/evm');
-      await createMarketOnChain({ title: chainCreateForm.title, description: '', optionA: chainCreateForm.optionA, optionB: chainCreateForm.optionB, startTime: startSec, endTime: endSec });
+      const resp = await fetch('/api/admin/markets/create_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: chainCreateForm.title, optionA: chainCreateForm.optionA, optionB: chainCreateForm.optionB, startTime: startSec, endTime: endSec }) });
+      const data = await resp.json();
+      if (!resp.ok || !data?.success) throw new Error(data?.error?.message || '链上创建失败');
       setChainCreateForm({ title: '', optionA: '', optionB: '', start_time: '', end_time: '' });
     } catch (e: any) {
       setError(String(e?.message || e));
@@ -168,8 +172,9 @@ export default function AdminMarketsPage() {
     try {
       const marketId = BigInt(chainOps.market_id || '0');
       const statusMap: Record<string, number> = { pending: 0, active: 1, settled: 2, cancelled: 3 };
-      const { updateMarketStatusOnChain } = await import('@/lib/evm');
-      await updateMarketStatusOnChain(marketId, statusMap[chainOps.new_status]);
+      const resp = await fetch('/api/admin/markets/update_status_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), newStatus: statusMap[chainOps.new_status] }) });
+      const data = await resp.json();
+      if (!resp.ok || !data?.success) throw new Error(data?.error?.message || '更新状态失败');
     } catch (e: any) {
       setError(String(e?.message || e));
     } finally {
@@ -183,8 +188,9 @@ export default function AdminMarketsPage() {
     try {
       const marketId = BigInt(chainOps.market_id || '0');
       const resultMap: Record<string, number> = { A: 1, B: 2, draw: 3 };
-      const { settleMarketOnChain } = await import('@/lib/evm');
-      await settleMarketOnChain(marketId, resultMap[chainOps.settle_result]);
+      const resp = await fetch('/api/admin/markets/settle_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), result: resultMap[chainOps.settle_result] }) });
+      const data = await resp.json();
+      if (!resp.ok || !data?.success) throw new Error(data?.error?.message || '结算失败');
     } catch (e: any) {
       setError(String(e?.message || e));
     } finally {
@@ -197,8 +203,9 @@ export default function AdminMarketsPage() {
     setError(null);
     try {
       const marketId = BigInt(chainOps.withdraw_market_id || '0');
-      const { withdrawPlatformFeeOnChain } = await import('@/lib/evm');
-      await withdrawPlatformFeeOnChain(marketId);
+      const resp = await fetch('/api/admin/markets/withdraw_fee_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId) }) });
+      const data = await resp.json();
+      if (!resp.ok || !data?.success) throw new Error(data?.error?.message || '提取平台费用失败');
     } catch (e: any) {
       setError(String(e?.message || e));
     } finally {
@@ -252,6 +259,216 @@ export default function AdminMarketsPage() {
             }
           }}>生成 NBA 模拟比赛</Button>
           <Button onClick={() => setShowCreate(true)}>新建市场</Button>
+          <Button variant="default" onClick={async () => {
+            setError(null);
+            setChainBusy(true);
+            try {
+              const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
+              // 1) 本地生成模拟市场
+              const genResp = await fetch('/api/admin/nba/simulate-market', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+                body: JSON.stringify({ duration_secs: 180, tick_ms: 1000, step_min: 1, step_max: 2 })
+              });
+              const genData = await genResp.json();
+              if (!genResp.ok || !genData?.success) throw new Error(genData?.error?.message || '生成失败');
+              const local = genData?.data || {};
+              const localId = Number(local.id || local.local_id || 0);
+              const title = String(local.title || 'Simulated Market');
+              const optionA = String(local.option_a || 'Home');
+              const optionB = String(local.option_b || 'Away');
+              const startSec = local.start_time ? Math.floor(new Date(local.start_time).getTime() / 1000) : Math.floor(Date.now() / 1000) + 20;
+              const endSec = startSec + 120; // 合约内部也会强制为 +120
+
+              // 2) 后端代理签名创建（server side）
+              const pc: any = getActivePublicClient();
+              const addr = process.env.NEXT_PUBLIC_BSC_MARKET_ADDR as `0x${string}`;
+              const contract = getPredictionMarketContract(addr);
+              const createResp = await fetch('/api/admin/markets/create_onchain', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ title, optionA, optionB, startTime: startSec, endTime: endSec })
+              });
+              const createData = await createResp.json();
+              if (!createResp.ok || !createData?.success) throw new Error(createData?.error?.message || '链上创建失败');
+              const predictedId = BigInt(createData?.data?.predictedId || '0');
+              const txHash: `0x${string}` = createData?.data?.txHash;
+
+              let marketId: bigint | null = null;
+              try {
+                const data: any = await pc.readContract({ ...contract, functionName: 'markets', args: [predictedId] });
+                const idFromChain = BigInt((data as any)[0] || 0);
+                if (idFromChain && idFromChain === predictedId) marketId = predictedId;
+              } catch {}
+              if (!marketId) {
+                try {
+                  const receipt = await pc.getTransactionReceipt({ hash: txHash });
+                  for (const log of receipt.logs || []) {
+                    try {
+                      const ev: any = decodeEventLog({
+                        abi: [
+                          { type: 'event', name: 'MarketCreated', inputs: [
+                            { name: 'marketId', type: 'uint256', indexed: true },
+                            { name: 'title', type: 'string', indexed: false },
+                            { name: 'optionA', type: 'string', indexed: false },
+                            { name: 'optionB', type: 'string', indexed: false },
+                            { name: 'startTime', type: 'uint256', indexed: false },
+                            { name: 'endTime', type: 'uint256', indexed: false }
+                          ] }
+                        ] as any,
+                        data: (log as any).data as any,
+                        topics: (log as any).topics as any
+                      }) as any;
+                      if (ev?.eventName === 'MarketCreated') { marketId = ev.args.marketId as bigint; break; }
+                    } catch {}
+                  }
+                } catch {}
+              }
+              if (!marketId) {
+                try {
+                  const nextId: bigint = await pc.readContract({ ...contract, functionName: 'nextMarketId', args: [] });
+                  if (predictedId && nextId && predictedId < nextId) marketId = predictedId;
+                } catch {}
+              }
+              if (!marketId || marketId <= 0n) throw new Error('无法获取新建的链上 marketId，请重试');
+
+              // 3) 绑定本地
+              const bindResp = await fetch(`/api/admin/markets/${localId}/bind_onchain`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+                body: JSON.stringify({ onchain_market_id: Number(marketId), contract_address: addr, state: 1 })
+              });
+              const bindData = await bindResp.json();
+              if (!bindResp.ok || !bindData?.success) throw new Error(bindData?.error?.message || '绑定失败');
+
+              // 4) 到点自动激活
+              const delayMs = startSec * 1000 - Date.now() + 2000;
+              const schedule = async () => {
+                try {
+                  await fetch('/api/admin/markets/update_status_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), newStatus: 1 }) })
+                } catch {}
+              };
+              if (delayMs > 0) setTimeout(schedule, delayMs); else await schedule();
+
+              await load();
+            } catch (e: any) {
+              setError(String(e?.message || e));
+            } finally {
+              setChainBusy(false);
+            }
+          }}>生成并链上绑定</Button>
+          <Button variant="outline" onClick={async () => {
+            setError(null);
+            setChainBusy(true);
+            try {
+              const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
+              const genResp = await fetch('/api/admin/nba/simulate-market', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+                body: JSON.stringify({ duration_secs: 180, tick_ms: 1000, step_min: 1, step_max: 2 })
+              });
+              const genData = await genResp.json();
+              if (!genResp.ok || !genData?.success) throw new Error(genData?.error?.message || '生成失败');
+              const local = genData?.data || {};
+              const localId = Number(local.id || local.local_id || 0);
+              const title = String(local.title || 'Simulated Market');
+              const optionA = String(local.option_a || 'Home');
+              const optionB = String(local.option_b || 'Away');
+              const startSec = local.start_time ? Math.floor(new Date(local.start_time).getTime() / 1000) : Math.floor(Date.now() / 1000) + 20;
+              const endSec = startSec + 120;
+
+              const pc: any = getActivePublicClient();
+              const addr = process.env.NEXT_PUBLIC_BSC_MARKET_ADDR as `0x${string}`;
+              const contract = getPredictionMarketContract(addr);
+              const wallet = getWalletClient() as any;
+              if (!wallet) throw new Error('请连接 MetaMask');
+              const account = (await wallet.getAddresses())[0];
+              const ownerOnChain: `0x${string}` = await pc.readContract({ ...contract, functionName: 'owner', args: [] });
+              const paused: boolean = await pc.readContract({ ...contract, functionName: 'paused', args: [] });
+              if (paused) throw new Error('合约已暂停');
+              if (ownerOnChain.toLowerCase() !== account.toLowerCase()) throw new Error('当前地址不是合约所有者，无法创建市场');
+
+              const sim: any = await pc.simulateContract({
+                ...contract,
+                functionName: 'createMarket',
+                args: [title, '', optionA, optionB, BigInt(startSec), BigInt(endSec)],
+                account
+              });
+              const predictedId: bigint = sim.result as bigint;
+              let txHash: `0x${string}`;
+              try {
+                txHash = await wallet.writeContract(sim.request);
+              } catch (e: any) {
+                try {
+                  const decoded = decodeErrorResult({ abi: predictionMarketAbi as any, data: e?.data || e?.cause?.data });
+                  throw new Error(`${decoded.errorName}${decoded.args?.length ? `: ${JSON.stringify(decoded.args)}` : ''}`);
+                } catch {
+                  throw e;
+                }
+              }
+              await pc.waitForTransactionReceipt({ hash: txHash });
+
+              let marketId: bigint | null = null;
+              try {
+                const data: any = await pc.readContract({ ...contract, functionName: 'markets', args: [predictedId] });
+                const idFromChain = BigInt((data as any)[0] || 0);
+                if (idFromChain && idFromChain === predictedId) marketId = predictedId;
+              } catch {}
+              if (!marketId) {
+                try {
+                  const receipt = await pc.getTransactionReceipt({ hash: txHash });
+                  for (const log of receipt.logs || []) {
+                    try {
+                      const ev: any = decodeEventLog({
+                        abi: [
+                          { type: 'event', name: 'MarketCreated', inputs: [
+                            { name: 'marketId', type: 'uint256', indexed: true },
+                            { name: 'title', type: 'string', indexed: false },
+                            { name: 'optionA', type: 'string', indexed: false },
+                            { name: 'optionB', type: 'string', indexed: false },
+                            { name: 'startTime', type: 'uint256', indexed: false },
+                            { name: 'endTime', type: 'uint256', indexed: false }
+                          ] }
+                        ] as any,
+                        data: (log as any).data as any,
+                        topics: (log as any).topics as any
+                      }) as any;
+                      if (ev?.eventName === 'MarketCreated') { marketId = ev.args.marketId as bigint; break; }
+                    } catch {}
+                  }
+                } catch {}
+              }
+              if (!marketId) {
+                try {
+                  const nextId: bigint = await pc.readContract({ ...contract, functionName: 'nextMarketId', args: [] });
+                  if (predictedId && nextId && predictedId < nextId) marketId = predictedId;
+                } catch {}
+              }
+              if (!marketId || marketId <= 0n) throw new Error('无法获取新建的链上 marketId，请重试');
+
+              const bindResp = await fetch(`/api/admin/markets/${localId}/bind_onchain`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+                body: JSON.stringify({ onchain_market_id: Number(marketId), contract_address: addr, state: 1 })
+              });
+              const bindData = await bindResp.json();
+              if (!bindResp.ok || !bindData?.success) throw new Error(bindData?.error?.message || '绑定失败');
+
+              const delayMs = startSec * 1000 - Date.now() + 2000;
+              const schedule = async () => {
+                try {
+                  await fetch('/api/admin/markets/update_status_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), newStatus: 1 }) })
+                } catch {}
+              };
+              if (delayMs > 0) setTimeout(schedule, delayMs); else await schedule();
+
+              await load();
+            } catch (e: any) {
+              setError(String(e?.message || e));
+            } finally {
+              setChainBusy(false);
+            }
+          }}>使用 MetaMask 创建并链上绑定</Button>
         </div>
       } />
       {error && <div className="mb-3 text-red-500 text-sm">{error}</div>}

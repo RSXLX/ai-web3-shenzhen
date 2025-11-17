@@ -50,8 +50,24 @@ export async function GET(req: NextRequest) {
     }
 
     const data = raw?.data ?? raw ?? {};
-    const stats = data?.stats ?? data;
-    return NextResponse.json({ ok: true, stats }, { status: 200 });
+    const backendStats: any = data?.stats ?? data ?? {};
+    const placed = Number(backendStats.placed ?? 0);
+    const cancelled = Number(backendStats.cancelled ?? 0);
+    const settled = Number(backendStats.settled ?? 0);
+    const amountPlaced = Number(backendStats.amount_placed ?? 0);
+    const amountSettled = Number(backendStats.amount_settled ?? 0);
+    const normalized = {
+      total_positions: placed + cancelled + settled,
+      open_positions: placed,
+      closed_positions: cancelled + settled,
+      won_positions: Number(backendStats.won_positions ?? 0),
+      lost_positions: Number(backendStats.lost_positions ?? 0),
+      total_volume: amountPlaced + amountSettled,
+      total_pnl: Number(backendStats.total_pnl ?? 0),
+      total_fees_paid: Number(backendStats.total_fees_paid ?? 0),
+      win_rate: Number(backendStats.win_rate ?? 0),
+    };
+    return NextResponse.json({ ok: true, stats: normalized }, { status: 200 });
 
   } catch (error) {
     console.error('[users/stats] API error:', error);

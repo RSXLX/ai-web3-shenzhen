@@ -67,6 +67,9 @@ export function enrichFixture(f: MockFixture): Classification {
 export function normalizeStatus(s?: string | null): 'pre' | 'live' | 'final' {
   const v = String(s ?? '').trim().toLowerCase();
   if (v === 'live' || v === 'in_play' || v === 'running') return 'live';
-  if (v === 'final' || v === 'finished' || v === 'ended' || v === 'full_time' || v === 'ft') return 'final';
+  if (
+    v === 'final' || v === 'finished' || v === 'ended' || v === 'full_time' || v === 'ft' ||
+    v === 'closed' || v === 'fulltime'
+  ) return 'final';
   return 'pre';
 }

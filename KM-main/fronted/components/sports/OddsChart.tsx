@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, ReferenceLine, Cell, ReferenceDot } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, ReferenceLine, Cell, ReferenceDot, Tooltip, Legend } from 'recharts';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 
 interface OddsChartProps {
@@ -48,6 +48,8 @@ export function OddsChart({ homeCode, awayCode, odds, selectedTeam }: OddsChartP
                 ticks={ticks}
                 tickFormatter={(v: number) => v.toFixed(1)}
               />
+              <Tooltip formatter={(value: any, name: any) => [typeof value === 'number' ? value.toFixed(2) : value, name]} />
+              <Legend verticalAlign="top" align="center" wrapperStyle={{ fontSize: 12 }} />
 
               <Bar dataKey="odds" radius={[6, 6, 0, 0]}>
                 {data.map((entry, index) => {

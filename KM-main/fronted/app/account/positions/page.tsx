@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
+import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
 import { useSearchParams } from 'next/navigation';
 import { ResponsiveLayout } from '@/components/layout/ResponsiveLayout';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
@@ -86,9 +87,10 @@ function bpsToMultiplier(bps: number): number {
 
 export default function PositionsPage() {
   const wallet = useWallet();
+  const uw = useUnifiedWallet();
   const searchParams = useSearchParams();
   const paramAddr = searchParams.get('wallet_address') || null;
-  const walletAddr = wallet.publicKey ? wallet.publicKey.toBase58() : paramAddr;
+  const walletAddr = paramAddr || uw.activeAddress || uw.address || (wallet.publicKey ? wallet.publicKey.toBase58() : null);
   const [positions, setPositions] = useState<Position[]>([]);
   const [userStats, setUserStats] = useState<UserStats | null>(null);
   const [loading, setLoading] = useState(false);
@@ -153,17 +155,17 @@ export default function PositionsPage() {
     fetchPositions();
     fetchUserStats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallet.publicKey, paramAddr, filterStatus, fixtureIdFilter]);
+  }, [wallet.publicKey, uw.activeAddress, uw.address, paramAddr, filterStatus, fixtureIdFilter]);
 
   // 处理平仓
   const handleClosePosition = async (positionId: number) => {
-    if (!wallet.publicKey) return;
+    if (!walletAddr) return;
     
     try {
       const { apiClient } = await import('@/lib/apiClient');
       const data = await apiClient.post('/api/positions/close', {
         position_id: positionId,
-        wallet_address: wallet.publicKey.toBase58(),
+        wallet_address: walletAddr,
         close_price: closePrice ? parseFloat(closePrice) : null,
       }, { timeoutMs: 10000 });
       
@@ -210,10 +212,10 @@ export default function PositionsPage() {
         <div className="flex justify-between items-start mb-3">
           <div>
             <h3 className="font-semibold">
-              {position.market?.home_team} vs {position.market?.away_team}
+              {(position.home_name ?? (position as any).market?.home_name ?? '主队')} vs {(position.away_name ?? (position as any).market?.away_name ?? '客队')}
             </h3>
             <p className="text-sm text-muted-foreground">
-              选择: {position.selected_team === 1 ? position.market?.home_team : position.market?.away_team}
+              选择: {position.selected_team === 1 ? (position.home_name ?? (position as any).market?.home_name ?? '主队') : (position.away_name ?? (position as any).market?.away_name ?? '客队')}
             </p>
           </div>
           <Badge className={STATUS_COLORS[position.status as keyof typeof STATUS_COLORS]}>

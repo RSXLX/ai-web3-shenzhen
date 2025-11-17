@@ -12,10 +12,15 @@ import { Separator } from '@/components/ui/separator';
 import { PaymentSuccessModal } from '@/components/ui/PaymentSuccessModal';
 import { ConfirmBetModal } from '@/components/sports/ConfirmBetModal';
 import { useWallet } from '@solana/wallet-adapter-react';
+import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
+import { useSearchParams } from 'next/navigation';
 import { sendWithLedger } from '@/lib/solana-ledger';
 import { sendSplTokenTransferWithLedger } from '@/lib/solana-ledger';
+import { placeBet as placeBetEvm } from '@/lib/evm';
+import { getWalletClient as getEvmWalletClient } from '@/lib/web3';
 import { getSolPriceUsd, usdcToLamportsBySolPrice } from '@/lib/rates';
 import { Transaction, TransactionInstruction, PublicKey } from '@solana/web3.js';
+import UnifiedConnectModal from '@/components/wallet/UnifiedConnectModal';
 
 interface SportsBettingClientProps {
   fixtureId?: string;
@@ -42,12 +47,16 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
   } = hookData ?? useSportsBetting(fixtureId);
 
   const wallet = useWallet();
+  const uw = useUnifiedWallet();
+  const searchParams = useSearchParams();
+  const paramAddr = searchParams.get('wallet_address') || null;
+  const [connectOpen, setConnectOpen] = useState(false);
   
   // Loading state for betting operations
   const [isBetting, setIsBetting] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'usdc_onchain' | 'x402'>('usdc_onchain');
-  const [paymentNetwork, setPaymentNetwork] = useState<'solana-devnet' | 'ethereum-sepolia' | 'bsc-testnet'>('solana-devnet');
+  const [paymentNetwork, setPaymentNetwork] = useState<'solana-devnet' | 'ethereum-sepolia' | 'bsc-testnet'>('bsc-testnet');
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   const startTs = liveChartData.length ? liveChartData[0].ts : matchData.kickoffAt || null;
   const endTs = liveChartData.length ? liveChartData[liveChartData.length - 1].ts : startTs || null;
@@ -137,21 +146,23 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
               fixtureId={fixtureId}
               isLoading={isBetting}
               onPlaceBet={async () => {
-                // 二次确认弹窗
+                const requireWallet = (process.env.NEXT_PUBLIC_REQUIRE_WALLET || 'false') === 'true';
+                if (!requireWallet) { setShowConfirm(true); return; }
+                const isSolana = paymentNetwork === 'solana-devnet';
+                const isEvm = paymentNetwork === 'ethereum-sepolia' || paymentNetwork === 'bsc-testnet';
+                const hasActive = !!(paramAddr || uw.activeAddress || wallet.publicKey?.toBase58());
+                const okSol = isSolana ? !!(paramAddr || wallet.publicKey) : true;
+                const okEvm = isEvm ? ((paramAddr && paramAddr.startsWith('0x')) || (uw.activeKind === 'EVM' && (uw.activeAddress || '').startsWith('0x'))) : true;
+                if (!hasActive || !okSol || !okEvm) {
+                  if (isSolana) uw.setSelectedKind('Solana'); else if (isEvm) uw.setSelectedKind('EVM');
+                  setConnectOpen(true);
+                  return;
+                }
                 setShowConfirm(true);
               }}
             />
             <div className="mt-3 px-2">
-              <p className="text-sm text-muted-foreground mb-2">支付方式</p>
-              <div className="flex gap-2">
-                <button className={`px-3 py-1 rounded ${paymentMethod === 'usdc_onchain' ? 'bg-primary text-white' : 'border'}`} onClick={() => setPaymentMethod('usdc_onchain')}>USDC 链上</button>
-                <button className={`px-3 py-1 rounded ${paymentMethod === 'x402' ? 'bg-primary text-white' : 'border'}`} onClick={() => setPaymentMethod('x402')}>x402</button>
-              </div>
-              <div className="flex gap-2 mt-2">
-                <button className={`px-3 py-1 rounded ${paymentNetwork === 'solana-devnet' ? 'bg-primary text-white' : 'border'}`} onClick={() => setPaymentNetwork('solana-devnet')}>Solana Devnet</button>
-                <button className={`px-3 py-1 rounded ${paymentNetwork === 'ethereum-sepolia' ? 'bg-primary text-white' : 'border'}`} onClick={() => setPaymentNetwork('ethereum-sepolia')}>Ethereum Sepolia</button>
-                <button className={`px-3 py-1 rounded ${paymentNetwork === 'bsc-testnet' ? 'bg-primary text-white' : 'border'}`} onClick={() => setPaymentNetwork('bsc-testnet')}>BSC Testnet</button>
-              </div>
+              <p className="text-sm text-muted-foreground mb-2">支付方式：BSC Testnet · KMARK</p>
             </div>
           </div>
         </div>
@@ -159,6 +170,9 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
         {/* Match list */}
         <></>
         
+        {/* Unified Connect Modal for on-demand connect */}
+        <UnifiedConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
+
         {/* Confirm Bet Modal */}
           <ConfirmBetModal
           open={showConfirm}
@@ -175,9 +189,14 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
             setIsBetting(true);
             try {
               const requireWallet = (process.env.NEXT_PUBLIC_REQUIRE_WALLET || 'false') === 'true';
-              if (requireWallet && !wallet.publicKey) {
-                alert('请先连接钱包');
-                return;
+              if (requireWallet && paymentMethod !== 'x402') {
+                const needSol = paymentNetwork === 'solana-devnet' && !wallet.publicKey;
+                const needEvm = (paymentNetwork === 'ethereum-sepolia' || paymentNetwork === 'bsc-testnet') && !((paramAddr && paramAddr.startsWith('0x')) || (uw.activeKind === 'EVM' && (uw.activeAddress || '').startsWith('0x')));
+                if (needSol || needEvm) {
+                  uw.setSelectedKind(needSol ? 'Solana' : 'EVM');
+                  setConnectOpen(true);
+                  return;
+                }
               }
               let key = idempotencyKey;
               if (!key) {
@@ -185,7 +204,49 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
                 key = generateId();
                 setIdempotencyKey(key);
               }
-              if (paymentMethod === 'x402') {
+              if (paymentNetwork === 'bsc-testnet' && paymentMethod === 'usdc_onchain') {
+                try { if (typeof window !== 'undefined') localStorage.setItem('unified_network', 'bsc-testnet'); } catch {}
+                const wc = getEvmWalletClient();
+                if (!wc) throw new Error('请安装或打开 EVM 钱包');
+                const toWei = (v: number, d: number) => { const s = String(v); const [i, f=''] = s.split('.'); const frac = (f + '0'.repeat(d)).slice(0,d); return BigInt(i + frac); };
+                const amountWei = toWei(matchData.wager.amount, 18);
+                const option = matchData.wager.selectedTeam === 'home' ? 0 : 1;
+                const currentOdds = BigInt(250);
+                const maxSlippage = BigInt(5);
+                const marketId = (() => { const n = Number(matchData.matchId); return Number.isFinite(n) ? BigInt(n) : 0n; })();
+                const hash = await placeBetEvm({ marketId, amount: amountWei, option: option as 0 | 1, currentOdds, maxSlippage });
+                const addrs = await wc.getAddresses();
+                const evmAddr = addrs[0] || '';
+                const { apiClient } = await import('@/lib/apiClient');
+                const selectedTeamNum = matchData.wager.selectedTeam === 'home' ? 1 : 2;
+                const multiplierBps = Math.round(matchData.wager.multiplier * 10000);
+                const fixtureNumeric = Number(matchData.matchId);
+                const marketAddress = matchData.marketAddress || `market_${String(matchData.matchId).replace(/^market_/i,'').replace(/^0+/,'')}`;
+                const json = await apiClient.post('/api/positions', {
+                  wallet_address: evmAddr || `dev_wallet_${Date.now()}`,
+                  fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
+                  market_address: marketAddress,
+                  selected_team: selectedTeamNum,
+                  amount: matchData.wager.amount,
+                  multiplier_bps: multiplierBps,
+                  transaction_signature: String(hash),
+                  idempotency_key: key,
+                  network: 'bsc-testnet',
+                  gateway: 'evm'
+                }, { timeoutMs: 10000 });
+                if (json?.ok === false) {
+                  const { toUserMessage } = await import('@/lib/errors');
+                  throw new Error(toUserMessage(json?.code, json?.error));
+                }
+                setSuccessModalData({
+                  transactionSignature: String(hash),
+                  amount: matchData.wager.amount,
+                  selectedTeam: matchData.wager.selectedTeam === 'home' ? matchData.teams.home.name : matchData.teams.away.name,
+                  payout: matchData.wager.payout,
+                  network: 'bsc-testnet'
+                });
+                setShowSuccessModal(true);
+              } else if (paymentMethod === 'x402') {
                 const { apiClient } = await import('@/lib/apiClient');
                 const selectedTeamNum = matchData.wager.selectedTeam === 'home' ? 1 : 2;
                 const multiplierBps = Math.round(matchData.wager.multiplier * 10000);
@@ -193,10 +254,10 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
                 const oddsAwayBps = Math.round(matchData.odds.away * 10000);
                 const fixtureNumeric = Number(matchData.matchId);
                 const marketAddress = matchData.marketAddress || `market_${String(matchData.matchId).replace(/^market_/i,'').replace(/^0+/,'')}`;
-                const unifiedAddr = (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || null;
-                const netPref = (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
+                const unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58() || null;
+                const netPref = uw.activeNetwork || (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
                 const json = await apiClient.post('/api/positions', {
-                  wallet_address: unifiedAddr || wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`,
+                  wallet_address: unifiedAddr || `dev_wallet_${Date.now()}`,
                   fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
                   market_address: marketAddress,
                   selected_team: selectedTeamNum,
@@ -222,7 +283,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
               } else {
                 const disableLedger = (process.env.NEXT_PUBLIC_DISABLE_LEDGER || 'false') === 'true';
                 let signature = `dev_${Date.now()}`;
-                let walletAddr = wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`;
+                let walletAddr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`;
                 if (!disableLedger && wallet.publicKey) {
                   const platform = new PublicKey(String(process.env.NEXT_PUBLIC_PLATFORM_SOL_ADDRESS));
                   const usdcMintStr = String(process.env.NEXT_PUBLIC_USDC_MINT || '');

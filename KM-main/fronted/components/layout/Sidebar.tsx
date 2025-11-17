@@ -45,7 +45,7 @@ export function Sidebar({ isCollapsed = false, onToggle, onClose }: SidebarProps
   // Define navigation items
   const mainNav = [
     { id: 'home', label: t('nav.home'), href: '/', icon: 'Home' },
-    { id: 'account-bets', label: 'My Bets', href: '/account/bets', icon: 'BarChart3' },
+    { id: 'account-bets', label: 'My Predicated', href: '/account/bets', icon: 'BarChart3' },
     { id: 'leaderboard', label: t('nav.leaderboard'), href: '/leaderboard', icon: 'Trophy' },
     { id: 'admin', label: 'Admin Page', href: '/admin', icon: 'LogIn' },
   ];

@@ -53,6 +53,8 @@ export function parseToDate(input: Date | string | number): Date {
 }
 
 export function formatDateTime(input: Date | string | number): string {
+  if (input === undefined || input === null || (typeof input === 'string' && input.trim() === '')) return '-';
   const d = parseToDate(input);
+  if (isNaN(d.getTime())) return '-';
   return formatInTimeZone(d, 'Asia/Shanghai', 'yyyy-MM-dd HH:mm:ss');
 }

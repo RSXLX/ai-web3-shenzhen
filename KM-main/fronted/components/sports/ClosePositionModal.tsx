@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
+import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
+import { useSearchParams } from 'next/navigation';
 import {
   Dialog,
   DialogContent,
@@ -74,6 +76,9 @@ export function ClosePositionModal({
   onPositionClosed 
 }: ClosePositionModalProps) {
   const wallet = useWallet();
+  const uw = useUnifiedWallet();
+  const searchParams = useSearchParams();
+  const paramAddr = searchParams.get('wallet_address') || null;
   const [open, setOpen] = useState(false);
   const [positions, setPositions] = useState<Position[]>([]);
   const [loading, setLoading] = useState(false);
@@ -84,7 +89,7 @@ export function ClosePositionModal({
   // 获取钱包地址（无钱包时使用开发地址）
   const getWalletAddr = (): string => {
     const disableLedger = (process.env.NEXT_PUBLIC_DISABLE_LEDGER || 'false') === 'true';
-    const addr = wallet.publicKey?.toBase58();
+    const addr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58();
     if (addr) return addr;
     if (disableLedger) {
       try {
@@ -130,7 +135,7 @@ export function ClosePositionModal({
 
   useEffect(() => {
     fetchOpenPositions();
-  }, [wallet.publicKey, open, marketAddress]);
+  }, [wallet.publicKey, uw.activeAddress, paramAddr, open, marketAddress]);
 
   // 处理平仓
   const handleClosePosition = async (positionId: number) => {

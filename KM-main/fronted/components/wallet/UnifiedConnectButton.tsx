@@ -12,12 +12,17 @@ export default function UnifiedConnectButton() {
   useEffect(() => setMounted(true), [])
   const label = useMemo(() => {
     if (!mounted) return '连接钱包'
-    if (!uw.connected) return '连接钱包'
-    const a = uw.address
+    const a = uw.activeAddress || ''
+    const hasActive = !!a
+    if (!hasActive) {
+      if (uw.selectedKind === 'EVM') return '连接 EVM'
+      if (uw.selectedKind === 'Solana') return '连接 Solana'
+      return '连接钱包'
+    }
     const short = a ? `${a.slice(0,6)}…${a.slice(-4)}` : ''
-    const net = uw.network || ''
+    const net = uw.activeNetwork || ''
     return short ? `${short}` : net || '已连接'
-  }, [mounted, uw.connected, uw.address, uw.network])
+  }, [mounted, uw.activeAddress, uw.activeNetwork, uw.selectedKind])
 
   return (
     <>

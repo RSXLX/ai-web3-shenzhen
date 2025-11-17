@@ -126,7 +126,7 @@ export function BetPanel({
           <Button
             className={`w-full ${selectedTeam === 'home' ? 'bg-[#6A4BFF] text-white hover:opacity-90' : selectedTeam === 'away' ? 'bg-[#00E0A8] text-white hover:opacity-90' : ''} disabled:opacity-50 disabled:cursor-not-allowed`}
             disabled={!selectedTeam || amount <= 0 || isLoading}
-            onClick={onPlaceBet ? onPlaceBet : () => console.log('Place Bet', { selectedTeam, amount, multiplier, payout })}
+            onClick={onPlaceBet ? onPlaceBet : () => console.log('Place Predicted', { selectedTeam, amount, multiplier, payout })}
           >
             {isLoading ? (
               <>
@@ -134,7 +134,7 @@ export function BetPanel({
                 处理中...
               </>
             ) : (
-              'Place Bet'
+              'Place Predicted'
             )}
           </Button>
           

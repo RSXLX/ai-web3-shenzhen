@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import apiClient from '@/lib/apiClient';
+import { apiClient } from '@/lib/apiClient';
 
 import { computeLiquidation, calculatePayout, SelectedTeam } from '@/lib/sports/odds';
 import { subscribeFixtureStream } from '@/lib/sports/liveClient';
@@ -129,8 +129,18 @@ export function useSportsBetting(initialId?: string) {
   const endCheckTimerRef = useRef<any>(null);
   const lastOddsRef = useRef<{ h: number; a: number } | null>(null);
   const unchangedCountRef = useRef<number>(0);
+  const lastAppendTsRef = useRef<number>(0);
+  const APPEND_INTERVAL_MS = (() => { const v = Number(process.env.NEXT_PUBLIC_CHART_APPEND_MS || 300); return Number.isFinite(v) && v > 0 ? v : 300; })();
+  const DELTA_THRESHOLD = (() => { const v = Number(process.env.NEXT_PUBLIC_ODDS_DELTA || 0.01); return Number.isFinite(v) && v >= 0 ? v : 0.01; })();
   const [localSimActive, setLocalSimActive] = useState<boolean>(false);
+  const [sseConnected, setSseConnected] = useState<boolean>(false);
+  const prevStatusRef = useRef<string>('');
+  const endedRef = useRef<boolean>(false);
+  const [isFinalFlag, setIsFinalFlag] = useState<boolean>(false);
   const simMode = (process.env.NEXT_PUBLIC_SIMULATE_LIVE_ODDS ?? 'on').toLowerCase();
+  const useSse = (process.env.NEXT_PUBLIC_SPORTS_USE_SSE ?? 'true').toLowerCase() === 'true';
+  const pollViewMs = (() => { const v = Number(process.env.NEXT_PUBLIC_POLL_VIEW_MS || 5000); return Number.isFinite(v) && v > 0 ? v : 5000; })();
+  const pollWaitingMs = (() => { const v = Number(process.env.NEXT_PUBLIC_POLL_WAITING_MS || 12000); return Number.isFinite(v) && v > 0 ? v : 12000; })();
   const localSimRef = useRef<boolean>(false);
   useEffect(() => { localSimRef.current = localSimActive; }, [localSimActive]);
   const scoreRef = useRef<{ home: number; away: number }>({ home: 0, away: 0 });
@@ -257,7 +267,7 @@ export function useSportsBetting(initialId?: string) {
     let stop = false;
     (async () => {
       try {
-        const res = await apiClient.get('/api/v1/odds_ticks/history', { query: { match_id: fid, limit: 500 }, timeoutMs: 8000 });
+        const res = await apiClient.get('/api/v1/sports/history/odds', { query: { fixture_id: fid, limit: 500, bucket: '1s' }, timeoutMs: 8000 });
         const items = Array.isArray(res?.series) ? res.series : (Array.isArray(res?.items) ? res.items : []);
         if (stop) return;
         if (items.length) {
@@ -271,47 +281,59 @@ export function useSportsBetting(initialId?: string) {
 
   
 
-  // SSE 订阅（有后端事件时停止本地模拟）
   useEffect(() => {
     const fid = normalizeId(String(matchData.matchId || ''));
-    if (!isLive || !fid) return;
-    const unsub = subscribeFixtureStream('', fid, (evt: any) => {
-      if (!evt || evt.kind === undefined) return;
-      if (evt.kind === 'scores') {
-        const hs = Number(evt.home || 0);
-        const as = Number(evt.away || 0);
-        setMatchData(prev => ({ ...prev, homeScore: hs, awayScore: as, score: { home: hs, away: as } }));
-        if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; }
-        if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; }
-        setLocalSimActive(false);
-      } else if (evt.kind === 'odds') {
-        const h = typeof evt.home === 'number' ? evt.home : Number(evt.home || 0);
-        const a = typeof evt.away === 'number' ? evt.away : Number(evt.away || 0);
-        setMatchData(prev => ({ ...prev, odds: { ...prev.odds, home: h, away: a } }));
-        setLiveSeries(prev => {
-          const ts = Date.now();
-          const lastT = prev.length ? prev[prev.length - 1].t : 0;
-          return [...prev.slice(-119), { t: lastT + 1, ts, home: h, away: a }];
-        });
-        if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; }
-        if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; }
-        setLocalSimActive(false);
-      } else if (evt.kind === 'event') {
-        const ts = typeof evt.ts === 'number' ? evt.ts : Date.now();
-        const t = String(evt.type || '').trim() || 'event';
-        setEvents(prev => {
-          const next = [{ ts, type: t }, ...prev];
-          return next.slice(0, 20);
+    if (!useSse || !isLive || !fid) { setSseConnected(false); return; }
+    let stop: any = null;
+    stop = subscribeFixtureStream('', fid, (d: any) => {
+      const ts = Date.now();
+      if (d && d.kind === 'scores') {
+        setMatchData(prev => {
+          const homeScore = Number(d.home ?? prev.homeScore ?? 0);
+          const awayScore = Number(d.away ?? prev.awayScore ?? 0);
+          return { ...prev, homeScore, awayScore, score: { home: homeScore, away: awayScore } };
         });
       }
-    });
-    return () => { if (typeof unsub === 'function') unsub(); };
-  }, [isLive, matchData.matchId]);
+      if (d && d.kind === 'odds') {
+        const h = Number(d.home ?? matchData.odds.home ?? 0);
+        const a = Number(d.away ?? matchData.odds.away ?? 0);
+        setMatchData(prev => {
+          const payout = calculatePayout(prev.wager.amount, prev.wager.multiplier, prev.wager.selectedTeam, { home: h, away: a });
+          return { ...prev, odds: { ...prev.odds, home: h, away: a }, wager: { ...prev.wager, payout } };
+        });
+        const canAppendByTime = ts - (lastAppendTsRef.current || 0) >= APPEND_INTERVAL_MS;
+        setLiveSeries(prev => {
+          const last = prev[prev.length - 1];
+          const deltaOk = !last || (Math.abs(last.home - h) >= DELTA_THRESHOLD || Math.abs(last.away - a) >= DELTA_THRESHOLD);
+          if (!canAppendByTime && !deltaOk) return prev;
+          const nextT = last ? last.t + 1 : 1;
+          const point: LivePoint = { t: nextT, ts, home: h, away: a };
+          lastAppendTsRef.current = ts;
+          return [...prev.slice(-119), point];
+        });
+      }
+    }, () => { setSseConnected(true); }, () => { setSseConnected(false); }, () => { setSseConnected(false); });
+    return () => { if (stop) stop(); setSseConnected(false); };
+  }, [useSse, isLive, matchData.matchId]);
   // 轮询视图（后端数据存在时更新 UI；本地模拟时不覆盖比分）
   useEffect(() => {
     const fid = normalizeId(String(matchData.matchId || ''));
     if (!fid) { try { console.log('[live/view:tick] skip', { reason: 'empty matchId' }); } catch (e) {} ; return; }
     let alive = true;
+    endedRef.current = false;
+    prevStatusRef.current = '';
+    let intervalId: any = null;
+    const fetchHistory = async () => {
+      try {
+        const res = await apiClient.get('/api/v1/sports/history/odds', { query: { fixture_id: fid, limit: 500, bucket: '1s' }, timeoutMs: 8000 });
+        const items = Array.isArray(res?.series) ? res.series : (Array.isArray(res?.items) ? res.items : []);
+        if (!alive) return;
+        if (items.length) {
+          const mapped = items.map((it: any, idx: number) => ({ t: Number(it.t ?? idx + 1), ts: new Date(it.ts).getTime(), home: Number(it.home || 0), away: Number(it.away || 0) }));
+          setLiveSeries(mapped);
+        }
+      } catch {}
+    };
     const tick = async () => {
       try {
         const res = await apiClient.get('/api/v1/markets/raw/by-market-id', { query: { market_id: fid, latest: true, limit: 1 }, timeoutMs: 8000 });
@@ -326,6 +348,17 @@ export function useSportsBetting(initialId?: string) {
         const rawStatus = String(row?.status ?? '').toLowerCase();
         const status = rawStatus === 'active' ? 'live' : rawStatus;
         try { console.log('[markets/raw:tick]', { fixtureId: fid, status, homeScore: row?.home_score, awayScore: row?.away_score, odds: { home: h, away: a }, simEndsAt: row?.sim_ends_at }); } catch (e) {}
+        const isWaiting = ['waiting','scheduled','pre','pending','not_started','upcoming','paused'].includes(status);
+        if (isWaiting && !localSimRef.current) {
+          setIsLive(false);
+          if (intervalId) clearInterval(intervalId);
+          alive = false;
+          return;
+        }
+        const isFinal = ['final','finished','ended','complete','settled','closed'].includes(status);
+        if (prevStatusRef.current !== 'live' && status === 'live') {
+          await fetchHistory();
+        }
         setMatchData(prev => {
           const payout = calculatePayout(prev.wager.amount, prev.wager.multiplier, prev.wager.selectedTeam, { home: h, away: a });
           const homeScore = localSimRef.current ? Number(prev.homeScore ?? 0) : Number(row?.home_score ?? prev.homeScore ?? 0);
@@ -343,13 +376,29 @@ export function useSportsBetting(initialId?: string) {
             score: { home: homeScore, away: awayScore },
           };
         });
-        if (status === 'live') { setIsLive(true); } else { setIsLive(false); }
+        setIsLive(prev => prev || status === 'live');
         const ts = Date.now();
-        setLiveSeries(prev => {
-          const lastT = prev.length ? prev[prev.length - 1].t : 0;
-          const point: LivePoint = { t: lastT + 1, ts, home: h, away: a };
-          return [...prev.slice(-119), point];
-        });
+        const allowAppend = (status === 'live') || localSimRef.current;
+        if (allowAppend) {
+          const canAppendByTime = ts - (lastAppendTsRef.current || 0) >= APPEND_INTERVAL_MS;
+          setLiveSeries(prev => {
+            const last = prev[prev.length - 1];
+            const deltaOk = !last || (Math.abs(last.home - h) >= DELTA_THRESHOLD || Math.abs(last.away - a) >= DELTA_THRESHOLD);
+            if (!canAppendByTime && !deltaOk) return prev;
+            const nextT = last ? last.t + 1 : 1;
+            const point: LivePoint = { t: nextT, ts, home: h, away: a };
+            lastAppendTsRef.current = ts;
+            return [...prev.slice(-119), point];
+          });
+        }
+        if (isFinal && !endedRef.current) {
+          endedRef.current = true;
+          setIsLive(false);
+          setIsFinalFlag(true);
+          if (intervalId) clearInterval(intervalId);
+          alive = false;
+          return;
+        }
         if (lastOddsRef.current && Math.abs(lastOddsRef.current.h - h) < 0.0001 && Math.abs(lastOddsRef.current.a - a) < 0.0001) {
           unchangedCountRef.current += 1;
         } else {
@@ -361,14 +410,16 @@ export function useSportsBetting(initialId?: string) {
         if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; }
         // 关闭前端本地比分模拟（仅消费后端事件/视图）
         if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; }
+        prevStatusRef.current = status;
       } catch (e) {
         // 轮询失败不影响页面，静默忽略
       }
     };
-    const id = setInterval(tick, 1000);
+    const baseInterval = sseConnected ? pollViewMs : pollViewMs;
+    intervalId = setInterval(tick, baseInterval);
     tick();
-    return () => { alive = false; clearInterval(id); if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; } if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; } if (endCheckTimerRef.current) { clearInterval(endCheckTimerRef.current); endCheckTimerRef.current = null; } setLocalSimActive(false); };
-  }, [matchData.matchId]);
+    return () => { alive = false; if (intervalId) clearInterval(intervalId); if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; } if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; } if (endCheckTimerRef.current) { clearInterval(endCheckTimerRef.current); endCheckTimerRef.current = null; } setLocalSimActive(false); };
+  }, [matchData.matchId, localSimActive]);
 
   const chartData = [
     { name: matchData.teams.home.code, odds: matchData.odds.home, fill: '#6A4BFF' },
@@ -402,19 +453,22 @@ export function useSportsBetting(initialId?: string) {
     return next;
   };
 
-  // 移除模拟推进；实时图表数据在 SSE 'odds' 更新时追加
+  // 移除模拟推进；实时图表数据由后端视图轮询追加
 
   const startLive = () => {
     if (isLive) return;
     setIsLive(true);
+    setIsFinalFlag(false);
     liveStartAtRef.current = Date.now();
     // 后端驱动：不设置 simEndsAt，不启动本地模拟定时器
     setLiveSeries([]);
     setEvents([]);
+    setLocalSimActive(true);
   };
 
   const stopLive = () => {
     setIsLive(false);
+    setIsFinalFlag(false);
     if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; }
     if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; }
     if (endCheckTimerRef.current) { clearInterval(endCheckTimerRef.current); endCheckTimerRef.current = null; }
@@ -444,8 +498,10 @@ export function useSportsBetting(initialId?: string) {
     chartData,
     liveChartData,
     isLive,
+    isFinal: isFinalFlag,
     settlement,
     localSimActive,
+    sseConnected,
     events,
     startLive,
     stopLive,

@@ -38,10 +38,10 @@ export default function ProfilePage() {
   const evmAddr = evm.address || '';
 
   const candidates = useMemo(() => {
-    const arr = [paramAddr, unified.address, solAddr, evmAddr].filter((s) => !!s);
+    const arr = [paramAddr, unified.activeAddress, unified.address, solAddr, evmAddr].filter((s) => !!s);
     const uniq = Array.from(new Set(arr));
     return uniq;
-  }, [paramAddr, unified.address, solAddr, evmAddr]);
+  }, [paramAddr, unified.activeAddress, unified.address, solAddr, evmAddr]);
 
   const [activeAddress, setActiveAddress] = useState<string>('');
   const [profile, setProfile] = useState<ProfileDTO | null>(null);
@@ -175,7 +175,7 @@ export default function ProfilePage() {
                   <span className="text-sm text-muted-foreground">激活钱包</span>
                   <select
                     aria-label="选择激活钱包地址"
-                    className="border rounded px-2 py-1 text-sm"
+                    className="border rounded px-2 py-1 text-sm bg-black text-white"
                     value={activeAddress}
                     onChange={(e) => {
                       const next = e.target.value;

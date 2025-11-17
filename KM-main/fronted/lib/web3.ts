@@ -56,6 +56,12 @@ export const erc20Abi = [
 ];
 
 export const predictionMarketAbi = [
+  { type: 'error', name: 'OwnableUnauthorizedAccount', inputs: [
+    { name: 'account', type: 'address' }
+  ] },
+  { type: 'error', name: 'OwnableInvalidOwner', inputs: [
+    { name: 'owner', type: 'address' }
+  ] },
   { type: 'function', name: 'placeBet', stateMutability: 'nonpayable', inputs: [
     { name: 'marketId', type: 'uint256' },
     { name: 'amount', type: 'uint256' },
@@ -86,6 +92,9 @@ export const predictionMarketAbi = [
     { name: 'startTime', type: 'uint256' },
     { name: 'endTime', type: 'uint256' }
   ], outputs: [{ name: 'marketId', type: 'uint256' }] },
+  { type: 'function', name: 'nextMarketId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+  { type: 'function', name: 'owner', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] },
+  { type: 'function', name: 'paused', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'bool' }] },
   { type: 'function', name: 'updateMarketStatus', stateMutability: 'nonpayable', inputs: [
     { name: 'marketId', type: 'uint256' },
     { name: 'newStatus', type: 'uint8' }

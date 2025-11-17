@@ -11,6 +11,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ConfirmBetModal } from '@/components/sports/ConfirmBetModal';
 import { PaymentSuccessModal } from '@/components/ui/PaymentSuccessModal';
 import { useWallet } from '@solana/wallet-adapter-react';
+import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
+import { useSearchParams } from 'next/navigation';
 import { PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { sendSplTokenTransferWithLedger, sendSolTransferWithLedger } from '@/lib/solana-ledger';
 import { getSolPriceUsd, usdcToLamportsBySolPrice } from '@/lib/rates';
@@ -28,6 +30,9 @@ interface BetModalProps {
 export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: BetModalProps) {
   const { t } = useSimpleTranslation();
   const wallet = useWallet();
+  const uw = useUnifiedWallet();
+  const searchParams = useSearchParams();
+  const paramAddr = searchParams.get('wallet_address') || null;
   const [betAmount, setBetAmount] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [amountError, setAmountError] = useState<string | null>(null);
@@ -445,26 +450,26 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                       network: paymentNetwork
                     });
                     setShowSuccessModal(true);
-                  } else if (paymentMethod === 'x402') {
-                    const { apiClient } = await import('@/lib/apiClient');
-                    const selectedTeamNum = selectedOutcome === 'yes' ? 1 : 2;
-                    const multiplierBps = Math.round(1 * 10000);
-                    const fixtureNumeric = Number(market.id);
-                    const marketAddress = Number.isFinite(fixtureNumeric) ? `market_${fixtureNumeric}` : `market_${market.id}`;
-                    const unifiedAddr = (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || null;
-                    const netPref = (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
-                    const json = await apiClient.post('/api/positions', {
-                      wallet_address: unifiedAddr || wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`,
-                      fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
-                      market_address: marketAddress,
-                      selected_team: selectedTeamNum,
-                      amount: Number(betAmount),
-                      multiplier_bps: multiplierBps,
-                      currency: 'USDC',
-                      idempotency_key: idempotencyKey,
-                      gateway: 'x402',
-                      network: netPref,
-                    }, { timeoutMs: 10000 });
+              } else if (paymentMethod === 'x402') {
+                const { apiClient } = await import('@/lib/apiClient');
+                const selectedTeamNum = selectedOutcome === 'yes' ? 1 : 2;
+                const multiplierBps = Math.round(1 * 10000);
+                const fixtureNumeric = Number(market.id);
+                const marketAddress = Number.isFinite(fixtureNumeric) ? `market_${fixtureNumeric}` : `market_${market.id}`;
+                const unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58() || null;
+                const netPref = uw.activeNetwork || (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
+                const json = await apiClient.post('/api/positions', {
+                  wallet_address: unifiedAddr || wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`,
+                  fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
+                  market_address: marketAddress,
+                  selected_team: selectedTeamNum,
+                  amount: Number(betAmount),
+                  multiplier_bps: multiplierBps,
+                  currency: 'USDC',
+                  idempotency_key: idempotencyKey,
+                  gateway: 'x402',
+                  network: netPref,
+                }, { timeoutMs: 10000 });
                     if (json?.ok === false) {
                       const { toUserMessage } = await import('@/lib/errors');
                       throw new Error(toUserMessage(json?.code, json?.error));
@@ -479,9 +484,9 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                         onClose();
                       }, 1500);
                     }
-                  } else {
-                    let signature = `dev_${Date.now()}`;
-                    let walletAddr = wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`;
+                } else {
+                  let signature = `dev_${Date.now()}`;
+                  let walletAddr = (paramAddr || uw.activeAddress || wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`);
                     if (!disableLedger && wallet.publicKey) {
                       const platform = new PublicKey(String(process.env.NEXT_PUBLIC_PLATFORM_SOL_ADDRESS));
                       const usdcMintStr = String(process.env.NEXT_PUBLIC_USDC_MINT || '');

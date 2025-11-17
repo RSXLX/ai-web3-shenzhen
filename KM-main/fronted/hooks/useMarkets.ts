@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Market } from '@/types';
-import apiClient from '@/lib/apiClient';
+import { apiClient } from '@/lib/apiClient';
 import { mapBackendToUiMarket } from '@/lib/markets/mapper';
 
 interface UseMarketsOptions {

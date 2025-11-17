@@ -50,6 +50,13 @@ export interface Position {
   // 赔率信息
   odds_home_bps?: number;
   odds_away_bps?: number;
+  // 市场信息（可选，后端透传，便于卡片渲染）
+  home_name?: string;
+  away_name?: string;
+  state?: number;
+  result?: number;
+  start_time?: Date;
+  close_time?: Date;
   payout_expected?: number;
   
   // 交易状态

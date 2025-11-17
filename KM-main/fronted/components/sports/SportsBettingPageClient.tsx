@@ -10,7 +10,8 @@ import { LiveMatchIndicator } from '@/components/sports/LiveMatchIndicator';
 import { useSportsBetting } from '@/hooks/useSportsBetting';
 import { Button } from '@/components/ui/button';
 import { PostMatchView } from '@/components/sports/PostMatchView';
-import apiClient from '@/lib/apiClient';
+import BackendStatusBanner from '@/components/common/BackendStatusBanner';
+import { apiClient } from '@/lib/apiClient';
 
 export function SportsBettingPageClient(
   { fixtureId, isLiveSignal, preset }: {
@@ -20,8 +21,10 @@ export function SportsBettingPageClient(
   }
 ) {
   const hook = useSportsBetting(fixtureId);
-  const { matchData, isLive, startLive, stopLive, loadFixtureById, events, settlement, resetSimulation, settleBets } = hook;
+  const { matchData, isLive, startLive, stopLive, loadFixtureById, events, settlement, resetSimulation, settleBets, sseConnected, isFinal } = hook as any;
   const [starting, setStarting] = React.useState(false);
+  const [backendOnline, setBackendOnline] = React.useState(true);
+  const [simActive, setSimActive] = React.useState(false);
   React.useEffect(() => {
     if (typeof isLiveSignal === 'boolean') {
       if (!isLiveSignal && isLive) stopLive();
@@ -67,30 +70,19 @@ export function SportsBettingPageClient(
     }
   };
 
-  const [isFinal, setIsFinal] = React.useState<boolean>(false);
   React.useEffect(() => {
-    const fid = fixtureId || matchData.matchId;
-    if (!fid) return;
-    let alive = true;
-    (async () => {
-      try {
-        const res = await apiClient.get('/api/v1/sports/live/view', { query: { fixture_id: String(fid) }, timeoutMs: 8000 });
-        if (!alive) return;
-        setIsFinal(String(res?.status || '').toLowerCase() === 'final');
-      } catch {}
-    })();
-    const t = setInterval(async () => {
-      try {
-        const res = await apiClient.get('/api/v1/sports/live/view', { query: { fixture_id: String(fid) }, timeoutMs: 8000 });
-        if (!alive) return;
-        setIsFinal(String(res?.status || '').toLowerCase() === 'final');
-      } catch {}
-    }, 3000);
-    return () => { alive = false; clearInterval(t); };
-  }, [fixtureId, matchData.matchId]);
+    if (isFinal && isLive) {
+      stopLive();
+    }
+  }, [isFinal, isLive]);
 
   return (
     <div className="container mx-auto px-4">
+      <BackendStatusBanner
+        fixtureId={fixtureId || matchData.matchId}
+        sseConnected={sseConnected}
+        onStatusChange={(st) => { setBackendOnline(st.backendOnline); setSimActive(st.simActive); }}
+      />
       {!!matchData?.teams?.home?.code && (
         <Card className="tech-card mb-4">
           <CardHeader>
@@ -163,7 +155,7 @@ export function SportsBettingPageClient(
               </div>
             )}
             <div className="mt-4 flex justify-center">
-              <Button size="sm" onClick={handleStartSim} disabled={isLive || starting}>{starting ? '启动中...' : '开始模拟'}</Button>
+              <Button size="sm" onClick={handleStartSim} disabled={!backendOnline || isLive || starting}>{starting ? '启动中...' : '开始模拟'}</Button>
             </div>
           </CardContent>
         </Card>

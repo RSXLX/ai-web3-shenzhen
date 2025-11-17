@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
+import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
+import { useSearchParams } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -51,6 +53,9 @@ function formatCurrency(amount: number): string {
 
 export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
   const wallet = useWallet();
+  const uw = useUnifiedWallet();
+  const searchParams = useSearchParams();
+  const paramAddr = searchParams.get('wallet_address') || null;
   const [bets, setBets] = useState<BetInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,13 +63,15 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
 
   // 获取用户的投注记录
   const fetchUserBets = async () => {
-    if (!wallet.publicKey) return;
+    const resolved = uw.resolveAddress();
+    const addr = paramAddr || resolved.address || uw.activeAddress || uw.address || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58();
+    if (!addr) return;
     
     setLoading(true);
     setError(null);
     
     try {
-      let url = `/api/positions?wallet_address=${wallet.publicKey.toBase58()}`;
+      let url = `/api/positions?wallet_address=${addr}&status=current`;
       
       if (fixtureId) {
         url += `&fixture_id=${fixtureId}`;
@@ -164,7 +171,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
 
   useEffect(() => {
     fetchUserBets();
-  }, [wallet.publicKey, fixtureId, refreshTrigger]);
+  }, [wallet.publicKey, uw.activeAddress, paramAddr, fixtureId, refreshTrigger]);
 
   const toggleBetExpansion = (betId: string) => {
     const newExpanded = new Set(expandedBets);
@@ -189,11 +196,11 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
     }
   };
 
-  if (!wallet.publicKey) {
+  if (!(() => { const r = uw.resolveAddress(); return r.address || paramAddr || uw.activeAddress || uw.address || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey; })()) {
     return (
       <Card className={className}>
         <CardContent className="p-4 text-center">
-          <p className="text-muted-foreground">请先连接钱包查看投注记录</p>
+          <p className="text-muted-foreground">请先连接钱包查看预测记录</p>
         </CardContent>
       </Card>
     );
@@ -203,7 +210,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
     return (
       <Card className={className}>
         <CardContent className="p-4 text-center">
-          <p className="text-muted-foreground">加载投注记录中...</p>
+          <p className="text-muted-foreground">加载预测记录中...</p>
         </CardContent>
       </Card>
     );
@@ -231,12 +238,12 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
     return (
       <Card className={className}>
         <CardHeader>
-          <CardTitle className="text-lg">我的投注</CardTitle>
+          <CardTitle className="text-lg">我的预测</CardTitle>
         </CardHeader>
         <CardContent className="p-4 text-center">
           <Clock className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
           <p className="text-muted-foreground">
-            {fixtureId ? '当前比赛暂无投注记录' : '暂无投注记录'}
+            {fixtureId ? '当前比赛暂无预测记录' : '暂无预测记录'}
           </p>
         </CardContent>
       </Card>
@@ -248,7 +255,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
       <CardHeader>
         <CardTitle className="text-lg flex items-center">
           <DollarSign className="w-5 h-5 mr-2" />
-          我的投注 ({bets.length})
+          我的预测 ({bets.length})
         </CardTitle>
       </CardHeader>
       <CardContent className="p-4">
@@ -295,7 +302,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
                 <>
                   <Separator className="my-2" />
                   <div className="space-y-2 text-xs">
-                    <h5 className="font-medium">投注信息</h5>
+                    <h5 className="font-medium">预测信息</h5>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <span className="text-muted-foreground">赔率:</span>

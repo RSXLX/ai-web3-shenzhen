@@ -27,8 +27,12 @@ export function fixtureToLiveMatch(f: MockFixture | any): LiveMatch {
   const asRaw = (f.awayScore ?? f.away_score)
   const hsNum = Number(hsRaw)
   const asNum = Number(asRaw)
-  const hs = Number.isFinite(hsNum) ? hsNum : undefined
-  const as = Number.isFinite(asNum) ? asNum : undefined
+  let hs = Number.isFinite(hsNum) ? hsNum : undefined
+  let as = Number.isFinite(asNum) ? asNum : undefined
+  if (isFinal && ((hs ?? 0) === 0) && ((as ?? 0) === 0)) {
+    hs = undefined
+    as = undefined
+  }
   return {
     id: String(f.id),
     sport: sport || f.sport,

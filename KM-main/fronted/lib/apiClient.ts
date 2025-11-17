@@ -32,9 +32,14 @@ function buildUrl(path: string, query?: RequestOptions['query'], base?: string):
       // 前端本地路由，保持同源
       full = path;
     } else if (isBackendV1Path) {
-      // 后端绝对路径（带 /api/v1 前缀），避免与 BASE_URL 重复追加
-      const backendOrigin = baseUrl ? baseUrl.replace(/\/api\/v1\/?$/, '') : '';
-      full = `${backendOrigin}${path}`;
+      // 浏览器环境下对 /api/v1/* 一律走同源，交由 Next.js rewrites 转发
+      if (typeof window !== 'undefined') {
+        full = path;
+      } else {
+        // SSR/脚本环境仍按后端基址直连
+        const backendOrigin = baseUrl ? baseUrl.replace(/\/api\/v1\/?$/, '') : '';
+        full = `${backendOrigin}${path}`;
+      }
     } else {
       // 其他后端相对路径，直接拼接 BASE_URL
       full = `${baseUrl}${path}`;
@@ -70,6 +75,21 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
       }
     } catch {}
   };
+  const auto = (process.env.NEXT_PUBLIC_API_AUTO_WALLET ?? 'true') === 'true'
+  const wl = ['/api/positions', '/api/users/stats', '/api/user/profile', '/api/user/balance', '/api/leaderboard/user', '/api/positions/close', '/api/positions/claim']
+  const shouldAuto = auto && wl.some(p => path.startsWith(p))
+  if (shouldAuto) {
+    const q = { ...(opts.query ?? {}) }
+    if (!q['wallet_address']) {
+      try {
+        const sp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : undefined
+        const param = sp ? sp.get('wallet_address') : null
+        const cached = typeof window !== 'undefined' ? (localStorage.getItem('unified_wallet_address') || null) : null
+        q['wallet_address'] = param || cached || undefined
+        opts.query = q
+      } catch {}
+    }
+  }
   const url = buildUrl(path, opts.query, opts.baseUrl);
   const headersSrc: Record<string, string> = { ...(opts.headers ?? {}) };
   const headers: Record<string, string> = {};

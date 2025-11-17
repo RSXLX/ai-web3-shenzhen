@@ -3,8 +3,10 @@
 import React from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import apiClient from '@/lib/apiClient';
+import { apiClient } from '@/lib/apiClient';
 import { useWallet } from '@solana/wallet-adapter-react';
+import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
+import { useSearchParams } from 'next/navigation';
 import { LiveOddsChart } from '@/components/sports/LiveOddsChart';
 
 type ViewData = {
@@ -28,6 +30,9 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
   const [claiming, setClaiming] = React.useState<number | null>(null);
   const [history, setHistory] = React.useState<Array<{ t: number; ts: number; home: number; away: number }>>([]);
   const wallet = useWallet();
+  const uw = useUnifiedWallet();
+  const searchParams = useSearchParams();
+  const paramAddr = searchParams.get('wallet_address') || null;
 
   const loadAll = React.useCallback(async () => {
     if (!fixtureId) return;
@@ -36,13 +41,24 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
       const v = await apiClient.get('/api/v1/sports/live/view', { query: { fixture_id: String(fixtureId) }, timeoutMs: 8000 });
       setView(v as ViewData);
       try {
-        const h = await apiClient.get('/api/v1/sports/history/odds', { query: { fixture_id: String(fixtureId), limit: 20000 }, timeoutMs: 15000 });
-        const arr = Array.isArray(h?.series) ? h.series : [];
-        const series = arr.map((p: any, i: number) => ({ t: i + 1, ts: (new Date(p.ts)).getTime(), home: Number(p.home || 0), away: Number(p.away || 0) }));
+        let used = 'odds_ticks/history';
+        let arr: any[] = [];
+        try {
+          const h1 = await apiClient.get('/api/v1/odds_ticks/history', { query: { market_id: String(fixtureId), limit: 20000 }, timeoutMs: 15000 });
+          arr = Array.isArray(h1?.series) ? h1.series : [];
+        } catch {}
+        if (!arr.length) {
+          used = 'sports/history/odds';
+          const h2 = await apiClient.get('/api/v1/sports/history/odds', { query: { fixture_id: String(fixtureId), limit: 20000, bucket: '1s' }, timeoutMs: 15000 });
+          arr = Array.isArray(h2?.series) ? h2.series : [];
+        }
+        const series = arr.map((p: any, i: number) => ({ t: i + 1, ts: (new Date(p.ts)).getTime(), home: Number(p.home || p.home_odds || 0), away: Number(p.away || p.away_odds || 0) }));
+        try { console.debug('[postmatch:history]', { used, count: series.length }); } catch {}
         setHistory(series);
       } catch {}
-      if (wallet.publicKey) {
-        const list = await apiClient.get('/api/positions', { query: { wallet_address: wallet.publicKey.toBase58(), fixture_id: String(fixtureId), limit: 100 }, timeoutMs: 10000 });
+      const addr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58() || '';
+      if (addr) {
+        const list = await apiClient.get('/api/positions', { query: { wallet_address: addr, fixture_id: String(fixtureId), limit: 100 }, timeoutMs: 10000 });
         const arr = Array.isArray(list?.positions) ? list.positions : [];
         setPositions(arr);
       } else {
@@ -52,17 +68,18 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
     } finally {
       setLoading(false);
     }
-  }, [fixtureId, wallet.publicKey]);
+  }, [fixtureId, wallet.publicKey, uw.activeAddress, paramAddr]);
 
   React.useEffect(() => { loadAll(); }, [loadAll]);
 
   const settled = positions.filter(p => Number(p.status) === 2);
 
   const claim = async (orderId: number) => {
-    if (!wallet.publicKey) return;
+    const addr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58();
+    if (!addr) return;
     try {
       setClaiming(orderId);
-      await apiClient.post('/api/positions/claim', { order_id: orderId, wallet_address: wallet.publicKey.toBase58() }, { timeoutMs: 12000 });
+      await apiClient.post('/api/positions/claim', { order_id: orderId, wallet_address: addr }, { timeoutMs: 12000 });
       await loadAll();
       alert('领取成功');
     } catch (e: any) {
@@ -80,11 +97,35 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
     );
   }
 
-  const home = view?.teams?.home?.name || 'Home';
-  const away = view?.teams?.away?.name || 'Away';
-  const hs = Number(view?.homeScore || 0);
-  const as = Number(view?.awayScore || 0);
+  const home = view?.teams?.home?.name || String(hookData?.matchData?.teams?.home?.name || 'Home');
+  const away = view?.teams?.away?.name || String(hookData?.matchData?.teams?.away?.name || 'Away');
+  const hs = (() => {
+    const v = Number(view?.homeScore);
+    if (Number.isFinite(v) && v > 0) return v;
+    const s1 = Number(hookData?.matchData?.homeScore);
+    if (Number.isFinite(s1) && s1 >= 0) return s1;
+    const s2 = Number(hookData?.matchData?.score?.home);
+    return Number.isFinite(s2) ? s2 : 0;
+  })();
+  const as = (() => {
+    const v = Number(view?.awayScore);
+    if (Number.isFinite(v) && v > 0) return v;
+    const s1 = Number(hookData?.matchData?.awayScore);
+    if (Number.isFinite(s1) && s1 >= 0) return s1;
+    const s2 = Number(hookData?.matchData?.score?.away);
+    return Number.isFinite(s2) ? s2 : 0;
+  })();
   const finished = view?.finishedAt ? (() => { try { return new Date(view!.finishedAt as any).toLocaleString(); } catch { return String(view!.finishedAt); } })() : '';
+
+  const winner = (() => {
+    if (view?.winningOption) return view.winningOption;
+    if (typeof hs === 'number' && typeof as === 'number') {
+      if (hs > as) return 'home';
+      if (hs < as) return 'away';
+      return 'draw';
+    }
+    return null;
+  })();
 
   return (
     <div className="mt-4 space-y-4">
@@ -105,8 +146,8 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
             </div>
           </div>
           <div className="mt-2 text-center text-xs text-muted-foreground">结束时间：{finished || '-'}</div>
-          {view?.winningOption && (
-            <div className="mt-2 text-center text-sm">胜方：{view.winningOption === 'home' ? home : view.winningOption === 'away' ? away : '平局'}</div>
+          {(winner === 'home' || winner === 'away') && (
+            <div className="mt-2 text-center text-sm">胜方：{view.winningOption === 'home' ? home : away}</div>
           )}
         </CardContent>
       </Card>
@@ -116,13 +157,13 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
           <CardTitle className="text-lg">我的结算</CardTitle>
         </CardHeader>
         <CardContent>
-          {(!wallet.publicKey) && (
+          {(!(paramAddr || uw.activeAddress || wallet.publicKey)) && (
             <div className="text-sm text-muted-foreground">请先连接钱包查看结算</div>
           )}
-          {(wallet.publicKey && !settled.length) && (
+          {((paramAddr || uw.activeAddress || wallet.publicKey) && !settled.length) && (
             <div className="text-sm text-muted-foreground">暂无已结算订单</div>
           )}
-          {wallet.publicKey && settled.length > 0 && (
+          {(paramAddr || uw.activeAddress || wallet.publicKey) && settled.length > 0 && (
             <div className="space-y-3">
               {settled.map((p) => (
                 <div key={p.id} className="flex items-center justify-between border rounded p-3 text-sm">

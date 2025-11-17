@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useMemo } from 'react'
-import { Modal, Tabs, Space, Typography, Select } from 'antd'
+import { Modal, Tabs, Space, Typography, Select, Button } from 'antd'
 import { ConnectButton, Address, Connector } from '@ant-design/web3'
 import { WalletMultiButton } from '@solana/wallet-adapter-react-ui'
 import { useWallet } from '@solana/wallet-adapter-react'
@@ -35,6 +35,7 @@ export default function UnifiedConnectModal({ open, onClose }: { open: boolean; 
             <ConnectButton />
           </Connector>
           <Address />
+          <Button type="primary" disabled={!uw || !uw.kind || uw.kind !== 'EVM'} onClick={() => { uw.setSelectedKind('EVM'); onClose() }}>确认使用 EVM</Button>
         </Space>
       )
     },
@@ -57,6 +58,7 @@ export default function UnifiedConnectModal({ open, onClose }: { open: boolean; 
           </Space>
           <WalletMultiButton />
           <Typography.Text>{publicKey?.toBase58() || ''}</Typography.Text>
+          <Button type="primary" disabled={!publicKey} onClick={() => { uw.setSelectedKind('Solana'); onClose() }}>确认使用 Solana</Button>
         </Space>
       )
     }
@@ -64,7 +66,7 @@ export default function UnifiedConnectModal({ open, onClose }: { open: boolean; 
 
   return (
     <Modal open={open} onCancel={onClose} footer={null} title="连接钱包" width={520}>
-      <Tabs items={items} defaultActiveKey={uw.kind === 'Solana' ? 'sol' : 'evm'} />
+      <Tabs items={items} defaultActiveKey={uw.selectedKind === 'Solana' ? 'sol' : uw.selectedKind === 'EVM' ? 'evm' : (uw.kind === 'Solana' ? 'sol' : 'evm')} />
     </Modal>
   )
 }

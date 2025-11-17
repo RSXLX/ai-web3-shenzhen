@@ -7,6 +7,7 @@ use sqlx::Type;
 pub enum MarketStatus {
     Pending,
     Active,
+    Closed,
     Settled,
     Cancelled,
 }

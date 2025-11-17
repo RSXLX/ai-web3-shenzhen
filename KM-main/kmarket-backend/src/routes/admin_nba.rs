@@ -1,4 +1,5 @@
 use actix_web::{web, HttpResponse, Result, HttpRequest};
+use rand::Rng;
 use serde::Deserialize;
 use sqlx::Row;
 
@@ -167,9 +168,29 @@ pub async fn simulate_market(req: HttpRequest, state: web::Data<AppState>, body:
     let market_id: i64 = now * 100 + rand_suffix;
     let title = format!("NBA: {} vs {}", home_name, away_name);
 
+    let mut rng = rand::thread_rng();
+    let home_bps: i32 = rng.gen_range(8000..=20000);
+    let away_bps: i32 = rng.gen_range(8000..=20000);
+
     let rec = sqlx::query(
         r#"INSERT INTO markets (market_id, title, option_a, option_b, start_time, end_time, status, odds_home_bps, odds_away_bps, home_code, away_code, home_name, away_name, sport, league)
-            VALUES ($1, $2, $6, $7, NOW(), NOW() + ($3 || ' seconds')::INTERVAL, 'active', 19000, 19500, $4, $5, $6, $7, 'basketball', 'NBA')
+            VALUES (
+                $1,
+                $2,
+                $6,
+                $7,
+                NOW() + ($3 || ' seconds')::INTERVAL,
+                NOW() + (($3 || ' seconds')::INTERVAL) * 2,
+                'pending',
+                $8,
+                $9,
+                $4,
+                $5,
+                $6,
+                $7,
+                'nba',
+                'NBA'
+            )
             RETURNING id"#
     )
         .bind(market_id)
@@ -179,28 +200,18 @@ pub async fn simulate_market(req: HttpRequest, state: web::Data<AppState>, body:
         .bind(away_id)
         .bind(&home_name)
         .bind(&away_name)
+        .bind(home_bps)
+        .bind(away_bps)
         .fetch_one(&state.db_pool)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let internal_id: i64 = rec.try_get("id").unwrap_or(0);
 
-    let origin = std::env::var("SERVER_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
-    let url = format!("http://{}/api/v1/sports/live/sim/start", origin);
-    let client = reqwest::Client::new();
-    let body_json = serde_json::json!({
-        "fixture_id": market_id.to_string(),
-        "duration_secs": dur,
-        "tick_ms": tick,
-        "step_min": step_min,
-        "step_max": step_max,
-    });
-    let _ = client.post(url).json(&body_json).send().await;
-
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
         "id": internal_id,
         "market_id": market_id,
         "title": title,
-        "started": true,
+        "started": false,
         "duration_secs": dur
     }))))
 }

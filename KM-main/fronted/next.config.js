@@ -16,6 +16,15 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  async redirects() {
+    return [
+      {
+        source: '/account/bet',
+        destination: '/account/positions',
+        permanent: false,
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

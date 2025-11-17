@@ -143,7 +143,7 @@ contract PredictionMarket is Ownable, ReentrancyGuard {
     bool public paused;
 
     /// @notice 测试最小时长（秒）
-    uint256 public constant MIN_MARKET_DURATION_SECONDS = 180;
+    uint256 public constant MIN_MARKET_DURATION_SECONDS = 120;
 
     // ============ 事件定义 ============
 

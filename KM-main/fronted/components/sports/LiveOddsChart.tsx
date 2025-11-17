@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useMemo } from 'react';
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine } from 'recharts';
+import React, { useMemo, useState, useEffect } from 'react';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine, Legend, Brush } from 'recharts';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { ChartTooltipContent } from '@/components/ui/chart';
 
@@ -32,20 +32,27 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
     return data.map(p => ({ x: Math.max(0, (p.ts - s) / 60000), home: p.home, away: p.away }));
   }, [data]);
 
+  const lastX = useMemo(() => {
+    if (!chartData.length) return 0;
+    const v = chartData[chartData.length - 1].x;
+    return Number.isFinite(Number(v)) ? Number(v) : 0;
+  }, [chartData]);
+
   const [yDomainMin, yDomainMax] = useMemo(() => {
-    if (!data.length) return [1, 4];
-    const min = Math.min(...data.map(p => Math.min(p.home, p.away)));
-    const max = Math.max(...data.map(p => Math.max(p.home, p.away)));
-    const paddedMin = Math.max(1, Number((min - 0.1).toFixed(2)));
-    const paddedMax = Math.min(4, Number((max + 0.1).toFixed(2)));
-    return [paddedMin, paddedMax];
-  }, [data]);
+    return [1, 4];
+  }, []);
+
+  const [xDomain, setXDomain] = useState<[number, number]>([0, 0]);
+
+  useEffect(() => {
+    setXDomain([0, Number(lastX.toFixed(2))]);
+  }, [lastX]);
 
   return (
     <Card className="tech-card w-full min-w-0">
       <CardHeader>
         <CardTitle className="text-center text-lg">Live Odds</CardTitle>
-        <div className="text-xs text-muted-foreground text-center">0' — {totalMinutes}'</div>
+        <div className="text-xs text-muted-foreground text-center">0' — {Math.floor(lastX)}'</div>
       </CardHeader>
       <CardContent>
         <div className="h-[360px] min-w-0">
@@ -55,7 +62,7 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
               <XAxis
                 dataKey="x"
                 type="number"
-                domain={[0, Math.max(1, totalMinutes)]}
+                domain={xDomain}
                 axisLine={false}
                 tickLine={false}
                 tickFormatter={(v: number) => `${Math.floor(Number(v))}'`}
@@ -69,9 +76,18 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
                   return <ChartTooltipContent label={`${Math.floor(Number(label))}'`} items={items} />
                 }}
               />
+              <Legend verticalAlign="top" align="center" wrapperStyle={{ fontSize: 12 }} />
               <ReferenceLine y={liquidation} stroke="#9CA3AF" strokeDasharray="4 4" ifOverflow="extendDomain" label={{ position: 'right', value: 'Liquidation', fill: '#9CA3AF', fontSize: 10 }} />
-              <Line type="monotone" dataKey="home" name={homeCode} stroke={homeStroke} strokeWidth={homeWidth} strokeOpacity={homeOpacity} dot={false} isAnimationActive={true} animationDuration={300} />
-              <Line type="monotone" dataKey="away" name={awayCode} stroke={awayStroke} strokeWidth={awayWidth} strokeOpacity={awayOpacity} dot={false} isAnimationActive={true} animationDuration={300} />
+              <Line type="monotone" dataKey="home" name={homeCode} stroke={homeStroke} strokeWidth={homeWidth} strokeOpacity={homeOpacity} dot={false} isAnimationActive={false} />
+              <Line type="monotone" dataKey="away" name={awayCode} stroke={awayStroke} strokeWidth={awayWidth} strokeOpacity={awayOpacity} dot={false} isAnimationActive={false} />
+              <Brush dataKey="x" height={24} travellerWidth={8} onChange={(range: any) => {
+                if (!range) return;
+                const start = typeof range.startIndex === 'number' ? chartData[range.startIndex]?.x ?? xDomain[0] : xDomain[0];
+                const end = typeof range.endIndex === 'number' ? chartData[range.endIndex]?.x ?? xDomain[1] : xDomain[1];
+                if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+                  setXDomain([Number(start.toFixed(2)), Number(end.toFixed(2))]);
+                }
+              }} />
             </LineChart>
           </ResponsiveContainer>
         </div>

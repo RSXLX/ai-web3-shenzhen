@@ -43,6 +43,33 @@ export async function GET(req: NextRequest) {
     }
     // Filter by fixture_id on client side if provided
     let fixtures: any[] = Array.isArray(raw?.data?.fixtures) ? raw.data.fixtures : Array.isArray(raw?.fixtures) ? raw.fixtures : [];
+    const asFinal = (s: any) => {
+      const v = String(s ?? '').toLowerCase()
+      return v === 'final' || v === 'finished' || v === 'ended' || v === 'full_time' || v === 'ft' || v === 'closed' || v === 'fulltime'
+    }
+    const needPatch = fixtures.filter(f => {
+      const hs = Number(f?.homeScore ?? f?.home_score ?? NaN)
+      const as = Number(f?.awayScore ?? f?.away_score ?? NaN)
+      const noScore = (!Number.isFinite(hs) || hs === 0) && (!Number.isFinite(as) || as === 0)
+      return asFinal(f?.status) && noScore
+    })
+    if (needPatch.length) {
+      const reqs = needPatch.map(async (f) => {
+        const id = String(f?.id ?? '').replace(/^market_/i, '')
+        if (!id) return
+        try {
+          const r = await fetch(`${base}/markets/raw/by-market-id?market_id=${encodeURIComponent(id)}&latest=true&limit=1`, { cache: 'no-store' })
+          const j = await r.json().catch(() => null)
+          const arr = Array.isArray(j?.data) ? j.data : (Array.isArray(j) ? j : [])
+          const row = arr[0] || null
+          const hs = Number(row?.home_score)
+          const as = Number(row?.away_score)
+          if (Number.isFinite(hs)) { f.homeScore = hs; f.home_score = hs }
+          if (Number.isFinite(as)) { f.awayScore = as; f.away_score = as }
+        } catch {}
+      })
+      await Promise.allSettled(reqs)
+    }
     if (fixtureId) {
       const fid = String(fixtureId).replace(/^market_/i, '').replace(/^0+/, '');
       fixtures = fixtures.filter((f) => String(f?.id).replace(/^0+/, '') === fid || String(f?.id).match(/\d+$/)?.[0] === fid);

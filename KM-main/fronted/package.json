@@ -12,6 +12,10 @@
     "init:test:usdc": "tsx scripts/init-test-usdc.ts",
     "event-listener:dev": "tsx watch scripts/start-event-listener.ts",
     "test": "vitest",
+    "test:flow": "tsx scripts/test-sports-flow.ts",
+    "test:history": "tsx scripts/test-history-backfill.ts",
+    "test:winner": "tsx scripts/test-winner-fallback.ts",
+    "test:wallet-gating": "tsx scripts/test-wallet-gating.e2e.ts",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
   },
