@@ -247,10 +247,10 @@ contract PredictionMarket is Ownable, ReentrancyGuard {
         require(bytes(optionB).length > 0, "PredictionMarket: empty option B");
         require(startTime >= block.timestamp, "PredictionMarket: start time in past");
         require(endTime > startTime, "PredictionMarket: invalid end time");
-        require(
-            endTime - startTime >= 1 hours,
-            "PredictionMarket: market too short"
-        );
+        // require(
+        //     endTime - startTime >= 1 hours,
+        //     "PredictionMarket: market too short"
+        // );
 
         marketId = nextMarketId++;
 
