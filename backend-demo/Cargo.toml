@@ -1,0 +1,24 @@
+[package]
+name = "prediction-market-backend"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Web3 核心库
+ethers = { version = "2.0", features = ["abigen", "ws"] }
+tokio = { version = "1", features = ["full"] }
+
+# 环境变量和配置
+dotenv = "0.15"
+
+# 序列化
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# 错误处理
+anyhow = "1.0"
+thiserror = "1.0"
+
+# 日志
+tracing = "0.1"
+tracing-subscriber = "0.3"
