@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Filter, ArrowUpDown } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useMarkets } from '@/hooks/useMarkets';
 import { MarketCard } from './MarketCard';
 import { Button } from '@/components/ui/button';
@@ -18,10 +19,11 @@ interface CategoryMarketsProps {
 }
 
 export function CategoryMarkets({ category }: CategoryMarketsProps) {
+  const { t } = useTranslation();
   const [sortBy, setSortBy] = useState<'newest' | 'popular' | 'ending'>('newest');
   const [filterBy, setFilterBy] = useState<'all' | 'active' | 'resolved'>('all');
 
-  const { markets, isLoading, error } = useMarkets({ 
+  const { markets, isLoading, error } = useMarkets({
     category,
     trending: sortBy === 'popular'
   });
