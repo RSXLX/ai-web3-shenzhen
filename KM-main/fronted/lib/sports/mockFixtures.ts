@@ -15,14 +15,15 @@ export type MockFixture = {
 
 export async function fetchFixtures(params?: { status?: string; sport?: string; league?: string; q?: string; page?: number; limit?: number }) {
   const { apiClient } = await import('@/lib/apiClient');
+  const { extractData } = await import('@/lib/api-response-normalizer');
+
   console.log('[fetchFixtures] 请求参数:', params);
   const res = await apiClient.get('/api/sports/fixtures', { query: params ?? {}, timeoutMs: 10000 });
-  console.log('[fetchFixtures] API响应完整对象:', res);
-  console.log('[fetchFixtures] res类型:', typeof res, 'res的keys:', Object.keys(res || {}));
-  console.log('[fetchFixtures] res.ok:', res?.ok, 'res.fixtures:', res?.fixtures, 'res.data:', res?.data);
-  if (!res || res.ok === false) throw new Error(res?.error || 'fetch fixtures failed');
-  const fixtures: MockFixture[] = Array.isArray(res.fixtures) ? res.fixtures : [];
+
+  // 使用标准化工具提取数据 - 自动兼容两种格式
+  const fixtures: MockFixture[] = extractData<MockFixture[]>(res, 'fixtures');
   console.log('[fetchFixtures] 返回fixtures数量:', fixtures.length);
+
   return fixtures;
 }
 
