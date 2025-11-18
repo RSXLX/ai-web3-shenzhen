@@ -31,6 +31,15 @@ export function SportsClassifiedGrid() {
       setLoading(true); setError(null);
       try {
         const apiFixtures = await fetchFixtures({ status: activeStatus, sport: activeSport !== 'All' ? activeSport : undefined, page: 1, limit: 50 });
+        console.log('[SportsClassifiedGrid] 获取到fixtures:', apiFixtures.length, 'activeStatus:', activeStatus);
+        console.log('[SportsClassifiedGrid] 前3条fixtures详情:', apiFixtures.slice(0, 3).map(f => ({
+          id: f.id,
+          title: f.title,
+          status: f.status,
+          sport: f.sport,
+          homeTeam: f.homeTeam,
+          awayTeam: f.awayTeam
+        })));
         if (!cancelled) setFixtures(apiFixtures);
       } catch (e) {
         console.warn('[SportsClassifiedGrid] load fixtures failed:', e);
@@ -81,19 +90,45 @@ export function SportsClassifiedGrid() {
   };
 
   const filtered = useMemo(() => {
-    return enriched.filter(({ f, c }) => {
+    const result = enriched.filter(({ f, c }) => {
       const s = normalizeStatus(f.status);
       const statusOk = s === activeStatus;
       const sportOk = activeSport === 'All' ? true : c.sport === activeSport;
       const leagueOk = activeLeagues.size === 0 ? true : (c.league ? activeLeagues.has(c.league) : false);
       const text = `${f.title} ${f.homeTeam} ${f.awayTeam}`.toLowerCase();
       const qOk = query ? text.includes(query.toLowerCase()) : true;
+
+      // 详细调试第一条数据的筛选条件
+      if (enriched.indexOf({ f, c }) === 0) {
+        console.log('[SportsClassifiedGrid] 第一条数据筛选详情:', {
+          原始status: f.status,
+          归一化status: s,
+          期望status: activeStatus,
+          statusOk,
+          sportOk,
+          leagueOk,
+          qOk,
+          最终通过: statusOk && sportOk && leagueOk && qOk
+        });
+      }
+
       return statusOk && sportOk && leagueOk && qOk;
     });
+    console.log('[SportsClassifiedGrid] 筛选结果:', {
+      enrichedCount: enriched.length,
+      filteredCount: result.length,
+      activeStatus,
+      activeSport,
+      sampleFixture: enriched[0]?.f,
+      后端返回的status列表: enriched.slice(0, 3).map(e => ({ 原始: e.f.status, 归一化: normalizeStatus(e.f.status) }))
+    });
+    return result;
   }, [enriched, activeStatus, activeSport, activeLeagues, query]);
 
   const matches: LiveMatch[] = useMemo(() => {
-    return filtered.map(({ f }) => fixtureToLiveMatch(f));
+    const result = filtered.map(({ f }) => fixtureToLiveMatch(f));
+    console.log('[SportsClassifiedGrid] LiveMatch数量:', result.length);
+    return result;
   }, [filtered]);
 
   return (

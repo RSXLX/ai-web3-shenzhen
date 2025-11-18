@@ -15,9 +15,12 @@ export type MockFixture = {
 
 export async function fetchFixtures(params?: { status?: string; sport?: string; league?: string; q?: string; page?: number; limit?: number }) {
   const { apiClient } = await import('@/lib/apiClient');
+  console.log('[fetchFixtures] 请求参数:', params);
   const res = await apiClient.get('/api/sports/fixtures', { query: params ?? {}, timeoutMs: 10000 });
+  console.log('[fetchFixtures] API响应:', { ok: res?.ok, fixturesCount: res?.fixtures?.length, res });
   if (!res || res.ok === false) throw new Error(res?.error || 'fetch fixtures failed');
   const fixtures: MockFixture[] = Array.isArray(res.fixtures) ? res.fixtures : [];
+  console.log('[fetchFixtures] 返回fixtures数量:', fixtures.length);
   return fixtures;
 }
 
