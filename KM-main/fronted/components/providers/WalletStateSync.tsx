@@ -45,12 +45,7 @@ export default function WalletStateSync() {
         } catch {}
       }
     }
-    // 延后到 commit 后执行，避免 Hydrate 渲染阶段触发
-    if ('requestAnimationFrame' in window) {
-      const id = window.requestAnimationFrame(() => run())
-      return () => window.cancelAnimationFrame(id)
-    }
-    const t = window.setTimeout(() => run(), 0)
+    const t = window.setTimeout(() => run(), 50)
     return () => window.clearTimeout(t)
   }, [address, connector, chainId, publicKey, wallet, status])
 

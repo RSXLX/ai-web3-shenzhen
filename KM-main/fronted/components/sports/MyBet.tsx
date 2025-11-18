@@ -16,7 +16,8 @@ import {
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
-import { formatDateTime } from '@/lib/utils';
+import { formatDateTime, formatKMARK } from '@/lib/utils';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 interface BetInfo {
   id: string;
@@ -47,19 +48,35 @@ function lamportsToSol(lamports: number): number {
   return lamports / 1_000_000_000;
 }
 
-function formatCurrency(amount: number): string {
-  return amount.toFixed(6);
-}
 
 export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
   const wallet = useWallet();
   const uw = useUnifiedWallet();
   const searchParams = useSearchParams();
   const paramAddr = searchParams.get('wallet_address') || null;
+  const { t } = useSimpleTranslation();
   const [bets, setBets] = useState<BetInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedBets, setExpandedBets] = useState<Set<string>>(new Set());
+
+  const [hydrated, setHydrated] = useState(false);
+  const [resolvedAddress, setResolvedAddress] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      const r = uw.resolveAddress();
+      const addr = paramAddr || r.address || uw.activeAddress || uw.address || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58() || null;
+      setResolvedAddress(addr);
+    } catch {
+      setResolvedAddress(null);
+    }
+  }, [hydrated, wallet.publicKey, uw.activeAddress, uw.address, paramAddr]);
 
   // 获取用户的投注记录
   const fetchUserBets = async () => {
@@ -104,11 +121,13 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
 
         // 计算预期赔付
         const multiplier = bet.multiplier_bps ? bet.multiplier_bps / 10000 : 1;
-        const expectedPayout = bet.payout_expected || (bet.amount * odds * multiplier);
+        const expectedPayout = typeof bet.payout_expected === 'string'
+          ? parseFloat(bet.payout_expected)
+          : (bet.payout_expected ?? (bet.amount * odds * multiplier));
 
         // 确定队伍名称
-        const homeTeam = bet.market?.home_team || '主队';
-        const awayTeam = bet.market?.away_team || '客队';
+        const homeTeam = bet.home_name || bet.market?.home_team;
+        const awayTeam = bet.away_name || bet.market?.away_team;
         const teamName = bet.selected_team === 1 ? homeTeam : awayTeam;
 
         return {
@@ -170,8 +189,9 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
   };
 
   useEffect(() => {
+    if (!hydrated || !resolvedAddress) return;
     fetchUserBets();
-  }, [wallet.publicKey, uw.activeAddress, paramAddr, fixtureId, refreshTrigger]);
+  }, [hydrated, resolvedAddress, wallet.publicKey, uw.activeAddress, paramAddr, fixtureId, refreshTrigger]);
 
   const toggleBetExpansion = (betId: string) => {
     const newExpanded = new Set(expandedBets);
@@ -186,21 +206,24 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'confirmed':
-        return <Badge variant="default" className="bg-green-100 text-green-800">已确认</Badge>;
+        return <Badge variant="default" className="bg-green-100 text-green-800">{t('sports.mybet.status.confirmed')}</Badge>;
       case 'pending':
-        return <Badge variant="secondary">待确认</Badge>;
+        return <Badge variant="secondary">{t('sports.mybet.status.pending')}</Badge>;
       case 'settled':
-        return <Badge variant="outline">已结算</Badge>;
+        return <Badge variant="outline">{t('sports.mybet.status.settled')}</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
   };
 
-  if (!(() => { const r = uw.resolveAddress(); return r.address || paramAddr || uw.activeAddress || uw.address || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey; })()) {
+  if (!hydrated || !resolvedAddress) {
     return (
       <Card className={className}>
+        <CardHeader>
+          <CardTitle className="text-lg">{t('sports.mybet.title')}</CardTitle>
+        </CardHeader>
         <CardContent className="p-4 text-center">
-          <p className="text-muted-foreground">请先连接钱包查看预测记录</p>
+          <p className="text-muted-foreground">{t('sports.mybet.connectHint')}</p>
         </CardContent>
       </Card>
     );
@@ -209,8 +232,11 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
   if (loading) {
     return (
       <Card className={className}>
+        <CardHeader>
+          <CardTitle className="text-lg">{t('sports.mybet.title')}</CardTitle>
+        </CardHeader>
         <CardContent className="p-4 text-center">
-          <p className="text-muted-foreground">加载预测记录中...</p>
+          <p className="text-muted-foreground">{t('sports.mybet.loading')}</p>
         </CardContent>
       </Card>
     );
@@ -219,15 +245,18 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
   if (error) {
     return (
       <Card className={className}>
+        <CardHeader>
+          <CardTitle className="text-lg">{t('sports.mybet.title')}</CardTitle>
+        </CardHeader>
         <CardContent className="p-4 text-center">
-          <p className="text-red-500">加载失败: {error}</p>
+          <p className="text-red-500">{t('sports.mybet.errorPrefix')} {error}</p>
           <Button 
             variant="outline" 
             size="sm" 
             className="mt-2"
             onClick={fetchUserBets}
           >
-            重试
+            {t('sports.mybet.retry')}
           </Button>
         </CardContent>
       </Card>
@@ -238,12 +267,12 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
     return (
       <Card className={className}>
         <CardHeader>
-          <CardTitle className="text-lg">我的预测</CardTitle>
+          <CardTitle className="text-lg">{t('sports.mybet.title')}</CardTitle>
         </CardHeader>
         <CardContent className="p-4 text-center">
           <Clock className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
           <p className="text-muted-foreground">
-            {fixtureId ? '当前比赛暂无预测记录' : '暂无预测记录'}
+            {fixtureId ? t('sports.mybet.emptyFixture') : t('sports.mybet.emptyAll')}
           </p>
         </CardContent>
       </Card>
@@ -255,7 +284,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
       <CardHeader>
         <CardTitle className="text-lg flex items-center">
           <DollarSign className="w-5 h-5 mr-2" />
-          我的预测 ({bets.length})
+          {t('sports.mybet.title')} ({bets.length})
         </CardTitle>
       </CardHeader>
       <CardContent className="p-4">
@@ -265,7 +294,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
               <div className="flex items-center justify-between mb-2">
                 <div className="flex-1">
                   <h4 className="font-medium text-sm">
-                    {bet.homeTeam} vs {bet.awayTeam}
+                    {bet.homeTeam} {t('sports.mybet.vs')} {bet.awayTeam}
                   </h4>
                   <p className="text-xs text-muted-foreground">
                     {formatDateTime(bet.timestamp)}
@@ -287,14 +316,10 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="grid grid-cols-1 gap-2 text-xs">
                 <div>
-                  <span className="text-muted-foreground">比赛ID:</span>
-                  <p className="font-mono">{bet.matchId}</p>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">金额:</span>
-                  <p>{formatCurrency(lamportsToSol(bet.amount))}</p>
+                  <span className="text-muted-foreground">{t('sports.mybet.amount')}</span>
+                  <p>{formatKMARK(bet.amount)}</p>
                 </div>
               </div>
 
@@ -302,39 +327,39 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
                 <>
                   <Separator className="my-2" />
                   <div className="space-y-2 text-xs">
-                    <h5 className="font-medium">预测信息</h5>
+                    <h5 className="font-medium">{t('sports.mybet.section.title')}</h5>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <span className="text-muted-foreground">赔率:</span>
+                        <span className="text-muted-foreground">{t('sports.mybet.section.odds')}</span>
                         <p className="font-medium">{bet.odds.toFixed(2)}</p>
                       </div>
                       <div>
-                        <span className="text-muted-foreground">预期赔付:</span>
-                        <p className="font-medium">{formatCurrency(lamportsToSol(bet.expectedPayout))}</p>
+                        <span className="text-muted-foreground">{t('sports.mybet.section.expectedPayout')}</span>
+                        <p className="font-medium">{formatKMARK(bet.expectedPayout)}</p>
                       </div>
                       <div>
-                        <span className="text-muted-foreground">类型:</span>
+                        <span className="text-muted-foreground">{t('sports.mybet.section.type')}</span>
                         <p className="font-medium">{bet.type}</p>
                       </div>
                       <div>
-                        <span className="text-muted-foreground">队伍:</span>
+                        <span className="text-muted-foreground">{t('sports.mybet.section.team')}</span>
                         <p className="font-medium">{bet.teamName}</p>
                       </div>
                     </div>
                     
                     {bet.pnl !== undefined && bet.pnl !== 0 && (
                       <div className="flex items-center gap-1">
-                        <span className="text-muted-foreground">盈亏:</span>
+                        <span className="text-muted-foreground">{t('sports.mybet.section.pnl')}</span>
                         <span className={`font-medium flex items-center ${bet.pnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                           {bet.pnl >= 0 ? <TrendingUp className="w-3 h-3 mr-1" /> : <TrendingDown className="w-3 h-3 mr-1" />}
-                          {formatCurrency(lamportsToSol(bet.pnl))}
+                          {formatKMARK(lamportsToSol(bet.pnl))}
                         </span>
                       </div>
                     )}
                     
                     {bet.transactionSignature && (
                       <div>
-                        <span className="text-muted-foreground">交易签名:</span>
+                        <span className="text-muted-foreground">{t('sports.mybet.section.signature')}</span>
                         <p className="font-mono text-xs break-all">
                           {bet.transactionSignature.slice(0, 20)}...
                         </p>

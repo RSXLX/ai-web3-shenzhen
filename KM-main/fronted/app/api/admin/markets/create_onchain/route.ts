@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server'
-import { createPublicClient, createWalletClient, http } from 'viem'
+import { createPublicClient, createWalletClient, http, decodeErrorResult } from 'viem'
 import { bscTestnet } from 'viem/chains'
 import { privateKeyToAccount } from 'viem/accounts'
 import { predictionMarketAbi } from '@/lib/web3'
@@ -12,8 +12,12 @@ export async function POST(req: NextRequest) {
     const title: string = body?.title || ''
     const optionA: string = body?.optionA || ''
     const optionB: string = body?.optionB || ''
-    const startTime: number = Number(body?.startTime || 0)
-    const endTime: number = Number(body?.endTime || 0)
+    const startTimeRaw: number = Number(body?.startTime || 0)
+    const endTimeRaw: number = Number(body?.endTime || 0)
+    const minDur = 300
+    const nowSec = Math.floor(Date.now() / 1000)
+    const startTime: number = Math.max(startTimeRaw, nowSec + 60)
+    const endTime: number = Math.max(endTimeRaw, startTime + minDur)
 
     if (!title || !optionA || !optionB || !startTime) {
       return Response.json({ success: false, error: { message: '参数不完整' } }, { status: 400 })
@@ -50,7 +54,13 @@ export async function POST(req: NextRequest) {
 
     return Response.json({ success: true, data: { txHash: hash, predictedId: predictedId.toString(), confirmed, blockNumber: receipt.blockNumber.toString() } })
   } catch (e: any) {
-    const message = e?.message || '创建失败'
+    let message = e?.message || '创建失败'
+    try {
+      const decoded = decodeErrorResult({ abi: predictionMarketAbi as any, data: e?.data || e?.cause?.data }) as any
+      message = decoded?.errorName ? String(decoded.errorName) : message
+    } catch {}
+    if (/too short/i.test(message)) message = '结束时间过短，请设置至少晚于开始时间300秒'
+    if (/start time in past/i.test(message)) message = '开始时间必须晚于当前时间'
     return Response.json({ success: false, error: { message } }, { status: 500 })
   }
 }

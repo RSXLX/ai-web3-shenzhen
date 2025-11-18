@@ -10,8 +10,8 @@ import { LiveMatchIndicator } from '@/components/sports/LiveMatchIndicator';
 import { useSportsBetting } from '@/hooks/useSportsBetting';
 import { Button } from '@/components/ui/button';
 import { PostMatchView } from '@/components/sports/PostMatchView';
-import BackendStatusBanner from '@/components/common/BackendStatusBanner';
 import { apiClient } from '@/lib/apiClient';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 export function SportsBettingPageClient(
   { fixtureId, isLiveSignal, preset }: {
@@ -21,10 +21,9 @@ export function SportsBettingPageClient(
   }
 ) {
   const hook = useSportsBetting(fixtureId);
+  const { t } = useSimpleTranslation();
   const { matchData, isLive, startLive, stopLive, loadFixtureById, events, settlement, resetSimulation, settleBets, sseConnected, isFinal } = hook as any;
   const [starting, setStarting] = React.useState(false);
-  const [backendOnline, setBackendOnline] = React.useState(true);
-  const [simActive, setSimActive] = React.useState(false);
   React.useEffect(() => {
     if (typeof isLiveSignal === 'boolean') {
       if (!isLiveSignal && isLive) stopLive();
@@ -38,6 +37,7 @@ export function SportsBettingPageClient(
     const t = setInterval(() => setNowTick(Date.now()), 500);
     return () => clearInterval(t);
   }, []);
+  const [refreshTrigger, setRefreshTrigger] = React.useState(0);
   const elapsed = useMemo(() => {
     const ts = matchData.kickoffAt;
     if (!ts) return '00:00';
@@ -77,17 +77,12 @@ export function SportsBettingPageClient(
   }, [isFinal, isLive]);
 
   return (
-    <div className="container mx-auto px-4">
-      <BackendStatusBanner
-        fixtureId={fixtureId || matchData.matchId}
-        sseConnected={sseConnected}
-        onStatusChange={(st) => { setBackendOnline(st.backendOnline); setSimActive(st.simActive); }}
-      />
+    <div className="container mx-auto px-4 mt-16">
       {!!matchData?.teams?.home?.code && (
         <Card className="tech-card mb-4">
           <CardHeader>
             <CardTitle className="text-center text-xl flex items-center justify-center gap-2">
-              {isLive ? 'Live In-Play' : 'Pre-Game'}
+              {isLive ? t('sports.live') : t('sports.pre_game')}
               <LiveMatchIndicator isLive={isLive} />
             </CardTitle>
           </CardHeader>
@@ -102,7 +97,7 @@ export function SportsBettingPageClient(
               <Separator orientation="vertical" className="h-12" />
               <div className="text-center">
                 <p className="text-muted-foreground">{Number(matchData.homeScore ?? 0)} — {Number(matchData.awayScore ?? 0)}</p>
-                <p className="text-sm text-muted-foreground mt-1">{remaining ? `剩余 ${remaining}` : elapsed}</p>
+                <p className="text-sm text-muted-foreground mt-1" suppressHydrationWarning={true}>{remaining ? t('sports.remaining', { time: remaining }) : elapsed}</p>
               </div>
               <Separator orientation="vertical" className="h-12" />
               <div className="text-center">
@@ -113,14 +108,14 @@ export function SportsBettingPageClient(
               </div>
             </div>
           <div className="mt-4 text-center text-sm text-muted-foreground">
-            Odds: H {matchData.odds.home?.toFixed(2) ?? '-'} / A {matchData.odds.away?.toFixed(2) ?? '-'}
+            {t('sports.oddsLabel')}: H {matchData.odds.home?.toFixed(2) ?? '-'} / A {matchData.odds.away?.toFixed(2) ?? '-'}
           </div>
           {settlement?.finished && (
             <div className="mt-4 border rounded-md p-4 bg-muted/30">
-              <div className="text-center font-semibold mb-2">比赛结束 / 结算</div>
-              <div className="text-center text-sm mb-2">最终比分：{settlement.finalScore.home} - {settlement.finalScore.away}（赢家：{settlement.winner === 'home' ? matchData.teams.home.name : matchData.teams.away.name}）</div>
+              <div className="text-center font-semibold mb-2">{t('sports.settlement.title')}</div>
+              <div className="text-center text-sm mb-2">{t('sports.finalScoreLabel')}{settlement.finalScore.home} - {settlement.finalScore.away}（{t('sports.winnerLabel')}{settlement.winner === 'home' ? matchData.teams.home.name : matchData.teams.away.name}）</div>
               {settlement.finalOdds && (
-                <div className="text-center text-sm mb-2">收盘赔率：H {settlement.finalOdds.home?.toFixed(2)} / A {settlement.finalOdds.away?.toFixed(2)}</div>
+                <div className="text-center text-sm mb-2">{t('sports.finalOddsLabel')}: H {settlement.finalOdds.home?.toFixed(2)} / A {settlement.finalOdds.away?.toFixed(2)}</div>
               )}
               <div className="max-h-40 overflow-auto text-sm">
                 {settlement.results.map(r => (
@@ -133,13 +128,13 @@ export function SportsBettingPageClient(
                 ))}
               </div>
               <div className="flex justify-center gap-6 mt-3 text-sm">
-                <span>总下注：{settlement.totals.stake}</span>
-                <span>总返还：{settlement.totals.returned}</span>
-                <span>净收益：{settlement.totals.net}</span>
+                <span>{t('sports.totalStakeLabel')}{settlement.totals.stake}</span>
+                <span>{t('sports.totalReturnedLabel')}{settlement.totals.returned}</span>
+                <span>{t('sports.netProfitLabel')}{settlement.totals.net}</span>
               </div>
               <div className="mt-4 flex justify-center gap-4">
-                <Button size="sm" variant="default" onClick={() => settleBets()}>确认结算</Button>
-                <Button size="sm" variant="secondary" onClick={() => resetSimulation()}>再来一局</Button>
+                <Button size="sm" variant="default" onClick={() => settleBets()}>{t('sports.settlement.confirm')}</Button>
+                <Button size="sm" variant="secondary" onClick={() => resetSimulation()}>{t('sports.settlement.retry')}</Button>
               </div>
             </div>
           )}
@@ -155,7 +150,7 @@ export function SportsBettingPageClient(
               </div>
             )}
             <div className="mt-4 flex justify-center">
-              <Button size="sm" onClick={handleStartSim} disabled={!backendOnline || isLive || starting}>{starting ? '启动中...' : '开始模拟'}</Button>
+              <Button size="sm" onClick={handleStartSim} disabled={isLive || starting}>{starting ? t('sports.sim.starting') : t('sports.sim.start')}</Button>
             </div>
           </CardContent>
         </Card>
@@ -163,7 +158,13 @@ export function SportsBettingPageClient(
       {isFinal ? (
         <PostMatchView fixtureId={fixtureId || matchData.matchId} hookData={hook} />
       ) : (
-        <SportsBettingClient fixtureId={fixtureId} isLiveSignal={isLiveSignal} hookData={hook} preset={preset} />
+        <SportsBettingClient
+          fixtureId={fixtureId}
+          isLiveSignal={isLiveSignal}
+          hookData={hook}
+          preset={preset}
+          onBetSuccess={() => setRefreshTrigger(prev => prev + 1)}
+        />
       )}
       {matchData?.teams && (
         <TeamDetailsSection match={{
@@ -176,7 +177,7 @@ export function SportsBettingPageClient(
           startTime: matchData.kickoffAt ? new Date(matchData.kickoffAt).toISOString() : undefined,
         } as any} />
       )}
-      <MyBet fixtureId={fixtureId} className="mt-4" />
+      <MyBet fixtureId={fixtureId} className="mt-4" refreshTrigger={refreshTrigger} />
     </div>
   );
 }

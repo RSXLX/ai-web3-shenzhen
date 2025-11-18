@@ -7,6 +7,9 @@ fronted/node_modules/
 fronted/.next/
 fronted/out/
 fronted/coverage/
+fronted/storybook-static/
+fronted/playwright-report/
+fronted/test-results/
 
 # Rust build artifacts
 kmarket-backend/target/
@@ -24,3 +27,4 @@ logs/
 # Env files
 *.env
 .env*.local
+.trae

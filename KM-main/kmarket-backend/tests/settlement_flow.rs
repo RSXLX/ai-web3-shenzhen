@@ -51,7 +51,7 @@ async fn test_post_finish_triggers_admin_settle_and_batch() {
         .to_request();
     let resp = test::call_service(&srv, req).await;
     assert!(resp.status().is_success());
-
+    
     // verify market settled and orders settled
     let mrow = sqlx::query("SELECT status, winning_option FROM markets WHERE id = $1")
         .bind(mid_internal)

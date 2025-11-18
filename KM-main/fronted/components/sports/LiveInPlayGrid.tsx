@@ -5,6 +5,7 @@ import { LiveMatchCard, LiveMatch } from './LiveMatchCard';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { subscribeFixtureStream } from '@/lib/sports/liveClient';
 import { useLiveDataSimulator } from '@/hooks/useLiveDataSimulator';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 interface LiveInPlayGridProps {
   matches?: LiveMatch[];
@@ -15,6 +16,7 @@ interface LiveInPlayGridProps {
 type ApiMatch = LiveMatch & { name?: string; createdAt?: string; state?: string };
 
 export function LiveInPlayGrid({ matches, status = 'live' }: LiveInPlayGridProps) {
+  const { t } = useSimpleTranslation();
   const [data, setData] = useState<LiveMatch[] | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -170,10 +172,10 @@ export function LiveInPlayGrid({ matches, status = 'live' }: LiveInPlayGridProps
 
   if (!items || items.length === 0) {
     if (loading) {
-      return <div className="text-muted-foreground">Loading in-play matches...</div>;
+      return <div className="text-muted-foreground">{t('sports.live_grid.loading')}</div>;
     }
     // 无数据或错误时显示空页
-    return <div className="text-sm text-muted-foreground">暂无数据</div>;
+    return <div className="text-sm text-muted-foreground">{t('sports.live_grid.empty')}</div>;
   }
 
   return (

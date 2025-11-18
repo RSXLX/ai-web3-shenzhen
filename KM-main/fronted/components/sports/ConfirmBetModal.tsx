@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 interface ConfirmBetModalProps {
   open: boolean;
@@ -32,6 +33,7 @@ export function ConfirmBetModal({
   oddsSelected,
   payout,
 }: ConfirmBetModalProps) {
+  const { t } = useSimpleTranslation();
   const [walletInfo, setWalletInfo] = useState<string>('未连接');
   useEffect(() => {
     const kind = typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_kind') || '' : '';
@@ -39,49 +41,49 @@ export function ConfirmBetModal({
     const net = typeof window !== 'undefined' ? localStorage.getItem('unified_network') || '' : '';
     const addr = typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') || '' : '';
     const short = addr && addr.length > 10 ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr;
-    const display = kind && client && net ? `${kind} · ${client} @ ${net}${short ? ` · ${short}` : ''}` : '未连接';
+    const display = kind && client && net ? `${kind} · ${client} @ ${net}${short ? ` · ${short}` : ''}` : t('sports.confirm.walletNotConnected');
     setWalletInfo(display);
   }, [open]);
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>确认下注</DialogTitle>
+          <DialogTitle>{t('sports.confirm.title')}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">比赛 ID</span>
+            <span className="text-muted-foreground">{t('sports.confirm.fixtureId')}</span>
             <span className="font-medium">{fixtureId ?? '-'}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">队伍</span>
+            <span className="text-muted-foreground">{t('sports.confirm.team')}</span>
             <span className="font-medium">{teamLabel} · {teamName} ({teamCode})</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">支付来源</span>
+            <span className="text-muted-foreground">{t('sports.confirm.walletSource')}</span>
             <span className="font-medium">{walletInfo}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">金额</span>
-            <span className="font-medium">{amount.toFixed(2)}</span>
+            <span className="text-muted-foreground">{t('sports.confirm.amount')}</span>
+            <span className="font-medium">{amount.toFixed(2)} KMARK</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">赔率</span>
+            <span className="text-muted-foreground">{t('sports.confirm.odds')}</span>
             <span className="font-medium">{oddsSelected.toFixed(2)}x</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">倍数</span>
+            <span className="text-muted-foreground">{t('sports.confirm.multiplier')}</span>
             <span className="font-medium">{multiplier.toFixed(2)}x</span>
           </div>
           <Separator />
           <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">预计赔付</span>
-            <span className="font-bold text-primary">{payout.toFixed(2)}</span>
+            <span className="text-muted-foreground">{t('sports.confirm.payout')}</span>
+            <span className="font-bold text-primary">{payout.toFixed(2)} KMARK</span>
           </div>
         </div>
         <div className="flex gap-2 justify-end mt-4">
-          <Button variant="outline" onClick={onClose}>取消</Button>
-          <Button onClick={async () => { await onConfirm(); onClose(); }}>确认下注</Button>
+          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button onClick={async () => { await onConfirm(); onClose(); }}>{t('sports.confirm.submit')}</Button>
         </div>
       </DialogContent>
     </Dialog>

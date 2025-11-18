@@ -55,7 +55,7 @@ export default function BackendStatusBanner({ fixtureId, sseConnected, onStatusC
     let alive = true;
     const run = async () => { if (!alive) return; await probe(); };
     run();
-    const t = setInterval(run, 30000);
+    const t = setInterval(run, 5000);
     return () => { alive = false; clearInterval(t); };
   }, [probe]);
 

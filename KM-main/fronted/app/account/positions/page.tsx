@@ -1,4 +1,5 @@
 'use client';
+export const dynamic = 'force-dynamic';
 
 import { useEffect, useState, useMemo } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
@@ -14,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { AlertCircle, TrendingUp, TrendingDown, Clock, DollarSign } from 'lucide-react';
-import { formatCurrency, formatDateTime } from '@/lib/utils';
+import { formatKMARK, formatDateTime } from '@/lib/utils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
 interface Position {
@@ -79,7 +80,6 @@ const STATUS_COLORS = {
   6: 'bg-purple-100 text-purple-800'
 };
 
-function formatUSDC(n: number): string { return formatCurrency(n, 'USDC'); }
 
 function bpsToMultiplier(bps: number): number {
   return bps / 10000;
@@ -212,10 +212,10 @@ export default function PositionsPage() {
         <div className="flex justify-between items-start mb-3">
           <div>
             <h3 className="font-semibold">
-              {(position.home_name ?? (position as any).market?.home_name ?? '主队')} vs {(position.away_name ?? (position as any).market?.away_name ?? '客队')}
+              {(position.market.home_team ?? (position as any).market?.home_name ?? '主队')} vs {(position.market.away_team ?? (position as any).market?.away_name ?? '客队')}
             </h3>
             <p className="text-sm text-muted-foreground">
-              选择: {position.selected_team === 1 ? (position.home_name ?? (position as any).market?.home_name ?? '主队') : (position.away_name ?? (position as any).market?.away_name ?? '客队')}
+              选择: {position.selected_team === 1 ? (position.market.home_team ?? (position as any).market?.home_name ?? '主队') : (position.market.away_team ?? (position as any).market?.away_name ?? '客队')}
             </p>
           </div>
           <Badge className={STATUS_COLORS[position.status as keyof typeof STATUS_COLORS]}>
@@ -226,7 +226,7 @@ export default function PositionsPage() {
         <div className="grid grid-cols-2 md:grid-cols-6 gap-4 mb-3">
           <div>
             <p className="text-xs text-muted-foreground">下注金额</p>
-            <p className="font-medium">{formatUSDC(Number(position.amount))}</p>
+            <p className="font-medium">{formatKMARK(Number(position.amount))}</p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">杠杆倍数</p>
@@ -234,13 +234,13 @@ export default function PositionsPage() {
           </div>
           <div>
             <p className="text-xs text-muted-foreground">预期收益</p>
-            <p className="font-medium">{formatUSDC(Number(position.payout_expected))}</p>
+            <p className="font-medium">{formatKMARK(Number(position.payout_expected))}</p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">盈亏</p>
             <p className={`font-medium flex items-center ${position.pnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>
               {position.pnl >= 0 ? <TrendingUp className="w-3 h-3 mr-1" /> : <TrendingDown className="w-3 h-3 mr-1" />}
-              {formatUSDC(Number(position.pnl))}
+              {formatKMARK(Number(position.pnl))}
             </p>
           </div>
           {typeof position.odds_home_bps === 'number' && (
@@ -302,12 +302,12 @@ export default function PositionsPage() {
                         <strong>比赛:</strong> {position.market?.home_team} vs {position.market?.away_team}
                       </p>
                       <p className="text-sm">
-                        <strong>下注金额:</strong> {formatUSDC(Number(position.amount))}
+                        <strong>下注金额:</strong> {formatKMARK(Number(position.amount))}
                       </p>
                       <p className="text-sm">
                         <strong>当前盈亏:</strong> 
                         <span className={position.pnl >= 0 ? 'text-green-600' : 'text-red-600'}>
-                          {formatUSDC(Number(position.pnl))}
+                          {formatKMARK(Number(position.pnl))}
                         </span>
                       </p>
                     </div>
@@ -416,15 +416,15 @@ export default function PositionsPage() {
                   <p className="text-sm text-muted-foreground">胜率</p>
                 </div>
                 <div className="text-center">
-                  <p className={`text-2xl font-bold ${stats.total_pnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>{formatUSDC(Number(stats.total_pnl))}</p>
+                  <p className={`text-2xl font-bold ${stats.total_pnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>{formatKMARK(Number(stats.total_pnl))}</p>
                   <p className="text-sm text-muted-foreground">总盈亏</p>
                 </div>
                 <div className="text-center">
-                  <p className="text-2xl font-bold">{formatUSDC(Number(stats.total_volume))}</p>
+                  <p className="text-2xl font-bold">{formatKMARK(Number(stats.total_volume))}</p>
                   <p className="text-sm text-muted-foreground">总成交量</p>
                 </div>
                 <div className="text-center">
-                  <p className="text-2xl font-bold">{formatUSDC(Number(stats.total_fees_paid))}</p>
+                  <p className="text-2xl font-bold">{formatKMARK(Number(stats.total_fees_paid))}</p>
                   <p className="text-sm text-muted-foreground">总手续费</p>
                 </div>
                 <div className="text-center">

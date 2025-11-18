@@ -30,6 +30,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { formatDateTime } from '@/lib/utils';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 interface Position {
   id: number;
@@ -78,6 +79,7 @@ export function ClosePositionModal({
   const wallet = useWallet();
   const uw = useUnifiedWallet();
   const searchParams = useSearchParams();
+  const { t } = useSimpleTranslation();
   const paramAddr = searchParams.get('wallet_address') || null;
   const [open, setOpen] = useState(false);
   const [positions, setPositions] = useState<Position[]>([]);
@@ -283,7 +285,7 @@ export function ClosePositionModal({
         <DialogHeader>
           <DialogTitle className="flex items-center">
             <DollarSign className="w-5 h-5 mr-2" />
-            平仓管理
+            {t('sports.close.title')}
           </DialogTitle>
         </DialogHeader>
 
@@ -298,21 +300,21 @@ export function ClosePositionModal({
           {loading ? (
             <div className="text-center py-8">
               <Loader2 className="w-8 h-8 mx-auto mb-4 animate-spin text-primary" />
-              <p className="text-muted-foreground">加载持仓数据中...</p>
+              <p className="text-muted-foreground">{t('sports.close.loading')}</p>
             </div>
           ) : positions.length === 0 ? (
             <div className="text-center py-8">
               <Clock className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-              <h3 className="text-lg font-medium mb-2">暂无持仓</h3>
+              <h3 className="text-lg font-medium mb-2">{t('sports.close.noPosition')}</h3>
               <p className="text-muted-foreground">
-                {marketAddress ? '当前比赛暂无持仓' : '您暂时没有任何持仓'}
+                {marketAddress ? t('sports.close.noPositionThisMatch') : t('sports.close.noPositionUser')}
               </p>
             </div>
           ) : (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-medium text-muted-foreground">
-                  找到 {positions.length} 个持仓
+                  {t('sports.close.foundCount', { count: positions.length as any })}
                 </h3>
               </div>
               

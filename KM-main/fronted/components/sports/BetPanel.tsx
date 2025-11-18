@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { ClosePositionModal } from './ClosePositionModal';
 import { Loader2 } from 'lucide-react';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 interface BetPanelProps {
   home: { code: string; name: string; odds: number };
@@ -40,6 +41,7 @@ export function BetPanel({
   fixtureId,
   isLoading = false
 }: BetPanelProps) {
+  const { t } = useSimpleTranslation();
   const HOME_COLOR = '#6A4BFF';
   const AWAY_COLOR = '#00E0A8';
 
@@ -52,7 +54,7 @@ export function BetPanel({
   return (
     <Card className="tech-card">
       <CardHeader>
-        <CardTitle className="text-center text-lg">Place Your Bet</CardTitle>
+        <CardTitle className="text-center text-lg">{t('sports.bet.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-2 gap-4 mb-4">
@@ -85,7 +87,7 @@ export function BetPanel({
 
         <div className="space-y-3">
           <div>
-            <label className="block text-sm text-muted-foreground mb-2">Wager Amount</label>
+            <label className="block text-sm text-muted-foreground mb-2">{t('sports.bet.amountLabel')}</label>
             <Input
               type="number"
               min={0}
@@ -97,12 +99,12 @@ export function BetPanel({
                 const num = v === '' ? 0 : parseFloat(v);
                 onAmountChange(Number.isNaN(num) ? 0 : num);
               }}
-              placeholder="Enter amount"
+              placeholder={t('sports.bet.amountPlaceholder')}
             />
           </div>
 
           <div>
-            <label className="block text-sm text-muted-foreground mb-2">Multiplier: {multiplier}x</label>
+            <label className="block text-sm text-muted-foreground mb-2">{t('sports.bet.multiplierLabel', { x: `${multiplier}x` as any })}</label>
             <input
               type="range"
               min={1}
@@ -112,14 +114,17 @@ export function BetPanel({
               onChange={(e) => onMultiplierChange(parseFloat(e.target.value))}
               className="w-full accent-primary"
             />
-            <p className="mt-2 text-xs text-levr-red">Liquidation: {liquidation}</p>
+            <p className="mt-2 text-xs text-levr-red">{t('sports.bet.liquidationLabel')}: {liquidation}</p>
           </div>
         </div>
       </CardContent>
       <CardFooter className="flex flex-col items-center space-y-2">
         <div className="text-center">
-          <p className="text-sm text-muted-foreground">Estimated Payout</p>
-          <p className="text-2xl font-bold text-primary">${payout.toFixed(2)}</p>
+          <p className="text-sm text-muted-foreground">{t('sports.bet.estimatedPayout')}</p>
+          <p className="text-2xl font-bold text-primary">{payout.toFixed(2)} KMARK</p>
+          <div className="mt-1 space-y-1">
+            <p className="text-xs text-muted-foreground">{t('sports.bet.finalEarn')}{(payout + amount).toFixed(2)} KMARK</p>
+          </div>
         </div>
         
         <div className="w-full space-y-2">
@@ -131,10 +136,10 @@ export function BetPanel({
             {isLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                处理中...
+                {t('common.loading')}
               </>
             ) : (
-              'Place Predicted'
+              t('sports.bet.place')
             )}
           </Button>
           
@@ -146,7 +151,7 @@ export function BetPanel({
                 variant="outline" 
                 className="w-full border-orange-500 text-orange-600 hover:bg-orange-50"
               >
-                平仓
+                {t('sports.close.action')}
               </Button>
             }
           />

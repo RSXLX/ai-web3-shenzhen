@@ -4,8 +4,8 @@ export const dynamic = 'force-dynamic';
 
 function getBackendBase() {
   // 兼容多种环境变量写法：
-  // - 'http://localhost:8080' => 自动补全为 'http://localhost:8080/api/v1'
-  // - 'http://localhost:8080/api' => 自动补全为 'http://localhost:8080/api/v1'
+  // - 'http://localhost:5432' => 自动补全为 'http://localhost:8080/api/v1'
+  // - 'http://localhost:5432/api' => 自动补全为 'http://localhost:8080/api/v1'
   // - 'http://localhost:8080/api/v1' => 原样使用
   const raw = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
   const trimmed = raw.replace(/\/+$/, '');

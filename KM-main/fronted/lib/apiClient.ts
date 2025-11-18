@@ -143,7 +143,7 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
         if (res.status === 402 && !headers['x-no-402-auto']) {
           try {
             const amount = typeof raw === 'object' ? (Number(raw?.amount) || Number(opts.body?.amount)) : Number(opts.body?.amount);
-            const currency = (typeof raw === 'object' && raw?.currency) ? String(raw?.currency) : (opts.body?.currency ?? 'USDC');
+            const currency = (typeof raw === 'object' && raw?.currency) ? String(raw?.currency) : (opts.body?.currency ?? 'KMARK');
             const network = typeof raw === 'object' ? (raw?.network as string) : (opts.body?.network as string);
             const wallet_address = typeof raw === 'object' ? (raw?.wallet_address as string) : (opts.body?.wallet_address as string);
             const trustHeaders = Object.fromEntries(Object.entries(headers).filter(([k]) => k.startsWith('x-trustline-')));
@@ -154,7 +154,7 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
             let succeeded = false;
             let attempt = 0;
             const pollTotal = Number(process.env.NEXT_PUBLIC_X402_POLL_MS || 120000);
-            const pollInterval = Number(process.env.NEXT_PUBLIC_X402_POLL_INTERVAL_MS || 1500);
+            const pollInterval = Number(process.env.NEXT_PUBLIC_X402_POLL_INTERVAL_MS || 5000);
             while (Date.now() - started < pollTotal) {
               await new Promise((r) => setTimeout(r, pollInterval));
               attempt += 1;

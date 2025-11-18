@@ -5,6 +5,8 @@ use sqlx::Row;
 use crate::state::AppState;
 use crate::utils::response::ApiResponse;
 use bigdecimal::ToPrimitive;
+use crate::onchain::eth::{EthConfig, EthSettlementService, SettlementResult, parse_evm_address};
+use ethers::types::U256;
 
 #[derive(Deserialize)]
 pub struct AdminMarketsQuery {
@@ -404,7 +406,99 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
         .execute(&mut *tx)
         .await;
     tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if onchain_enabled {
+        let row2 = sqlx::query("SELECT market_id, market_address, winning_option FROM markets WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&state.db_pool)
+            .await
+            .ok()
+            .flatten();
+        if let Some(r) = row2 {
+            let mid: i64 = r.try_get("market_id").unwrap_or(0);
+            let addr_opt: Option<String> = r.try_get::<Option<String>, _>("market_address").ok().flatten();
+            let win_opt: Option<i16> = r.try_get::<Option<i16>, _>("winning_option").ok().flatten();
+            if let (Some(addr), Some(w)) = (addr_opt, win_opt) {
+                if let Some(_evm) = parse_evm_address(&addr) {
+                    let state_clone = state.get_ref().clone();
+                    let actor_id_clone = actor_id;
+                    tokio::spawn(async move {
+                        let cfg = match EthConfig::from_env_for(&addr) { Ok(c) => c, Err(_) => return };
+                        let svc = match EthSettlementService::new(cfg.clone()).await { Ok(s) => s, Err(_) => return };
+                        let res_code = match w { 0 => SettlementResult::OptionA, 1 => SettlementResult::OptionB, _ => SettlementResult::Draw };
+                        let receipt = svc.settle(U256::from(mid as u64), res_code, cfg.gas_limit, cfg.max_gas_price).await;
+                        match receipt {
+                            Ok(rc) => {
+                                let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
+                                    .bind(actor_id_clone)
+                                    .bind("admin.onchain_settle")
+                                    .bind("markets")
+                                    .bind(id)
+                                    .bind(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))
+                                    .execute(&state_clone.db_pool).await;
+                            }
+                            Err(e) => {
+                                let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
+                                    .bind(actor_id_clone)
+                                    .bind("admin.onchain_settle_failed")
+                                    .bind("markets")
+                                    .bind(id)
+                                    .bind(serde_json::json!({"error": e.to_string()}))
+                                    .execute(&state_clone.db_pool).await;
+                            }
+                        }
+                    });
+                }
+            }
+        }
+    }
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "settled_orders": settled_count, "total_pnl": total_pnl}))))
+}
+
+pub async fn onchain_settle_retry(req: HttpRequest, state: web::Data<AppState>, path: web::Path<i64>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let id = path.into_inner();
+    let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if !onchain_enabled { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_disabled", "ONCHAIN_ETH_ENABLED=false"))); }
+    let row = sqlx::query("SELECT market_id, market_address, winning_option FROM markets WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let Some(r) = row else { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("market_not_found", ""))); };
+    let mid: i64 = r.try_get("market_id").unwrap_or(0);
+    let addr_opt: Option<String> = r.try_get::<Option<String>, _>("market_address").ok().flatten();
+    let win_opt: Option<i16> = r.try_get::<Option<i16>, _>("winning_option").ok().flatten();
+    if let (Some(addr), Some(w)) = (addr_opt, win_opt) {
+        if parse_evm_address(&addr).is_none() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_address", "market_address not EVM"))); }
+        let cfg = EthConfig::from_env_for(&addr).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        let res_code = match w { 0 => SettlementResult::OptionA, 1 => SettlementResult::OptionB, _ => SettlementResult::Draw };
+        match svc.settle(U256::from(mid as u64), res_code, cfg.gas_limit, cfg.max_gas_price).await {
+            Ok(rc) => {
+                let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
+                    .bind(actor_id)
+                    .bind("admin.onchain_settle")
+                    .bind("markets")
+                    .bind(id)
+                    .bind(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))
+                    .execute(&state.db_pool).await;
+                Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "tx": rc.transaction_hash}))))
+            }
+            Err(e) => {
+                let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
+                    .bind(actor_id)
+                    .bind("admin.onchain_settle_failed")
+                    .bind("markets")
+                    .bind(id)
+                    .bind(serde_json::json!({"error": e.to_string()}))
+                    .execute(&state.db_pool).await;
+                Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("onchain_failed", &e.to_string())))
+            }
+        }
+    } else {
+        Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("missing_fields", "winning_option or market_address missing")))
+    }
 }
 
 #[derive(Deserialize)]

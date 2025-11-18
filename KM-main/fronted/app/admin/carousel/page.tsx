@@ -11,8 +11,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogD
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { CarouselItem, CarouselCreatePayload, CarouselUpdatePayload } from '@/types/carousel';
 import { apiClient } from '@/lib/apiClient';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 export default function CarouselAdminPage() {
+  const { t } = useSimpleTranslation();
   const [items, setItems] = useState<CarouselItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -124,10 +126,10 @@ export default function CarouselAdminPage() {
 
   const validateHref = (href: string) => {
     const v = href.trim();
-    if (!v) return '链接不能为空';
+    if (!v) return t('admin.carousel.edit.hrefEmpty');
     const isAbsolute = /^https?:\/\//i.test(v);
     const isRelative = v.startsWith('/');
-    if (!isAbsolute && !isRelative) return '链接需以 / 开头或为 http/https URL';
+    if (!isAbsolute && !isRelative) return t('admin.carousel.edit.hrefInvalid');
     return null;
   };
 
@@ -135,20 +137,20 @@ export default function CarouselAdminPage() {
     <div className="container mx-auto px-4 py-6">
       <Card className="mb-4">
         <CardHeader>
-          <CardTitle>Carousel 管理</CardTitle>
+          <CardTitle>{t('admin.carousel.title')}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm">标题</label>
-              <Input value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} placeholder="例如：NBA Finals Highlights" />
+              <label className="text-sm">{t('admin.carousel.create.titleLabel')}</label>
+              <Input value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} placeholder={t('admin.carousel.create.titlePlaceholder')} />
             </div>
             <div>
-              <label className="text-sm">副标题</label>
-              <Input value={draft.subtitle} onChange={e => setDraft(d => ({ ...d, subtitle: e.target.value }))} placeholder="例如：Lakers vs Celtics" />
+              <label className="text-sm">{t('admin.carousel.create.subtitleLabel')}</label>
+              <Input value={draft.subtitle} onChange={e => setDraft(d => ({ ...d, subtitle: e.target.value }))} placeholder={t('admin.carousel.create.subtitlePlaceholder')} />
             </div>
             <div>
-              <label className="text-sm">图片地址</label>
+              <label className="text-sm">{t('admin.carousel.create.imageUrl')}</label>
               <Input value={draft.imageUrl} onChange={e => setDraft(d => ({ ...d, imageUrl: e.target.value }))} placeholder="/api/wallpaper/wallhaven-4l33el_1920x1080.png" />
               <div className="mt-2 flex items-center gap-2 overflow-x-auto">
                 {wallpapers.map(name => (
@@ -157,41 +159,41 @@ export default function CarouselAdminPage() {
               </div>
               <div className="mt-2 flex items-center gap-2">
                 <Input type="file" accept="image/*" onChange={e => onUpload((e.target as HTMLInputElement).files?.[0] || null)} />
-                {uploading && <span className="text-xs text-muted-foreground">上传中…</span>}
-              </div>
+                {uploading && <span className="text-xs text-muted-foreground">{t('admin.carousel.uploading')}</span>}
+            </div>
             </div>
             <div>
-              <label className="text-sm">链接地址</label>
+              <label className="text-sm">{t('admin.carousel.create.href')}</label>
               <Input value={draft.href} onChange={e => setDraft(d => ({ ...d, href: e.target.value }))} placeholder="/sports-betting?league=NBA" />
             </div>
             <div>
-              <label className="text-sm">顺序</label>
+              <label className="text-sm">{t('admin.carousel.create.order')}</label>
               <Input type="number" value={draft.order} onChange={e => setDraft(d => ({ ...d, order: parseInt(e.target.value || '1', 10) }))} />
             </div>
             <div className="flex items-center gap-2">
               <Checkbox id="enabled" checked={draft.enabled} onCheckedChange={(v) => setDraft(d => ({ ...d, enabled: !!v }))} />
-              <Label htmlFor="enabled" className="text-sm">启用</Label>
+              <Label htmlFor="enabled" className="text-sm">{t('admin.carousel.create.enabled')}</Label>
             </div>
           </div>
           <div className="mt-4">
-            <Button onClick={() => onCreate(draft)}>新增卡片</Button>
+            <Button onClick={() => onCreate(draft)}>{t('admin.carousel.create.add')}</Button>
           </div>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>已配置的卡片（{total}）</CardTitle>
+          <CardTitle>{t('admin.carousel.list.title', { count: total as any })}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="mb-3 flex flex-wrap gap-2 items-end">
-            <Input placeholder="搜索标题/链接" value={q} onChange={e => { setQ(e.target.value); setPage(1); }} className="w-64" />
+            <Input placeholder={t('admin.carousel.list.searchPlaceholder')} value={q} onChange={e => { setQ(e.target.value); setPage(1); }} className="w-64" />
             <select className="border rounded h-10 px-2 bg-transparent" value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
-              <option value="">全部状态</option>
-              <option value="enabled">启用</option>
-              <option value="disabled">禁用</option>
+              <option value="">{t('admin.carousel.filters.allStatus')}</option>
+              <option value="enabled">{t('admin.carousel.filters.enabled')}</option>
+              <option value="disabled">{t('admin.carousel.filters.disabled')}</option>
             </select>
-            <Button variant="secondary" onClick={() => { setQ(''); setStatus(''); setPage(1); }}>清空</Button>
+            <Button variant="secondary" onClick={() => { setQ(''); setStatus(''); setPage(1); }}>{t('admin.carousel.filters.clear')}</Button>
           </div>
           <Table
             rowKey="id"
@@ -200,32 +202,32 @@ export default function CarouselAdminPage() {
             size="small"
             pagination={{ current: page, pageSize, total, onChange: (p, ps) => { setPage(p); setPageSize(ps); } }}
             columns={[
-              { title: '标题', dataIndex: 'title', ellipsis: true },
-              { title: '副标题', dataIndex: 'subtitle', ellipsis: true },
-              { title: '图片', key: 'image', render: (_: any, it: CarouselItem) => (<img src={it.imageUrl} alt={it.title} className="h-10 w-18 object-cover rounded" />) },
-              { title: '链接', dataIndex: 'href' },
-              { title: '顺序', dataIndex: 'order', width: 80 },
-              { title: '状态', key: 'enabled', width: 80, render: (_: any, it: CarouselItem) => (it.enabled ? '启用' : '禁用') },
-              { title: '操作', key: 'actions', width: 240, render: (_: any, it: CarouselItem) => (
+              { title: t('admin.carousel.table.title'), dataIndex: 'title', ellipsis: true },
+              { title: t('admin.carousel.table.subtitle'), dataIndex: 'subtitle', ellipsis: true },
+              { title: t('admin.carousel.table.image'), key: 'image', render: (_: any, it: CarouselItem) => (<img src={it.imageUrl} alt={it.title} className="h-10 w-18 object-cover rounded" />) },
+              { title: t('admin.carousel.table.href'), dataIndex: 'href' },
+              { title: t('admin.carousel.table.order'), dataIndex: 'order', width: 80 },
+              { title: t('admin.carousel.table.status'), key: 'enabled', width: 80, render: (_: any, it: CarouselItem) => (it.enabled ? t('admin.carousel.enabled') : t('admin.carousel.disabled')) },
+              { title: t('admin.carousel.table.actions'), key: 'actions', width: 240, render: (_: any, it: CarouselItem) => (
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={() => onUpdate({ id: it.id, enabled: !it.enabled })}>{it.enabled ? '禁用' : '启用'}</Button>
-                  <Button variant="outline" size="sm" onClick={() => onUpdate({ id: it.id, order: 1 })}>置顶</Button>
-                  <Button variant="outline" size="sm" onClick={() => onUpdate({ id: it.id, order: it.order + 1 })}>后移</Button>
-                  <Button variant="outline" size="sm" onClick={() => { setEditOpen(true); setEditId(it.id); setEditHref(it.href); setEditError(null); }}>编辑链接</Button>
-                  <Button variant="destructive" size="sm" onClick={() => onDelete(it.id)}>删除</Button>
+                  <Button variant="outline" size="sm" onClick={() => onUpdate({ id: it.id, enabled: !it.enabled })}>{it.enabled ? t('admin.carousel.actions.disable') : t('admin.carousel.actions.enable')}</Button>
+                  <Button variant="outline" size="sm" onClick={() => onUpdate({ id: it.id, order: 1 })}>{t('admin.carousel.actions.pinTop')}</Button>
+                  <Button variant="outline" size="sm" onClick={() => onUpdate({ id: it.id, order: it.order + 1 })}>{t('admin.carousel.actions.moveBack')}</Button>
+                  <Button variant="outline" size="sm" onClick={() => { setEditOpen(true); setEditId(it.id); setEditHref(it.href); setEditError(null); }}>{t('admin.carousel.actions.editHref')}</Button>
+                  <Button variant="destructive" size="sm" onClick={() => onDelete(it.id)}>{t('admin.carousel.actions.delete')}</Button>
                 </div>
               ) },
             ]}
           />
-          {error && <div className="mt-2 text-xs text-red-500">获取失败：{error}</div>}
+          {error && <div className="mt-2 text-xs text-red-500">{t('admin.carousel.fetch_failed')}: {error}</div>}
           <Dialog open={editOpen} onOpenChange={setEditOpen}>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>编辑链接</DialogTitle>
-                <DialogDescription>支持站内相对路径或完整 URL（http/https）</DialogDescription>
+                <DialogTitle>{t('admin.carousel.edit.title')}</DialogTitle>
+                <DialogDescription>{t('admin.carousel.edit.desc')}</DialogDescription>
               </DialogHeader>
               <div className="space-y-2">
-                <Label className="text-sm">链接地址</Label>
+                <Label className="text-sm">{t('admin.carousel.edit.href')}</Label>
                 <Input
                   value={editHref}
                   onChange={(e) => {
@@ -233,9 +235,9 @@ export default function CarouselAdminPage() {
                     setEditHref(v);
                     setEditError(validateHref(v));
                   }}
-                  placeholder="例如：/sports-betting?league=NBA 或 https://example.com/promo"
+                  placeholder={t('admin.carousel.edit.hrefPlaceholder')}
                 />
-                <div className="text-xs text-muted-foreground">提示：优先使用站内相对路径（以 / 开头），以便在不同环境保持一致。</div>
+                <div className="text-xs text-muted-foreground">{t('admin.carousel.edit.hint')}</div>
                 {editError && (
                   <Alert variant="destructive">
                     <AlertDescription>{editError}</AlertDescription>
@@ -243,13 +245,13 @@ export default function CarouselAdminPage() {
                 )}
                 {editHref && (
                   <div className="text-xs">
-                    预览：<a className="underline" href={editHref} target="_blank" rel="noreferrer">{editHref}</a>
+                    {t('admin.carousel.edit.preview')}: <a className="underline" href={editHref} target="_blank" rel="noreferrer">{editHref}</a>
                   </div>
                 )}
               </div>
               <DialogFooter>
                 <div className="flex gap-2 justify-end">
-                  <Button variant="outline" onClick={() => { setEditOpen(false); setEditId(null); setEditHref(''); setEditError(null); }}>取消</Button>
+                  <Button variant="outline" onClick={() => { setEditOpen(false); setEditId(null); setEditHref(''); setEditError(null); }}>{t('common.cancel')}</Button>
                   <Button
                     onClick={async () => {
                       const err = validateHref(editHref);
@@ -262,7 +264,7 @@ export default function CarouselAdminPage() {
                       setEditError(null);
                     }}
                     disabled={!!editError || !editId}
-                  >保存</Button>
+                  >{t('common.save')}</Button>
                 </div>
               </DialogFooter>
             </DialogContent>

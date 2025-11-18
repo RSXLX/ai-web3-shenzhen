@@ -63,7 +63,7 @@ export function CategoryMarkets({ category }: CategoryMarketsProps) {
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center space-x-4">
           <span className="text-sm text-gray-600">
-            {markets.length} markets
+            {t('markets.category_list.count', { count: markets.length as any })}
           </span>
           
           {/* Filter Dropdown */}
@@ -71,18 +71,18 @@ export function CategoryMarkets({ category }: CategoryMarketsProps) {
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="flex items-center space-x-2">
                 <Filter className="w-4 h-4" />
-                <span>Filter</span>
+                <span>{t('markets.category_list.filters.filter')}</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuItem onClick={() => setFilterBy('all')}>
-                All Markets
+                {t('markets.category_list.filters.all')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setFilterBy('active')}>
-                Active Only
+                {t('markets.category_list.filters.active')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setFilterBy('resolved')}>
-                Resolved Only
+                {t('markets.category_list.filters.resolved')}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -92,18 +92,18 @@ export function CategoryMarkets({ category }: CategoryMarketsProps) {
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="flex items-center space-x-2">
                 <ArrowUpDown className="w-4 h-4" />
-                <span>Sort</span>
+                <span>{t('markets.category_list.sort.sort')}</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuItem onClick={() => setSortBy('newest')}>
-                Newest First
+                {t('markets.category_list.sort.newest')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setSortBy('popular')}>
-                Most Popular
+                {t('markets.category_list.sort.popular')}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setSortBy('ending')}>
-                Ending Soon
+                {t('markets.category_list.sort.ending')}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -127,7 +127,7 @@ export function CategoryMarkets({ category }: CategoryMarketsProps) {
       {markets.length >= 20 && (
         <div className="text-center mt-8">
           <Button variant="outline" size="lg">
-            Load More Markets
+            {t('markets.category_list.loadMore')}
           </Button>
         </div>
       )}

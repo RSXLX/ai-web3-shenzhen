@@ -30,15 +30,15 @@ test.describe('个人空间覆盖测试', () => {
     await page.route('**/api/user/balance**', async (route) => {
       const url = new URL(route.request().url());
       const addr = url.searchParams.get('wallet_address') || '';
-      const onchain = { address: addr, balances: [ { mint: 'USDC', amount: '1000000', decimals: 6 } ] };
-      const db = { wallet: addr, balances: [ { mint: 'USDC', amount_base: '999500', decimals: 6 } ] };
+      const onchain = { address: addr, balances: [ { mint: 'KMARK', amount: '1000000', decimals: 18 } ] };
+      const db = { wallet: addr, balances: [ { mint: 'KMARK', amount_base: '999500000000000000', decimals: 18 } ] };
       await route.fulfill({ status: 200, body: JSON.stringify({ ok: true, db, onchain }), headers: { 'content-type': 'application/json' } });
     });
 
     await page.route('**/api/wallet/balance**', async (route) => {
       const url = new URL(route.request().url());
       const addr = url.searchParams.get('address') || '';
-      const balances = [ { mint: 'USDC', amount: '1000000', decimals: 6 } ];
+      const balances = [ { mint: 'KMARK', amount: '1000000000000000000', decimals: 18 } ];
       await route.fulfill({ status: 200, body: JSON.stringify({ address: addr, balances }), headers: { 'content-type': 'application/json' } });
     });
 
@@ -61,7 +61,7 @@ test.describe('个人空间覆盖测试', () => {
     await expect(page.getByRole('heading', { name: '个人空间' })).toBeVisible();
     await expect(page.getByText('alice@example.com')).toBeVisible();
     await expect(page.getByText('Alice')).toBeVisible();
-    await expect(page.getByText('USDC')).toBeVisible();
+    await expect(page.getByText('KMARK')).toBeVisible();
   });
 
   test('编辑保存与资料更新', async ({ page }) => {
@@ -79,7 +79,7 @@ test.describe('个人空间覆盖测试', () => {
     await expect(page.getByText('Bob')).toBeVisible();
     await expect(page.getByText('bob@example.com')).toBeVisible();
     await page.getByRole('button', { name: /刷新/ }).click();
-    await expect(page.getByText('USDC')).toBeVisible();
+    await expect(page.getByText('KMARK')).toBeVisible();
   });
 
   test('错误提示', async ({ page }) => {

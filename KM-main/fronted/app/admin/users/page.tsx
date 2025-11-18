@@ -7,6 +7,7 @@ import PageHeader from '@/components/admin/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 type UserItem = {
   id: number;
@@ -22,6 +23,7 @@ type UserItem = {
 };
 
 export default function AdminUsersPage() {
+  const { t } = useSimpleTranslation();
   const [items, setItems] = useState<UserItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +77,7 @@ export default function AdminUsersPage() {
     const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
     const resp = await fetch(`/api/admin/users/${id}`, { method: 'PUT', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ status }) });
     const data = await resp.json();
-    if (!resp.ok || !data?.success) { setError(data?.error?.message || '状态修改失败'); return; }
+    if (!resp.ok || !data?.success) { setError(data?.error?.message || t('admin.users.status_update_failed')); return; }
     await load();
   };
 
@@ -84,7 +86,7 @@ export default function AdminUsersPage() {
     const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
     const resp = await fetch(`/api/admin/users/${id}/blacklist`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ value: val }) });
     const data = await resp.json();
-    if (!resp.ok || !data?.success) { setError(data?.error?.message || '黑名单操作失败'); return; }
+    if (!resp.ok || !data?.success) { setError(data?.error?.message || t('admin.users.blacklist_failed')); return; }
     await load();
   };
 
@@ -93,7 +95,7 @@ export default function AdminUsersPage() {
     const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
     const resp = await fetch(`/api/admin/users/${id}/whitelist`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ value: val }) });
     const data = await resp.json();
-    if (!resp.ok || !data?.success) { setError(data?.error?.message || '白名单操作失败'); return; }
+    if (!resp.ok || !data?.success) { setError(data?.error?.message || t('admin.users.whitelist_failed')); return; }
     await load();
   };
 
@@ -103,7 +105,7 @@ export default function AdminUsersPage() {
     const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
     const resp = await fetch(`/api/admin/users/${id}/stats`, { headers: token ? { authorization: `Bearer ${token}` } : undefined });
     const data = await resp.json();
-    if (!resp.ok || !data?.success) { setError(data?.error?.message || '加载统计失败'); return; }
+    if (!resp.ok || !data?.success) { setError(data?.error?.message || t('admin.users.stats_failed')); return; }
     setStats(data?.data || null);
   };
 
@@ -112,13 +114,13 @@ export default function AdminUsersPage() {
   return (
     <div className="p-6">
       <PageHeader
-        title="用户管理"
-        description="状态、黑白名单、统计"
+        title={t('admin.users.title')}
+        description={t('admin.users.desc')}
         actions={
           <div className="flex gap-2">
             <div className="space-y-1">
               <Input
-                placeholder="搜索地址/用户名/邮箱"
+                placeholder={t('admin.users.filters.searchPlaceholder')}
                 value={qFilter}
                 onChange={(e) => { setQFilter(e.target.value); setPage(1); }}
                 className="w-64"
@@ -130,7 +132,7 @@ export default function AdminUsersPage() {
                 value={statusFilter || ''}
                 onChange={(e) => { setStatusFilter(e.target.value || undefined); setPage(1); }}
               >
-                <option value="">全部状态</option>
+                <option value="">{t('admin.users.filters.allStatus')}</option>
                 <option value="active">active</option>
                 <option value="disabled">disabled</option>
               </select>
@@ -141,9 +143,9 @@ export default function AdminUsersPage() {
                 value={blackFilter}
                 onChange={(e) => { setBlackFilter(e.target.value); setPage(1); }}
               >
-                <option value="">黑名单(全部)</option>
-                <option value="true">是</option>
-                <option value="false">否</option>
+                <option value="">{t('admin.users.filters.blacklistAll')}</option>
+                <option value="true">{t('common.yes')}</option>
+                <option value="false">{t('common.no')}</option>
               </select>
             </div>
             <div className="space-y-1">
@@ -152,12 +154,12 @@ export default function AdminUsersPage() {
                 value={whiteFilter}
                 onChange={(e) => { setWhiteFilter(e.target.value); setPage(1); }}
               >
-                <option value="">白名单(全部)</option>
-                <option value="true">是</option>
-                <option value="false">否</option>
+                <option value="">{t('admin.users.filters.whitelistAll')}</option>
+                <option value="true">{t('common.yes')}</option>
+                <option value="false">{t('common.no')}</option>
               </select>
             </div>
-            <Button variant="secondary" onClick={() => { setQFilter(''); setStatusFilter(undefined); setBlackFilter(''); setWhiteFilter(''); setPage(1); }}>清空</Button>
+            <Button variant="secondary" onClick={() => { setQFilter(''); setStatusFilter(undefined); setBlackFilter(''); setWhiteFilter(''); setPage(1); }}>{t('admin.users.filters.clear')}</Button>
           </div>
         }
       />
@@ -170,21 +172,21 @@ export default function AdminUsersPage() {
         size="small"
         pagination={{ current: page, pageSize, onChange: (p, ps) => { setPage(p); setPageSize(ps); } }}
         columns={[
-          { title: 'ID', dataIndex: 'id', width: 80 },
-          { title: '地址', dataIndex: 'address', ellipsis: true },
-          { title: '状态', dataIndex: 'status', width: 100, render: (val: string) => (
+          { title: t('admin.users.table.id'), dataIndex: 'id', width: 80 },
+          { title: t('admin.users.table.address'), dataIndex: 'address', ellipsis: true },
+          { title: t('admin.users.table.status'), dataIndex: 'status', width: 100, render: (val: string) => (
             <Badge variant={val === 'active' ? 'default' : val === 'disabled' ? 'destructive' : 'secondary'}>{val}</Badge>
           ) },
-          { title: '黑名单', dataIndex: 'blacklisted', width: 100, render: (v: boolean) => (v ? '是' : '否') },
-          { title: '白名单', dataIndex: 'whitelisted', width: 100, render: (v: boolean) => (v ? '是' : '否') },
-          { title: '盈亏/余额', key: 'pnl_balance', render: (_, it: UserItem) => `${it.total_pnl ?? '-'} / ${it.balance ?? '-'}` },
-          { title: '操作', key: 'actions', width: 240, render: (_, it: UserItem) => (
+          { title: t('admin.users.table.blacklisted'), dataIndex: 'blacklisted', width: 100, render: (v: boolean) => (v ? t('common.yes') : t('common.no')) },
+          { title: t('admin.users.table.whitelisted'), dataIndex: 'whitelisted', width: 100, render: (v: boolean) => (v ? t('common.yes') : t('common.no')) },
+          { title: t('admin.users.table.pnlBalance'), key: 'pnl_balance', render: (_, it: UserItem) => `${it.total_pnl ?? '-'} / ${it.balance ?? '-'}` },
+          { title: t('admin.users.table.actions'), key: 'actions', width: 240, render: (_, it: UserItem) => (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => openStats(it.id)}>统计</Button>
-              <Button variant="outline" size="sm" onClick={() => onStatus(it.id, 'active')}>设为活跃</Button>
-              <Button variant="outline" size="sm" onClick={() => onStatus(it.id, 'disabled')}>禁用</Button>
-              <Button variant="outline" size="sm" onClick={() => onBlacklist(it.id, !it.blacklisted)}>{it.blacklisted ? '移出黑名单' : '加入黑名单'}</Button>
-              <Button variant="outline" size="sm" onClick={() => onWhitelist(it.id, !it.whitelisted)}>{it.whitelisted ? '移出白名单' : '加入白名单'}</Button>
+              <Button variant="outline" size="sm" onClick={() => openStats(it.id)}>{t('admin.users.actions.stats')}</Button>
+              <Button variant="outline" size="sm" onClick={() => onStatus(it.id, 'active')}>{t('admin.users.actions.setActive')}</Button>
+              <Button variant="outline" size="sm" onClick={() => onStatus(it.id, 'disabled')}>{t('admin.users.actions.disable')}</Button>
+              <Button variant="outline" size="sm" onClick={() => onBlacklist(it.id, !it.blacklisted)}>{it.blacklisted ? t('admin.users.actions.removeBlacklist') : t('admin.users.actions.addBlacklist')}</Button>
+              <Button variant="outline" size="sm" onClick={() => onWhitelist(it.id, !it.whitelisted)}>{it.whitelisted ? t('admin.users.actions.removeWhitelist') : t('admin.users.actions.addWhitelist')}</Button>
             </div>
           ) },
         ]}
@@ -193,18 +195,18 @@ export default function AdminUsersPage() {
     {statsUserId && (
       <div className="fixed inset-0 bg-black/30 flex items-center justify-center">
         <div className="bg-white p-6 rounded w-full max-w-sm shadow">
-            <h2 className="text-lg font-semibold mb-4">用户统计</h2>
+            <h2 className="text-lg font-semibold mb-4">{t('admin.users.stats.title')}</h2>
             {stats ? (
               <div className="space-y-2">
-                <div>订单数：{stats.order_count ?? '-'}</div>
-                <div>Total PnL：{stats.total_pnl ?? '-'}</div>
-                <div>Balance：{stats.balance ?? '-'}</div>
+                <div>{t('admin.users.stats.orderCount')}{stats.order_count ?? '-'}</div>
+                <div>{t('admin.users.stats.totalPnL')}{stats.total_pnl ?? '-'}</div>
+                <div>{t('admin.users.stats.balance')}{stats.balance ?? '-'}</div>
               </div>
             ) : (
-              <div>加载中...</div>
+              <div>{t('common.loading')}</div>
             )}
             <div className="mt-4 text-right">
-              <Button variant="outline" onClick={() => setStatsUserId(null)}>关闭</Button>
+              <Button variant="outline" onClick={() => setStatsUserId(null)}>{t('common.close')}</Button>
             </div>
           </div>
         </div>

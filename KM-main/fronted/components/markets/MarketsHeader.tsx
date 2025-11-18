@@ -13,7 +13,7 @@ export function MarketsHeader() {
             {t('nav.markets')}
           </h1>
           <p className="text-muted-foreground">
-            Explore all prediction market categories
+            {t('markets.subtitle')}
           </p>
         </div>
       </div>

@@ -21,6 +21,7 @@ import { getWalletClient as getEvmWalletClient } from '@/lib/web3';
 import { getSolPriceUsd, usdcToLamportsBySolPrice } from '@/lib/rates';
 import { Transaction, TransactionInstruction, PublicKey } from '@solana/web3.js';
 import UnifiedConnectModal from '@/components/wallet/UnifiedConnectModal';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 interface SportsBettingClientProps {
   fixtureId?: string;
@@ -31,6 +32,7 @@ interface SportsBettingClientProps {
 }
 
 export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hookData, preset }: SportsBettingClientProps) {
+  const { t } = useSimpleTranslation();
   const {
     matchData,
     chartData,
@@ -108,8 +110,8 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
   ];
 
   return (
-    <div className="text-foreground relative z-[210]">
-      <div className="container mx-auto px-4 py-8">
+    <div className="text-foreground">
+      <div className="container mx-auto px-4 py-8 mt-16">
         {/* Content Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2">
@@ -162,7 +164,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
               }}
             />
             <div className="mt-3 px-2">
-              <p className="text-sm text-muted-foreground mb-2">支付方式：BSC Testnet · KMARK</p>
+              <p className="text-sm text-muted-foreground mb-2">{t('sports.client.paymentMethod', { network: paymentNetwork as any, currency: 'KMARK' as any })}</p>
             </div>
           </div>
         </div>
@@ -207,7 +209,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
               if (paymentNetwork === 'bsc-testnet' && paymentMethod === 'usdc_onchain') {
                 try { if (typeof window !== 'undefined') localStorage.setItem('unified_network', 'bsc-testnet'); } catch {}
                 const wc = getEvmWalletClient();
-                if (!wc) throw new Error('请安装或打开 EVM 钱包');
+                if (!wc) throw new Error(t('sports.client.walletRequiredEvm'));
                 const toWei = (v: number, d: number) => { const s = String(v); const [i, f=''] = s.split('.'); const frac = (f + '0'.repeat(d)).slice(0,d); return BigInt(i + frac); };
                 const amountWei = toWei(matchData.wager.amount, 18);
                 const option = matchData.wager.selectedTeam === 'home' ? 0 : 1;
@@ -355,7 +357,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
               onBetSuccess?.();
             } catch (e: any) {
               console.error('place bet failed:', e);
-              alert(e?.message || '下单失败');
+              alert(e?.message || t('sports.client.placeFailed'));
             } finally {
               setIsBetting(false);
             }
@@ -375,7 +377,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
         {inlineSuccess && (
           <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[220] w-[90%] max-w-md">
             <div className="w-full text-center text-sm text-green-600 bg-green-100 border border-green-200 rounded py-2">
-              下注成功
+              {t('sports.client.betSuccess')}
             </div>
           </div>
         )}

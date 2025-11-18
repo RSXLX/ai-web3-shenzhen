@@ -130,18 +130,7 @@ export class LiveDataSimulator {
 
   // 获取更新频率（毫秒）
   private getUpdateInterval(sport: string): number {
-    switch (sport.toLowerCase()) {
-      case 'football':
-      case 'soccer':
-        return 30000; // 30秒
-      case 'basketball':
-        return 15000; // 15秒
-      case 'american football':
-      case 'nfl':
-        return 20000; // 20秒
-      default:
-        return 25000; // 25秒
-    }
+    return 5000;
   }
 
   // 模拟数据更新

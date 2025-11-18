@@ -638,7 +638,7 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
     let step_min = body.step_min.unwrap_or(2).max(1);
     let step_max = body.step_max.unwrap_or(5).max(step_min);
     let started_at = Utc::now();
-    let ends_at = started_at + chrono::Duration::seconds(duration);
+    let ends_at = started_at + chrono::Duration::hours(2);
     // Ensure market exists for this fixture_id; if not, create a minimal record for simulation
     let exists = sqlx::query("SELECT 1 FROM markets WHERE CAST(market_id AS TEXT) = $1 LIMIT 1")
         .bind(&fid)
@@ -655,7 +655,7 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
         });
     let _ = sqlx::query(
         r#"INSERT INTO markets (market_id, title, option_a, option_b, start_time, end_time, status, home_name, away_name, sport, league)
-                VALUES ($1, $2, 'HOME', 'AWAY', NOW(), NOW() + ($3 || ' seconds')::INTERVAL, 'active', 'Home', 'Away', 'nba', 'NBA') ON CONFLICT DO NOTHING"#
+                VALUES ($1, $2, 'HOME', 'AWAY', NOW(), NOW() + INTERVAL '2 hour', 'active', 'Home', 'Away', 'nba', 'NBA') ON CONFLICT DO NOTHING"#
         )
             .bind(parsed_id)
             .bind(format!("Fixture {}", fid))
@@ -677,7 +677,7 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
         });
         let _ = sqlx::query(
             r#"INSERT INTO markets (market_id, title, option_a, option_b, start_time, end_time, status, home_name, away_name, sport, league)
-                VALUES ($1, $2, 'HOME', 'AWAY', NOW(), NOW() + ($3 || ' seconds')::INTERVAL, 'active', 'Home', 'Away', 'nba', 'NBA') ON CONFLICT DO NOTHING"#
+                VALUES ($1, $2, 'HOME', 'AWAY', NOW(), NOW() + INTERVAL '2 hour', 'active', 'Home', 'Away', 'nba', 'NBA') ON CONFLICT DO NOTHING"#
         )
             .bind(parsed_id)
             .bind(format!("Fixture {}", fid))
@@ -697,7 +697,7 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
         digits.parse::<i64>().unwrap_or(0)
     });
     let _ = sqlx::query(
-        "UPDATE markets SET status = 'active', home_score = 0, away_score = 0, start_time = NOW(), end_time = NOW() + ($2 || ' seconds')::INTERVAL, sim_started_at = NOW(), sim_ends_at = NOW() + ($2 || ' seconds')::INTERVAL WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)"
+        "UPDATE markets SET status = 'active', home_score = 0, away_score = 0, start_time = NOW(), end_time = NOW() + INTERVAL '2 hour', sim_started_at = NOW(), sim_ends_at = NOW() + INTERVAL '2 hour' WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)"
     )
         .bind(fid_num_for_where)
         .bind(duration)

@@ -88,8 +88,8 @@ export function MarketCard({ market, onUpVote, onDownVote, onCardClick }: Market
           {/* Probability Bar */}
           <div className="mb-4">
             <div className="flex justify-between text-sm mb-1">
-              <span className="text-green-600 font-medium">YES {formatPercentage(market.probability)}</span>
-              <span className="text-red-600 font-medium">NO {formatPercentage(1 - market.probability)}</span>
+              <span className="text-green-600 font-medium">{t('market.yes')} {formatPercentage(market.probability)}</span>
+              <span className="text-red-600 font-medium">{t('market.no')} {formatPercentage(1 - market.probability)}</span>
             </div>
             <div className="w-full bg-gray-200 rounded-full h-2">
               <div 
@@ -110,7 +110,7 @@ export function MarketCard({ market, onUpVote, onDownVote, onCardClick }: Market
               onClick={(e) => handleVoteClick('yes', e)}
             >
               <TrendingUp className="w-4 h-4" />
-              <span>YES</span>
+              <span>{t('market.yes')}</span>
               <span className="text-xs opacity-80">{formatPercentage(market.probability)}</span>
             </Button>
             <Button
@@ -120,7 +120,7 @@ export function MarketCard({ market, onUpVote, onDownVote, onCardClick }: Market
               onClick={(e) => handleVoteClick('no', e)}
             >
               <TrendingDown className="w-4 h-4" />
-              <span>NO</span>
+              <span>{t('market.no')}</span>
               <span className="text-xs opacity-80">{formatPercentage(1 - market.probability)}</span>
             </Button>
           </div>

@@ -17,7 +17,7 @@ export default function SportsBettingPage({ searchParams }: { searchParams?: Spo
   const multiplier = (() => { const v = Number(searchParams?.multiplier); return Number.isFinite(v) && v > 0 ? v : undefined; })();
   const autoOpen = String(searchParams?.autoOpen ?? '').length > 0;
   return (
-    <div className="min-h-screen bg-background relative z-[200]">
+    <div className="min-h-screen bg-background">
       <SportsBettingPageClient
         fixtureId={fixtureId}
         isLiveSignal={isLiveSignal}

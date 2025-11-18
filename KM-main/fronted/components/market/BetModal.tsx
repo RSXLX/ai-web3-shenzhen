@@ -260,7 +260,7 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                 <div>
                   <Input
                     type="number"
-                    placeholder="Enter amount in USDC"
+                    placeholder="Enter amount in KMARK"
                     value={betAmount}
                     onChange={(e) => setBetAmount(e.target.value)}
                     className="text-lg"

@@ -1,6 +1,7 @@
 'use client';
 
 import { Bell, User, ExternalLink, Copy } from 'lucide-react';
+import { useSimpleTranslation } from '@/lib/i18n-simple'
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -13,8 +14,9 @@ interface TopBarProps {
 }
 
 export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
-  const pmAddr = (process.env.NEXT_PUBLIC_BSC_MARKET_ADDRESS || '0x68fcad643fC9E2190E2A968C0855139758F237cB').trim();
-  const tokenAddr = (process.env.NEXT_PUBLIC_BSC_TOKEN_ADDRESS || '0xBfE0D6341E52345d5384D3DD4f106464A377D241').trim();
+  const { t } = useSimpleTranslation()
+  const pmAddr = (process.env.NEXT_PUBLIC_BSC_MARKET_ADDRESS || '0x7F012E07115e0889B271b884eAD0392c3733EF94').trim();
+  const tokenAddr = (process.env.NEXT_PUBLIC_BSC_TOKEN_ADDRESS || '0x39b115f027e2A9Bc05f04a051Cc3D80F9C7B6516').trim();
   const pmUrl = getExplorerAddressUrl('bsc-mainnet', pmAddr);
   const tokenUrl = getExplorerAddressUrl('bsc-mainnet', tokenAddr);
 
@@ -66,7 +68,7 @@ export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
           <Link href="/account/profile" className="inline-flex items-center">
             <Button variant="outline" size="sm" className="gap-2">
               <User className="w-4 h-4" />
-              个人空间
+              <span className="text-sm">{t('navigation.personalSpace')}</span>
             </Button>
           </Link>
           <UnifiedConnectButton />

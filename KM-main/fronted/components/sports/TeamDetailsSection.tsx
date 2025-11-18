@@ -9,6 +9,7 @@ import { PlayerInfo } from './PlayerInfo';
 import { TeamStats } from './TeamStats';
 import { mockTeamDetails, mockBasketballPlayer, mockFootballPlayer } from '@/lib/sports/mockTeamData';
 import { mockTeamsAPI } from '@/lib/sports/mockTeamsAPI';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 import type { LiveMatch } from './LiveMatchCard';
 
 interface TeamDetailsSectionProps {
@@ -16,6 +17,7 @@ interface TeamDetailsSectionProps {
 }
 
 export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
+  const { t } = useSimpleTranslation();
   const [selectedTeam, setSelectedTeam] = useState<'home' | 'away'>('home');
   const [teamDetails, setTeamDetails] = useState(mockTeamDetails);
   
@@ -59,7 +61,7 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
       {/* 球队选择器 */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg font-bold">球队详情</CardTitle>
+          <CardTitle className="text-lg font-bold">{t('sports.team.title')}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex space-x-2 mb-4">
@@ -73,7 +75,7 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
             >
               <div className="text-center">
                 <p className="font-semibold">{match.teams.home.name}</p>
-                <Badge variant="secondary" className="mt-1">主队</Badge>
+                <Badge variant="secondary" className="mt-1">{t('sports.team.homeBadge')}</Badge>
               </div>
             </button>
             <button
@@ -86,7 +88,7 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
             >
               <div className="text-center">
                 <p className="font-semibold">{match.teams.away.name}</p>
-                <Badge variant="secondary" className="mt-1">客队</Badge>
+                <Badge variant="secondary" className="mt-1">{t('sports.team.awayBadge')}</Badge>
               </div>
             </button>
           </div>
@@ -94,9 +96,9 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
           {/* 选中球队的详细信息 */}
           <Tabs defaultValue="info" className="w-full">
             <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="info">球队信息</TabsTrigger>
-              <TabsTrigger value="players">球员阵容</TabsTrigger>
-              <TabsTrigger value="stats">球队统计</TabsTrigger>
+              <TabsTrigger value="info">{t('sports.team.tabs.info')}</TabsTrigger>
+              <TabsTrigger value="players">{t('sports.team.tabs.players')}</TabsTrigger>
+              <TabsTrigger value="stats">{t('sports.team.tabs.stats')}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="info" className="mt-6">
@@ -106,7 +108,7 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
             <TabsContent value="players" className="mt-6">
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-semibold">主力阵容</h3>
+                  <h3 className="text-lg font-semibold">{t('sports.team.lineup.title')}</h3>
                   <Badge variant="outline">
                     {selectedTeam === 'home' ? match.teams.home.name : match.teams.away.name}
                   </Badge>
@@ -122,9 +124,9 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
             <TabsContent value="stats" className="mt-6">
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-semibold">赛季统计</h3>
+                  <h3 className="text-lg font-semibold">{t('sports.team.stats.title')}</h3>
                   <Badge variant="outline">
-                    {teamDetails.stats.season} 赛季
+                    {teamDetails.stats.season} {t('sports.team.stats.seasonSuffix')}
                   </Badge>
                 </div>
                 <TeamStats stats={teamDetails.stats} />
@@ -137,13 +139,13 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
       {/* 对阵历史和预测 */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg font-bold">对阵信息</CardTitle>
+          <CardTitle className="text-lg font-bold">{t('sports.team.matchup.title')}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* 最近交锋 */}
             <div>
-              <h4 className="font-semibold mb-3">最近交锋</h4>
+              <h4 className="font-semibold mb-3">{t('sports.team.matchup.recent')}</h4>
               <div className="space-y-2">
                 {teamDetails.recentMatches.map((recentMatch) => (
                   <div key={recentMatch.id} className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
@@ -156,7 +158,7 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
                       </div>
                       <div>
                         <p className="text-sm font-medium">
-                          vs {typeof recentMatch.opponent === 'string' ? recentMatch.opponent : recentMatch.opponent.name}
+                          {t('sports.team.vs')} {typeof recentMatch.opponent === 'string' ? recentMatch.opponent : recentMatch.opponent.name}
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {recentMatch.date} · {recentMatch.competition}
@@ -173,13 +175,13 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
 
             {/* 即将到来的比赛 */}
             <div>
-              <h4 className="font-semibold mb-3">即将到来</h4>
+              <h4 className="font-semibold mb-3">{t('sports.team.matchup.upcoming')}</h4>
               <div className="space-y-2">
                 {teamDetails.upcomingMatches.map((upcomingMatch) => (
                   <div key={upcomingMatch.id} className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
                     <div>
                       <p className="text-sm font-medium">
-                        vs {typeof upcomingMatch.opponent === 'string' ? upcomingMatch.opponent : upcomingMatch.opponent.name}
+                        {t('sports.team.vs')} {typeof upcomingMatch.opponent === 'string' ? upcomingMatch.opponent : upcomingMatch.opponent.name}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {upcomingMatch.date} · {upcomingMatch.competition}
@@ -191,7 +193,7 @@ export function TeamDetailsSection({ match }: TeamDetailsSectionProps) {
                       )}
                     </div>
                     <Badge variant={upcomingMatch.isHome ? "default" : "secondary"}>
-                      {upcomingMatch.isHome ? "主场" : "客场"}
+                      {upcomingMatch.isHome ? t('sports.team.matchup.home') : t('sports.team.matchup.away')}
                     </Badge>
                   </div>
                 ))}

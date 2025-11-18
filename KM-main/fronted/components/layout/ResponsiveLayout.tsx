@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from 'react';
 import { Sidebar } from './Sidebar';
-import { TopBar } from './TopBar';
 import { MainContent } from './MainContent';
 import { MobileSidebar } from './MobileSidebar';
 
@@ -51,8 +50,7 @@ export function ResponsiveLayout({ children }: ResponsiveLayoutProps) {
 
       {/* Desktop Main Content Area */}
       <div className="flex-1 flex flex-col">
-        {/* Top Bar */}
-        <TopBar sidebarWidth={sidebarWidth} />
+        
 
         {/* Main Content */}
         <div 

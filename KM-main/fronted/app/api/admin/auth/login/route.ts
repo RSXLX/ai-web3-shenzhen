@@ -5,7 +5,9 @@ export const runtime = 'nodejs';
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const backend = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8080';
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || ''
+    const originFromApi = apiBase ? apiBase.replace(/\/?api\/v1\/?$/, '') : ''
+    const backend = process.env.NEXT_PUBLIC_BACKEND_URL || originFromApi || 'http://localhost:8000'
     const resp = await fetch(`${backend}/api/v1/admin/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

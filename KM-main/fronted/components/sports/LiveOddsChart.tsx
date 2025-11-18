@@ -3,6 +3,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine, Legend, Brush } from 'recharts';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 import { ChartTooltipContent } from '@/components/ui/chart';
 
 interface LiveOddsChartProps {
@@ -14,6 +15,7 @@ interface LiveOddsChartProps {
 }
 
 export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedTeam }: LiveOddsChartProps) {
+  const { t } = useSimpleTranslation();
   const homeStroke = '#6A4BFF';
   const awayStroke = '#00E0A8';
 
@@ -51,8 +53,8 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
   return (
     <Card className="tech-card w-full min-w-0">
       <CardHeader>
-        <CardTitle className="text-center text-lg">Live Odds</CardTitle>
-        <div className="text-xs text-muted-foreground text-center">0' — {Math.floor(lastX)}'</div>
+        <CardTitle className="text-center text-lg">{t('sports.odds_live.title')}</CardTitle>
+        <div className="text-xs text-muted-foreground text-center">{t('sports.odds_live.timeHeader', { end: Math.floor(lastX) as any })}</div>
       </CardHeader>
       <CardContent>
         <div className="h-[360px] min-w-0">
@@ -77,7 +79,7 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
                 }}
               />
               <Legend verticalAlign="top" align="center" wrapperStyle={{ fontSize: 12 }} />
-              <ReferenceLine y={liquidation} stroke="#9CA3AF" strokeDasharray="4 4" ifOverflow="extendDomain" label={{ position: 'right', value: 'Liquidation', fill: '#9CA3AF', fontSize: 10 }} />
+              <ReferenceLine y={liquidation} stroke="#9CA3AF" strokeDasharray="4 4" ifOverflow="extendDomain" label={{ position: 'right', value: t('sports.odds_live.liquidation'), fill: '#9CA3AF', fontSize: 10 }} />
               <Line type="monotone" dataKey="home" name={homeCode} stroke={homeStroke} strokeWidth={homeWidth} strokeOpacity={homeOpacity} dot={false} isAnimationActive={false} />
               <Line type="monotone" dataKey="away" name={awayCode} stroke={awayStroke} strokeWidth={awayWidth} strokeOpacity={awayOpacity} dot={false} isAnimationActive={false} />
               <Brush dataKey="x" height={24} travellerWidth={8} onChange={(range: any) => {

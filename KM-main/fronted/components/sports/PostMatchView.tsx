@@ -8,6 +8,7 @@ import { useWallet } from '@solana/wallet-adapter-react';
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
 import { useSearchParams } from 'next/navigation';
 import { LiveOddsChart } from '@/components/sports/LiveOddsChart';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 type ViewData = {
   ok: boolean;
@@ -24,6 +25,7 @@ type ViewData = {
 };
 
 export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hookData?: any }) {
+  const { t } = useSimpleTranslation();
   const [loading, setLoading] = React.useState<boolean>(true);
   const [view, setView] = React.useState<ViewData | null>(null);
   const [positions, setPositions] = React.useState<any[]>([]);
@@ -81,9 +83,9 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
       setClaiming(orderId);
       await apiClient.post('/api/positions/claim', { order_id: orderId, wallet_address: addr }, { timeoutMs: 12000 });
       await loadAll();
-      alert('领取成功');
+      alert(t('sports.claim.success'));
     } catch (e: any) {
-      alert(e?.message || '领取失败');
+      alert(e?.message || t('sports.claim.failed'));
     } finally {
       setClaiming(null);
     }
@@ -92,7 +94,7 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
   if (loading) {
     return (
       <Card className="mt-4">
-        <CardContent className="p-6 text-center text-muted-foreground">加载赛后数据...</CardContent>
+        <CardContent className="p-6 text-center text-muted-foreground">{t('sports.post.loading')}</CardContent>
       </Card>
     );
   }
@@ -131,7 +133,7 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
     <div className="mt-4 space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle className="text-center text-lg">比赛结束</CardTitle>
+          <CardTitle className="text-center text-lg">{t('sports.post.title')}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex items-center justify-center gap-8">
@@ -145,34 +147,34 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
               <div className="text-2xl font-semibold">{as}</div>
             </div>
           </div>
-          <div className="mt-2 text-center text-xs text-muted-foreground">结束时间：{finished || '-'}</div>
+          <div className="mt-2 text-center text-xs text-muted-foreground">{t('sports.post.finishedAtLabel')}{finished || '-'}</div>
           {(winner === 'home' || winner === 'away') && (
-            <div className="mt-2 text-center text-sm">胜方：{view.winningOption === 'home' ? home : away}</div>
+            <div className="mt-2 text-center text-sm">{t('sports.post.winnerLabel')}{view.winningOption === 'home' ? home : away}</div>
           )}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">我的结算</CardTitle>
+          <CardTitle className="text-lg">{t('sports.post.mySettlementTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
           {(!(paramAddr || uw.activeAddress || wallet.publicKey)) && (
-            <div className="text-sm text-muted-foreground">请先连接钱包查看结算</div>
+            <div className="text-sm text-muted-foreground">{t('sports.post.connectWalletHint')}</div>
           )}
           {((paramAddr || uw.activeAddress || wallet.publicKey) && !settled.length) && (
-            <div className="text-sm text-muted-foreground">暂无已结算订单</div>
+            <div className="text-sm text-muted-foreground">{t('sports.post.noSettled')}</div>
           )}
           {(paramAddr || uw.activeAddress || wallet.publicKey) && settled.length > 0 && (
             <div className="space-y-3">
               {settled.map((p) => (
                 <div key={p.id} className="flex items-center justify-between border rounded p-3 text-sm">
                   <div className="flex-1">
-                    <div className="font-medium">订单 #{p.id}</div>
+                    <div className="font-medium">{t('sports.post.orderId')} #{p.id}</div>
                     <div className="text-muted-foreground text-xs">金额 {p.amount} / 返还 {p.close_price ?? p.payout_expected ?? '-'} / 队伍 {p.selected_team === 1 ? home : away}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Button size="sm" disabled={claiming === Number(p.id)} onClick={() => claim(Number(p.id))}>{claiming === Number(p.id) ? '领取中...' : '领取'}</Button>
+                    <Button size="sm" disabled={claiming === Number(p.id)} onClick={() => claim(Number(p.id))}>{claiming === Number(p.id) ? t('sports.post.claiming') : t('sports.post.claim')}</Button>
                   </div>
                 </div>
               ))}
@@ -183,7 +185,7 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">复盘</CardTitle>
+          <CardTitle className="text-lg">{t('sports.post.reviewTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
           {(history?.length || 0) > 0 ? (
@@ -203,7 +205,7 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
               selectedTeam={hookData.matchData?.wager?.selectedTeam || null}
             />
           ) : (
-            <div className="text-sm text-muted-foreground">暂无可用的赔率走势数据。</div>
+            <div className="text-sm text-muted-foreground">{t('sports.post.noChart')}</div>
           )}
         </CardContent>
       </Card>

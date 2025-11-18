@@ -131,6 +131,8 @@ pub async fn import_players(req: HttpRequest, state: web::Data<AppState>, payloa
 pub struct SimGenBody {
     pub home_team_id: Option<i32>,
     pub away_team_id: Option<i32>,
+    pub home_name: Option<String>,
+    pub away_name: Option<String>,
     pub duration_secs: Option<i64>,
     pub tick_ms: Option<i64>,
     pub step_min: Option<i64>,
@@ -144,7 +146,13 @@ pub async fn simulate_market(req: HttpRequest, state: web::Data<AppState>, body:
     let step_min = body.step_min.unwrap_or(1).max(1);
     let step_max = body.step_max.unwrap_or(2).max(step_min);
 
-    let (home_id, home_name) = if let Some(tid) = body.home_team_id {
+    let (home_id, home_name) = if let Some(name_raw) = body.home_name.as_ref().and_then(|s| {
+        let t = s.trim().chars().filter(|c| !c.is_control()).collect::<String>();
+        if t.is_empty() { None } else { Some(t) }
+    }) {
+        // 优先使用传入的主队名称；如未提供team_id则置0
+        (body.home_team_id.unwrap_or(0), name_raw)
+    } else if let Some(tid) = body.home_team_id {
         let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id = $1 LIMIT 1").bind(tid).fetch_optional(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
         if let Some(r) = r { (r.try_get::<i32,_>("team_id").unwrap_or(tid), r.try_get::<String,_>("full_name").unwrap_or_else(|_| "HOME".to_string())) } else { (tid, "HOME".to_string()) }
     } else {
@@ -153,7 +161,13 @@ pub async fn simulate_market(req: HttpRequest, state: web::Data<AppState>, body:
     };
     let mut away_id = home_id;
     let mut away_name = String::new();
-    if let Some(tid) = body.away_team_id {
+    if let Some(name_raw) = body.away_name.as_ref().and_then(|s| {
+        let t = s.trim().chars().filter(|c| !c.is_control()).collect::<String>();
+        if t.is_empty() { None } else { Some(t) }
+    }) {
+        away_id = body.away_team_id.unwrap_or(if home_id == 0 { 1 } else { 0 });
+        away_name = name_raw;
+    } else if let Some(tid) = body.away_team_id {
         let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id = $1 LIMIT 1").bind(tid).fetch_optional(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
         if let Some(r) = r { away_id = r.try_get::<i32,_>("team_id").unwrap_or(tid); away_name = r.try_get::<String,_>("full_name").unwrap_or_else(|_| "AWAY".to_string()); } else { away_id = tid; away_name = "AWAY".to_string(); }
     } else {
@@ -180,7 +194,7 @@ pub async fn simulate_market(req: HttpRequest, state: web::Data<AppState>, body:
                 $6,
                 $7,
                 NOW() + ($3 || ' seconds')::INTERVAL,
-                NOW() + (($3 || ' seconds')::INTERVAL) * 2,
+                NOW() + ($3 || ' seconds')::INTERVAL + INTERVAL '2 hour',
                 'pending',
                 $8,
                 $9,
@@ -211,6 +225,8 @@ pub async fn simulate_market(req: HttpRequest, state: web::Data<AppState>, body:
         "id": internal_id,
         "market_id": market_id,
         "title": title,
+        "option_a": home_name,
+        "option_b": away_name,
         "started": false,
         "duration_secs": dur
     }))))

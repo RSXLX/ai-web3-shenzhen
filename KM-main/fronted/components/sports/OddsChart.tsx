@@ -3,6 +3,7 @@
 import React from 'react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, ReferenceLine, Cell, ReferenceDot, Tooltip, Legend } from 'recharts';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 interface OddsChartProps {
   homeCode: string;
@@ -12,6 +13,7 @@ interface OddsChartProps {
 }
 
 export function OddsChart({ homeCode, awayCode, odds, selectedTeam }: OddsChartProps) {
+  const { t } = useSimpleTranslation();
   const data = [
     { name: homeCode, odds: odds.home },
     { name: awayCode, odds: odds.away }
@@ -22,7 +24,7 @@ export function OddsChart({ homeCode, awayCode, odds, selectedTeam }: OddsChartP
   return (
     <Card className="tech-card w-full min-w-0">
       <CardHeader>
-        <CardTitle className="text-center text-lg">Pre-Game Betting Odds</CardTitle>
+        <CardTitle className="text-center text-lg">{t('sports.oddsChart.title')}</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="h-[420px] min-w-0">
@@ -83,7 +85,7 @@ export function OddsChart({ homeCode, awayCode, odds, selectedTeam }: OddsChartP
           </ResponsiveContainer>
         </div>
         <div className="mt-4 text-center">
-          <p className="text-sm text-destructive">Liquidation Odds: {odds.liquidation.toFixed(2)}</p>
+          <p className="text-sm text-destructive">{t('sports.oddsChart.liquidation')}: {odds.liquidation.toFixed(2)}</p>
         </div>
       </CardContent>
     </Card>

@@ -2,19 +2,21 @@
 
 import { useMarkets } from '@/hooks/useMarkets';
 import { MarketCard } from '@/components/market/MarketCard';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 export function MarketsGrid() {
   const { markets, isLoading, error } = useMarkets({ limit: 24, trending: true });
+  const { t } = useSimpleTranslation();
 
   if (isLoading) {
-    return <div className="py-10 text-sm text-muted-foreground">加载市场中...</div>;
+    return <div className="py-10 text-sm text-muted-foreground">{t('markets.grid.loading')}</div>;
   }
   if (error) {
-    return <div className="py-10 text-sm text-red-500">加载失败：{error}</div>;
+    return <div className="py-10 text-sm text-red-500">{t('markets.grid.error')}: {String(error)}</div>;
   }
 
   if (!markets.length) {
-    return <div className="py-10 text-sm text-muted-foreground">暂无市场数据</div>;
+    return <div className="py-10 text-sm text-muted-foreground">{t('markets.grid.empty')}</div>;
   }
 
   const handleUp = (id: string) => {};

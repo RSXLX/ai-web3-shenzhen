@@ -1,14 +1,15 @@
 import type { Metadata } from 'next'
+import { cookies } from 'next/headers'
+import RootProviders from '@/components/providers/RootProviders'
 import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-500.css'
 import '@fontsource/inter/latin-600.css'
 import '@fontsource/inter/latin-700.css'
-import { WalletProvider } from '@/components/providers/WalletProvider'
-import AntWeb3Provider from '@/components/providers/AntWeb3Provider'
-import WalletStateSync from '@/components/providers/WalletStateSync'
-import { UnifiedWalletProvider } from '@/components/wallet/UnifiedWalletProvider'
 import './globals.css'
 import '@solana/wallet-adapter-react-ui/styles.css'
+import { TopBar } from '@/components/layout/TopBar'
+
+ 
 
 export const metadata: Metadata = {
   title: 'K Market',
@@ -18,22 +19,22 @@ export const metadata: Metadata = {
   },
 }
 
+export const dynamic = 'force-dynamic'
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
+  const localeCookie = cookies().get('locale')?.value
+  const locale = localeCookie === 'zh' ? 'zh' : 'en'
   return (
-    <html lang="en" suppressHydrationWarning className="dark">
+    <html lang={locale} suppressHydrationWarning className="dark">
       <body suppressHydrationWarning>
-        <WalletProvider>
-          <AntWeb3Provider>
-            <UnifiedWalletProvider>
-              <WalletStateSync />
-              {children}
-            </UnifiedWalletProvider>
-          </AntWeb3Provider>
-        </WalletProvider>
+        <RootProviders locale={locale as any}>
+          <TopBar sidebarWidth={0} />
+          {children}
+        </RootProviders>
       </body>
     </html>
   )

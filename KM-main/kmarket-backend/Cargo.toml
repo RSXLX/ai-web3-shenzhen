@@ -34,5 +34,6 @@ num-bigint = "0.4"
 jsonwebtoken = "9"
 argon2 = "0.5"
 bigdecimal = { version = "0.3", features = ["serde"] }
+ethers = { version = "2.0", features = ["abigen","ws"] }
 [dev-dependencies]
 actix-rt = "2.9"

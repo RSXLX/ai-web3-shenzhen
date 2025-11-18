@@ -9,6 +9,7 @@ mod repository;
 mod models;
 mod utils;
 mod risk_daemon;
+mod onchain;
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
@@ -26,7 +27,7 @@ async fn main() -> std::io::Result<()> {
         .expect("Failed to initialize AppState");
 
     let server_addr = std::env::var("SERVER_ADDR")
-        .unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+        .unwrap_or_else(|_| "127.0.0.1:8080".to_string());
     tracing::info!("Server listening on http://{}", server_addr);
 
     // 壁纸静态目录：可通过环境变量 WALLPAPER_DIR 覆盖；默认指向前端仓库中的资源目录
@@ -101,8 +102,10 @@ async fn main() -> std::io::Result<()> {
                     .route("/admin/markets/dedupe", web::post().to(|state: web::Data<state::AppState>, body: web::Json<routes::admin_maintenance::DedupeBody>, req: actix_web::HttpRequest| async move { routes::admin_maintenance::dedupe_markets(state, body, req).await }))
                     .service(routes::admin_maintenance::inspect_markets)
                     .route("/admin/markets/{id}/settle", web::post().to(routes::admin_markets::settle_market))
+                    .route("/admin/markets/{id}/settle-and-orders", web::post().to(routes::admin_markets::settle_market_and_orders))
                     .route("/admin/markets/{id}/bind_onchain", web::post().to(routes::admin_markets::bind_onchain))
                     .route("/admin/markets/binding-suggestions", web::get().to(routes::admin_markets::binding_suggestions))
+                    .route("/admin/markets/{id}/onchain-settle-retry", web::post().to(routes::admin_markets::onchain_settle_retry))
                     // Admin NBA import
                     .route("/admin/nba/teams/import", web::post().to(routes::admin_nba::import_teams))
                     .route("/admin/nba/players/import", web::post().to(routes::admin_nba::import_players))

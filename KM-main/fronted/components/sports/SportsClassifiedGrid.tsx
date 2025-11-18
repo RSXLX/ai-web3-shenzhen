@@ -8,11 +8,13 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 import { fetchFixtures, type MockFixture } from '@/lib/sports/mockFixtures';
 import { enrichFixture, normalizeStatus } from '@/lib/sports/classification';
 import { fixtureToLiveMatch } from '@/lib/sports/mapper';
 
 export function SportsClassifiedGrid() {
+  const { t } = useSimpleTranslation();
   // 从后端加载 fixtures，失败时回退到本地 mock
   const [fixtures, setFixtures] = useState<MockFixture[]>([]);
   const [loading, setLoading] = useState(false);
@@ -102,20 +104,20 @@ export function SportsClassifiedGrid() {
        
         </CardHeader>
         <CardContent>
-          {loading && (<div className="text-sm text-muted-foreground mb-2">Loading fixtures...</div>)}
-          {error && (<div className="text-sm text-red-600 mb-2">{error}</div>)}
+          {loading && (<div className="text-sm text-muted-foreground mb-2">{t('sports.classified.loading')}</div>)}
+          {error && (<div className="text-sm text-red-600 mb-2">{t('sports.classified.loadFailed')}</div>)}
           {/* 状态切换：Pre / In-Play / Final */}
           <div className="flex flex-wrap gap-2 mb-4">
-            <Button variant={activeStatus === 'pre' ? 'default' : 'outline'} size="sm" onClick={() => setActiveStatus('pre')}>Pre-Game</Button>
-            <Button variant={activeStatus === 'live' ? 'default' : 'outline'} size="sm" onClick={() => setActiveStatus('live')}>In-Play</Button>
-            <Button variant={activeStatus === 'final' ? 'default' : 'outline'} size="sm" onClick={() => setActiveStatus('final')}>Final</Button>
+            <Button className="whitespace-nowrap" variant={activeStatus === 'pre' ? 'default' : 'outline'} size="sm" onClick={() => setActiveStatus('pre')}>{t('sports.pre_game')}</Button>
+            <Button className="whitespace-nowrap" variant={activeStatus === 'live' ? 'default' : 'outline'} size="sm" onClick={() => setActiveStatus('live')}>{t('sports.live')}</Button>
+            <Button className="whitespace-nowrap" variant={activeStatus === 'final' ? 'default' : 'outline'} size="sm" onClick={() => setActiveStatus('final')}>{t('sports.status.final')}</Button>
           </div>
 
           {/* 一级：运动类型 Tabs */}
           <div className="flex flex-wrap gap-2 mb-4">
-            <Button variant={activeSport === 'All' ? 'default' : 'outline'} size="sm" onClick={() => setActiveSport('All')}>All</Button>
+            <Button className="whitespace-nowrap" variant={activeSport === 'All' ? 'default' : 'outline'} size="sm" onClick={() => setActiveSport('All')}>{t('sports.classified.all')}</Button>
             {sports.map(sp => (
-              <Button key={sp} variant={activeSport === sp ? 'default' : 'outline'} size="sm" onClick={() => setActiveSport(sp)}>{sp}</Button>
+              <Button key={sp} className="whitespace-nowrap" variant={activeSport === sp ? 'default' : 'outline'} size="sm" onClick={() => setActiveSport(sp)}>{sp}</Button>
             ))}
           </div>
 
@@ -126,7 +128,7 @@ export function SportsClassifiedGrid() {
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by title or teams"
+              placeholder={t('sports.classified.searchPlaceholder')}
             />
           </div>
 
@@ -137,9 +139,9 @@ export function SportsClassifiedGrid() {
 
       {/* 列表区：仅显示当前状态对应的数据 */}
        <div className="flex items-center gap-2">
-        <Badge variant="outline">Matches: {matches.length}</Badge>
+        <Badge variant="outline">{t('sports.classified.matches', { count: matches.length as any })}</Badge>
         <Badge variant={activeStatus === 'live' ? 'default' : activeStatus === 'final' ? 'outline' : 'secondary'}>
-          {activeStatus === 'live' ? 'In-Play' : activeStatus === 'final' ? 'Final' : 'Pre-Game'}
+          {activeStatus === 'live' ? t('sports.live') : activeStatus === 'final' ? t('sports.status.final') : t('sports.pre_game')}
         </Badge>
       </div>
       <LiveInPlayGrid matches={matches.length ? matches : undefined} status={activeStatus} />

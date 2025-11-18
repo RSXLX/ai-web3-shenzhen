@@ -6,6 +6,7 @@ import { MarketCard } from './MarketCard';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { LiveInPlayGrid } from '@/components/sports/LiveInPlayGrid';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 interface CategorySectionProps {
   category: string;
@@ -15,6 +16,7 @@ interface CategorySectionProps {
 }
 
 export function CategorySection({ category, title, icon, color }: CategorySectionProps) {
+  const { t } = useSimpleTranslation();
   const { markets, isLoading, error } = useMarkets({ 
     category, 
     limit: 8 
@@ -47,7 +49,7 @@ export function CategorySection({ category, title, icon, color }: CategorySectio
           </div>
           <div>
             <h3 className="text-xl font-bold text-foreground">{title}</h3>
-            <p className="text-sm text-muted-foreground">{markets.length} active markets</p>
+            <p className="text-sm text-muted-foreground">{t('markets.category.activeMarkets', { count: markets.length as any })}</p>
           </div>
         </div>
         <Button 
@@ -60,7 +62,7 @@ export function CategorySection({ category, title, icon, color }: CategorySectio
           }}
           className="flex items-center space-x-1"
         >
-          <span>View All</span>
+          <span>{t('markets.category.viewAll')}</span>
           <ChevronRight className="w-4 h-4" />
         </Button>
       </div>
@@ -68,7 +70,7 @@ export function CategorySection({ category, title, icon, color }: CategorySectio
       {/* In-Play for Sports Category */}
       {category === 'sports' && (
         <div className="mb-6">
-          <h4 className="text-lg font-semibold text-foreground mb-2">In-Play Now</h4>
+          <h4 className="text-lg font-semibold text-foreground mb-2">{t('markets.category.inPlayNow')}</h4>
           <LiveInPlayGrid />
         </div>
       )}

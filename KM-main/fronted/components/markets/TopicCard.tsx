@@ -50,17 +50,17 @@ export function TopicCard({ topic, onClick }: TopicCardProps) {
 
         {/* Market Count */}
         <p className="text-sm text-muted-foreground mb-4">
-          {getMarketCount(topic.id)} Active Markets
+          {getMarketCount(topic.id)} {t('markets.topic.activeMarkets')}
         </p>
 
         {/* Description based on topic */}
         <p className="text-xs text-muted-foreground line-clamp-2">
-          {getTopicDescription(topic.id)}
+          {t(`topics.desc.${topic.id}`)}
         </p>
 
         {/* Hover indicator */}
         <div className="mt-4 text-xs text-primary opacity-0 group-hover:opacity-100 transition-opacity">
-          Click to explore →
+          {t('markets.topic.explore')}
         </div>
       </div>
     </div>
@@ -68,14 +68,5 @@ export function TopicCard({ topic, onClick }: TopicCardProps) {
 }
 
 function getTopicDescription(topicId: string): string {
-  const descriptions: Record<string, string> = {
-    crypto: 'Bitcoin, Ethereum, DeFi protocols, and cryptocurrency market predictions',
-    sports: 'NFL, NBA, FIFA, Olympics, and major sporting event outcomes',
-    politics: 'Elections, policy decisions, government changes, and political events',
-    economy: 'Stock markets, inflation rates, GDP growth, and economic indicators',
-    gaming: 'Esports tournaments, game releases, player transfers, and industry trends',
-    culture: 'Movies, music, celebrities, awards shows, and cultural phenomena',
-    tech: 'Tech IPOs, product launches, AI breakthroughs, and innovation trends'
-  };
-  return descriptions[topicId] || 'Explore prediction markets in this category';
+  return t(`topics.desc.${topicId}`);
 }

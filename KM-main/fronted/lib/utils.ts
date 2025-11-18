@@ -6,12 +6,16 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatCurrency(amount: number, currency = 'USDC'): string {
+export function formatCurrency(amount: number, currency = 'KMARK'): string {
   return new Intl.NumberFormat('en-US', {
     style: 'decimal',
     minimumFractionDigits: 2,
     maximumFractionDigits: 6
   }).format(amount) + ` ${currency}`;
+}
+
+export function formatKMARK(amount: number): string {
+  return formatCurrency(amount, 'KMARK');
 }
 
 export function formatPercentage(value: number): string {

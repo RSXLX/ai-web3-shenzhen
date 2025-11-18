@@ -328,7 +328,7 @@ impl OrderRepository {
         }
         if let Some(fid) = &fixture_id {
             if fid.chars().all(|c| c.is_ascii_digit()) {
-                count_sql.push_str(&format!(" AND m.id = ${}", idx)); idx += 1;
+                count_sql.push_str(&format!(" AND m.market_id = ${}", idx)); idx += 1;
             } else {
                 count_sql.push_str(&format!(" AND m.market_address = ${}", idx)); idx += 1;
             }
@@ -388,7 +388,7 @@ impl OrderRepository {
             }
         }
         if let Some(fid) = &fixture_id {
-            if fid.chars().all(|c| c.is_ascii_digit()) { data_sql.push_str(&format!(" AND m.id = ${}", didx)); didx += 1; } else { data_sql.push_str(&format!(" AND m.market_address = ${}", didx)); didx += 1; }
+            if fid.chars().all(|c| c.is_ascii_digit()) { data_sql.push_str(&format!(" AND m.market_id = ${}", didx)); didx += 1; } else { data_sql.push_str(&format!(" AND m.market_address = ${}", didx)); didx += 1; }
         }
         data_sql.push_str(" ORDER BY o.created_at DESC LIMIT $"); data_sql.push_str(&(didx.to_string())); data_sql.push_str(" OFFSET $"); data_sql.push_str(&(didx + 1).to_string());
 

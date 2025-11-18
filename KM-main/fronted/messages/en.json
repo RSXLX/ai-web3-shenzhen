@@ -8,6 +8,7 @@
     "close": "Close",
     "save": "Save",
     "delete": "Delete",
+    "create": "Create",
     "edit": "Edit",
     "view": "View",
     "search": "Search",
@@ -31,8 +32,19 @@
     "privacy": "Privacy Policy",
     "copyright": "© 2025 All rights reserved",
     "topicsLabel": "TOPICS",
+    "accountBets": "My Bets",
+    "admin": "Admin",
+    "personalSpace": "Profile",
     "auth": {
       "signIn": "Sign In"
+    }
+  },
+  "markets": {
+    "subtitle": "Explore all prediction market categories",
+    "grid": {
+      "loading": "Loading markets...",
+      "error": "Load failed",
+      "empty": "No markets available"
     }
   },
   "auth": {
@@ -63,7 +75,127 @@
     "creator": "Creator",
     "description": "Description",
     "rules": "Rules",
-    "source": "Source"
+    "source": "Source",
+    "yes": "YES",
+    "no": "NO"
+  },
+  "sports": {
+    "live": "Live In-Play",
+    "pre_game": "Pre-Game",
+    "remaining": "Remaining {time}",
+    "oddsLabel": "Odds",
+    "settlement": {
+      "title": "Match Ended / Settlement",
+      "confirm": "Confirm Settlement",
+      "retry": "Play Again"
+    },
+    "finalScoreLabel": "Final Score: ",
+    "winnerLabel": "Winner: ",
+    "finalOddsLabel": "Closing Odds",
+    "totalStakeLabel": "Total Stake: ",
+    "totalReturnedLabel": "Total Returned: ",
+    "netProfitLabel": "Net Profit: ",
+    "claim": {
+      "success": "Claimed successfully",
+      "failed": "Claim failed"
+    },
+    "sim": {
+      "starting": "Starting...",
+      "start": "Start Simulation"
+    },
+    "post": {
+      "loading": "Loading post-match data...",
+      "title": "Match Ended",
+      "finishedAtLabel": "Finished At: ",
+      "winnerLabel": "Winner: ",
+      "mySettlementTitle": "My Settlement",
+      "connectWalletHint": "Connect wallet to view settlement",
+      "noSettled": "No settled orders",
+      "orderId": "Order",
+      "claim": "Claim",
+      "claiming": "Claiming...",
+      "reviewTitle": "Review",
+      "noChart": "No odds chart data"
+    }
+  },
+  "admin": {
+    "markets": {
+      "title": "Market Management",
+      "desc": "Create / Activate / Settle",
+      "actions": {
+        "generateSimNBA": "Generate NBA Simulation",
+        "create": "Create Market",
+        "createAndBind": "Generate and Bind On-chain",
+        "createAndBindWithWallet": "Create with MetaMask and Bind",
+        "deactivate": "Deactivate",
+        "settleA": "Settle A Wins",
+        "settleB": "Settle B Wins"
+      },
+      "filters": {
+        "keyword": "Keyword",
+        "keywordPlaceholder": "Search by title/options",
+        "status": "Status",
+        "allStatus": "All Status",
+        "all": "All",
+        "clear": "Clear"
+      },
+      "table": {
+        "id": "ID",
+        "bizId": "Biz ID",
+        "title": "Title",
+        "status": "Status",
+        "options": "Options",
+        "oddsBps": "Odds (bps)",
+        "actions": "Actions"
+      },
+      "create": {
+        "title": "Create Market",
+        "bizId": "Biz ID",
+        "titleLabel": "Title",
+        "optionA": "Option A",
+        "optionB": "Option B",
+        "startTime": "Start Time",
+        "endTime": "End Time",
+        "status": "Status",
+        "selectStatus": "Select Status",
+        "homeOddsBps": "Home Odds bps",
+        "awayOddsBps": "Away Odds bps"
+      },
+      "onchain": {
+        "title": "On-chain Management",
+        "createTitle": "Create On-chain Market",
+        "createBtn": "Create On-chain Market",
+        "opsTitle": "Update / Settle / Withdraw Fee",
+        "marketId": "On-chain Market ID",
+        "settle": "Settle",
+        "settleA": "A Wins",
+        "settleB": "B Wins",
+        "settleDraw": "Draw",
+        "updateStatus": "Update Status",
+        "settleBtn": "Settle",
+        "withdrawMarketId": "Market ID to Withdraw Fee",
+        "withdrawFee": "Withdraw Platform Fee",
+        "bindTitle": "Bind On-chain Market Manually",
+        "localId": "Local Market ID",
+        "onchainId": "On-chain MarketId",
+        "contractAddr": "Contract Address (optional)",
+        "bindBtn": "Bind"
+      },
+      "create_failed": "Create failed",
+      "deactivate_failed": "Deactivate failed",
+      "settle_failed": "Settle failed",
+      "onchain_create_failed": "On-chain creation failed",
+      "onchain_update_failed": "Update status failed",
+      "onchain_settle_failed": "On-chain settle failed",
+      "withdraw_fee_failed": "Withdraw fee failed",
+      "bind_params_incomplete": "Bind parameters incomplete",
+      "bind_failed": "Bind failed",
+      "generate_failed": "Generate failed",
+      "onchain_create_id_missing": "Cannot fetch created on-chain marketId, please retry",
+      "metamask_connect_required": "Please connect MetaMask",
+      "contract_paused": "Contract paused",
+      "not_owner": "Current address is not contract owner"
+    }
   },
   "bet": {
     "placeBet": "Place Predicted",
@@ -106,5 +238,429 @@
     "description": "Stay updated with the latest news from major sources",
     "readMore": "Read More",
     "source": "Source"
+  }
+  ,
+  "markets": {
+    "subtitle": "Explore all prediction market categories",
+    "grid": {
+      "loading": "Loading markets...",
+      "error": "Load failed",
+      "empty": "No markets available"
+    },
+    "topic": {
+      "activeMarkets": "Active Markets",
+      "explore": "Click to explore →"
+    },
+    "category": {
+      "activeMarkets": "{count} active markets",
+      "viewAll": "View All",
+      "inPlayNow": "In-Play Now"
+    },
+    "category_list": {
+      "error": "Error loading markets",
+      "tryAgain": "Try Again",
+      "empty": "No markets found in this category",
+      "emptyHint": "Check back later for new prediction markets!",
+      "count": "{count} markets",
+      "filters": { "filter": "Filter", "all": "All Markets", "active": "Active Only", "resolved": "Resolved Only" },
+      "sort": { "sort": "Sort", "newest": "Newest First", "popular": "Most Popular", "ending": "Ending Soon" },
+      "loadMore": "Load More Markets"
+    }
+  },
+  "sports": {
+    "live": "Live In-Play",
+    "pre_game": "Pre-Game",
+    "remaining": "Remaining {time}",
+    "oddsLabel": "Odds",
+    "settlement": {
+      "title": "Match Ended / Settlement",
+      "confirm": "Confirm Settlement",
+      "retry": "Play Again"
+    },
+    "finalScoreLabel": "Final Score: ",
+    "winnerLabel": "Winner: ",
+    "finalOddsLabel": "Closing Odds",
+    "totalStakeLabel": "Total Stake: ",
+    "totalReturnedLabel": "Total Returned: ",
+    "netProfitLabel": "Net Profit: ",
+    "claim": {
+      "success": "Claimed successfully",
+      "failed": "Claim failed"
+    },
+    "sim": {
+      "starting": "Starting...",
+      "start": "Start Simulation"
+    },
+    "post": {
+      "loading": "Loading post-match data...",
+      "title": "Match Ended",
+      "finishedAtLabel": "Finished At: ",
+      "winnerLabel": "Winner: ",
+      "mySettlementTitle": "My Settlement",
+      "connectWalletHint": "Connect wallet to view settlement",
+      "noSettled": "No settled orders",
+      "orderId": "Order",
+      "claim": "Claim",
+      "claiming": "Claiming...",
+      "reviewTitle": "Review",
+      "noChart": "No odds chart data"
+    },
+    "bet": {
+      "title": "Place Your Bet",
+      "amountLabel": "Wager Amount (KMARK)",
+      "amountPlaceholder": "Enter amount in KMARK",
+      "multiplierLabel": "Multiplier: {x}",
+      "liquidationLabel": "Liquidation",
+      "estimatedPayout": "Estimated Payout",
+      "finalEarn": "Final earn：",
+      "place": "Place Predicted"
+    },
+    "confirm": {
+      "title": "Confirm Bet",
+      "fixtureId": "Fixture ID",
+      "team": "Team",
+      "walletSource": "Wallet",
+      "walletNotConnected": "Not connected",
+      "amount": "Amount",
+      "odds": "Odds",
+      "multiplier": "Multiplier",
+      "payout": "Estimated Payout",
+      "submit": "Confirm Bet"
+    },
+    "close": {
+      "title": "Close Position",
+      "loading": "Loading positions...",
+      "noPosition": "No Positions",
+      "noPositionThisMatch": "No positions for this match",
+      "noPositionUser": "You don't have any positions",
+      "foundCount": "Found {count} positions",
+      "walletMissing": "Missing wallet address (connect wallet or enable dev mode)",
+      "fetchFailed": "Failed to fetch positions",
+      "actionFailed": "Close position failed",
+      "selected": "Selected: ",
+      "openPosition": "Open",
+      "amount": "Amount",
+      "multiplier": "Multiplier",
+      "expectedPayout": "Expected Payout",
+      "currentPnL": "Current PnL",
+      "createdAt": "Created At: ",
+      "closePriceLabel": "Close Price (SOL, optional)",
+      "closePricePlaceholder": "Leave blank to use market price",
+      "closePriceHint": "Leave blank to use current market price",
+      "confirm": "Confirm Close",
+      "action": "Close"
+    },
+    "oddsChart": {
+      "title": "Pre-Game Betting Odds",
+      "liquidation": "Liquidation Odds"
+    },
+    "live_grid": {
+      "loading": "Loading in-play matches...",
+      "empty": "No data"
+    },
+    "match_list": {
+      "title": "Upcoming Fixtures",
+      "vs": "vs",
+      "home": "Home: ",
+      "away": "Away: "
+    },
+    "odds_live": {
+      "title": "Live Odds",
+      "timeHeader": "0' — {end}'",
+      "liquidation": "Liquidation"
+    },
+    "team": {
+      "title": "Team Details",
+      "homeBadge": "Home",
+      "awayBadge": "Away",
+      "tabs": { "info": "Team Info", "players": "Players", "stats": "Team Stats" },
+      "lineup": { "title": "Starting Lineup" },
+      "stats": { "title": "Season Stats", "seasonSuffix": "Season" },
+      "matchup": { "title": "Matchup", "recent": "Recent Meetings", "upcoming": "Upcoming", "home": "Home", "away": "Away" },
+      "vs": "vs"
+    },
+    "mybet": {
+      "title": "My Predictions",
+      "connectHint": "Connect wallet to view your predictions",
+      "loading": "Loading predictions...",
+      "errorPrefix": "Load failed:",
+      "retry": "Retry",
+      "emptyFixture": "No predictions in this match",
+      "emptyAll": "No predictions",
+      "vs": "vs",
+      "status": { "confirmed": "Confirmed", "pending": "Pending", "settled": "Settled" },
+      "matchId": "Match ID:",
+      "amount": "Amount:",
+      "section": {
+        "title": "Prediction Details",
+        "odds": "Odds:",
+        "expectedPayout": "Expected Payout:",
+        "type": "Type:",
+        "team": "Team:",
+        "pnl": "PnL:",
+        "signature": "Signature:"
+      }
+    },
+    "client": {
+      "paymentMethod": "Payment: {network} · {currency}",
+      "walletRequiredEvm": "Please install or open an EVM wallet",
+      "placeFailed": "Place bet failed",
+      "betSuccess": "Bet placed successfully"
+    },
+    "status": {
+      "final": "Final"
+    },
+    "classified": {
+      "loading": "Loading fixtures...",
+      "loadFailed": "Failed to load fixtures from backend",
+      "all": "All",
+      "searchPlaceholder": "Search by title or teams",
+      "matches": "Matches: {count}"
+    }
+  },
+  "admin": {
+    "markets": {
+      "title": "Market Management",
+      "desc": "Create / Activate / Settle",
+      "actions": {
+        "generateSimNBA": "Generate NBA Simulation",
+        "create": "Create Market",
+        "createAndBind": "Generate and Bind On-chain",
+        "createAndBindWithWallet": "Create with MetaMask and Bind",
+        "deactivate": "Deactivate",
+        "settleA": "Settle A Wins",
+        "settleB": "Settle B Wins"
+      },
+      "filters": {
+        "keyword": "Keyword",
+        "keywordPlaceholder": "Search by title/options",
+        "status": "Status",
+        "allStatus": "All Status",
+        "all": "All",
+        "clear": "Clear"
+      },
+      "table": {
+        "id": "ID",
+        "bizId": "Biz ID",
+        "title": "Title",
+        "status": "Status",
+        "options": "Options",
+        "oddsBps": "Odds (bps)",
+        "actions": "Actions"
+      },
+      "create": {
+        "title": "Create Market",
+        "bizId": "Biz ID",
+        "titleLabel": "Title",
+        "optionA": "Option A",
+        "optionB": "Option B",
+        "startTime": "Start Time",
+        "endTime": "End Time",
+        "status": "Status",
+        "selectStatus": "Select Status",
+        "homeOddsBps": "Home Odds bps",
+        "awayOddsBps": "Away Odds bps"
+      },
+      "onchain": {
+        "title": "On-chain Management",
+        "createTitle": "Create On-chain Market",
+        "createBtn": "Create On-chain Market",
+        "opsTitle": "Update / Settle / Withdraw Fee",
+        "marketId": "On-chain Market ID",
+        "settle": "Settle",
+        "settleA": "A Wins",
+        "settleB": "B Wins",
+        "settleDraw": "Draw",
+        "updateStatus": "Update Status",
+        "settleBtn": "Settle",
+        "withdrawMarketId": "Market ID to Withdraw Fee",
+        "withdrawFee": "Withdraw Platform Fee",
+        "bindTitle": "Bind On-chain Market Manually",
+        "localId": "Local Market ID",
+        "onchainId": "On-chain MarketId",
+        "contractAddr": "Contract Address (optional)",
+        "bindBtn": "Bind"
+      },
+      "create_failed": "Create failed",
+      "deactivate_failed": "Deactivate failed",
+      "settle_failed": "Settle failed",
+      "onchain_create_failed": "On-chain creation failed",
+      "onchain_update_failed": "Update status failed",
+      "onchain_settle_failed": "On-chain settle failed",
+      "withdraw_fee_failed": "Withdraw fee failed",
+      "bind_params_incomplete": "Bind parameters incomplete",
+      "bind_failed": "Bind failed",
+      "generate_failed": "Generate failed",
+      "onchain_create_id_missing": "Cannot fetch created on-chain marketId, please retry",
+      "metamask_connect_required": "Please connect MetaMask",
+      "contract_paused": "Contract paused",
+      "not_owner": "Current address is not contract owner"
+    },
+    "nav": {
+      "overview": "Overview",
+      "markets": "Markets",
+      "orders": "Orders",
+      "users": "Users",
+      "carousel": "Carousel"
+    },
+    "header": {
+      "title": "Admin Page",
+      "subtitle": "Operations & Risk Control"
+    },
+    "orders": {
+      "title": "Orders Management (MVP)",
+      "filters": {
+        "userAddress": "User Address",
+        "marketId": "Market ID",
+        "startTime": "Start Time",
+        "endTime": "End Time",
+        "allStatus": "All Status",
+        "sort": {
+          "created": "Sort by Created",
+          "updated": "Sort by Updated",
+          "closed": "Sort by Closed",
+          "amount": "Sort by Amount",
+          "odds": "Sort by Odds",
+          "desc": "Desc",
+          "asc": "Asc"
+        },
+        "clear": "Clear"
+      },
+      "table": {
+        "id": "ID",
+        "orderId": "Order ID",
+        "user": "User",
+        "market": "Market",
+        "amountOdds": "Amount/Odds",
+        "status": "Status",
+        "settlement": "Settlement",
+        "actions": "Actions"
+      },
+      "actions": { "settle": "Settle" },
+      "cancel_failed": "Cancel failed",
+      "settle_failed": "Settle failed"
+    },
+    "users": {
+      "title": "Users Management",
+      "desc": "Status, black/white lists, stats",
+      "filters": {
+        "searchPlaceholder": "Search address/username/email",
+        "allStatus": "All Status",
+        "blacklistAll": "Blacklist (All)",
+        "whitelistAll": "Whitelist (All)",
+        "clear": "Clear"
+      },
+      "table": {
+        "id": "ID",
+        "address": "Address",
+        "status": "Status",
+        "blacklisted": "Blacklisted",
+        "whitelisted": "Whitelisted",
+        "pnlBalance": "PnL/Balance",
+        "actions": "Actions"
+      },
+      "actions": {
+        "stats": "Stats",
+        "setActive": "Set Active",
+        "disable": "Disable",
+        "addBlacklist": "Add to Blacklist",
+        "removeBlacklist": "Remove from Blacklist",
+        "addWhitelist": "Add to Whitelist",
+        "removeWhitelist": "Remove from Whitelist"
+      },
+      "stats": {
+        "title": "User Stats",
+        "orderCount": "Orders: ",
+        "totalPnL": "Total PnL: ",
+        "balance": "Balance: "
+      },
+      "status_update_failed": "Status update failed",
+      "blacklist_failed": "Blacklist operation failed",
+      "whitelist_failed": "Whitelist operation failed",
+      "stats_failed": "Load stats failed"
+    },
+    "login": {
+      "title": "Admin Login",
+      "email": "Email",
+      "emailPlaceholder": "admin@kmarket.local",
+      "password": "Password",
+      "passwordPlaceholder": "******",
+      "loading": "Logging in...",
+      "submit": "Login",
+      "failed": "Login failed"
+    },
+    "carousel": {
+      "title": "Carousel Management",
+      "create": {
+        "titleLabel": "Title",
+        "titlePlaceholder": "e.g., NBA Finals Highlights",
+        "subtitleLabel": "Subtitle",
+        "subtitlePlaceholder": "e.g., Lakers vs Celtics",
+        "imageUrl": "Image URL",
+        "href": "Link URL",
+        "order": "Order",
+        "enabled": "Enabled",
+        "add": "Add Card"
+      },
+      "uploading": "Uploading...",
+      "list": {
+        "title": "Configured Cards ({count})",
+        "searchPlaceholder": "Search title/link"
+      },
+      "filters": {
+        "allStatus": "All Status",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "clear": "Clear"
+      },
+      "table": {
+        "title": "Title",
+        "subtitle": "Subtitle",
+        "image": "Image",
+        "href": "Link",
+        "order": "Order",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "actions": {
+        "enable": "Enable",
+        "disable": "Disable",
+        "pinTop": "Pin Top",
+        "moveBack": "Move Back",
+        "editHref": "Edit Link",
+        "delete": "Delete"
+      },
+      "fetch_failed": "Fetch failed",
+      "edit": {
+        "title": "Edit Link",
+        "desc": "Support relative path or full http/https URL",
+        "href": "Link URL",
+        "hrefPlaceholder": "e.g., /sports-betting?league=NBA or https://example.com/promo",
+        "hint": "Tip: Prefer relative path (starts with /) for consistency across environments.",
+        "preview": "Preview",
+        "hrefEmpty": "Link cannot be empty",
+        "hrefInvalid": "Link must start with / or be a http/https URL"
+      }
+    }
+  },
+  "topics": {
+    "crypto": "Crypto",
+    "sports": "Sports",
+    "politics": "Politics",
+    "economy": "Economy",
+    "gaming": "Gaming",
+    "culture": "Culture",
+    "tech": "Tech & Science",
+    "desc": {
+      "crypto": "Bitcoin, Ethereum, DeFi protocols, and cryptocurrency market predictions",
+      "sports": "NFL, NBA, FIFA, Olympics, and major sporting event outcomes",
+      "politics": "Elections, policy decisions, government changes, and political events",
+      "economy": "Stock markets, inflation rates, GDP growth, and economic indicators",
+      "gaming": "Esports tournaments, game releases, player transfers, and industry trends",
+      "culture": "Movies, music, celebrities, awards shows, and cultural phenomena",
+      "tech": "Tech IPOs, product launches, AI breakthroughs, and innovation trends"
+    }
   }
 }
