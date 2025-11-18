@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { apiClient } from '@/lib/apiClient';
-import { Connection, PublicKey } from '@solana/web3.js';
+import { createPublicClient, http } from 'viem';
+import { bscTestnet } from 'viem/chains';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,27 +15,24 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'BAD_REQUEST' }, { status: 400 });
     }
 
-    const rpcUrl =
-      data.rpcUrl || process.env.NEXT_PUBLIC_SOLANA_RPC_URL || 'https://api.devnet.solana.com';
-
-    // Optional: verify transaction exists on-chain for added credibility
-    let feeLamports: number | null = null;
-    let slot: number | null = null;
+    const rpcUrl = data.rpcUrl || process.env.BSC_RPC_URL || process.env.NEXT_PUBLIC_BSC_RPC_URL;
+    const chainIdRaw = process.env.BSC_CHAIN_ID || process.env.CHAIN_ID || '97';
+    const chainId = Number(chainIdRaw);
+    let verified = false;
     try {
-      const conn = new Connection(rpcUrl, 'confirmed');
-      // 快速返回：为避免阻塞，限制链上校验为 ~2.5 秒
-      const tx: any = await Promise.race([
-        conn.getTransaction(data.signature, { maxSupportedTransactionVersion: 0 }),
-        new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
-      ]);
-      if (!tx) {
-        console.warn('[wallet-ledger] transaction not found or verify timeout:', data.signature);
-      } else {
-        feeLamports = tx.meta?.fee ?? null;
-        slot = (tx as any)?.slot ?? null;
+      if (rpcUrl && rpcUrl.length > 0) {
+        const chain = chainId === 97 ? bscTestnet : { id: chainId, name: 'BSC', nativeCurrency: { name: 'BNB', symbol: 'BNB', decimals: 18 }, rpcUrls: { default: { http: [rpcUrl] } } } as any;
+        const client = createPublicClient({ chain, transport: http(rpcUrl) });
+        // 快速存在性校验（2.5s 超时）
+        const receipt: any = await Promise.race([
+          client.getTransactionReceipt({ hash: data.signature as `0x${string}` }).catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+        ]);
+        verified = !!receipt;
+        if (!verified) console.warn('[wallet-ledger] tx not found or verify timeout:', data.signature);
       }
     } catch (e) {
-      console.warn('[wallet-ledger] rpc verify failed:', (e as any)?.message || e);
+      console.warn('[wallet-ledger] evm verify failed:', (e as any)?.message || e);
     }
 
     // Call backend to persist and update confirmation state
@@ -50,11 +48,12 @@ export async function POST(req: Request) {
         reason: data.reason,
         fixture_id: data.fixtureId,
         timestamp: data.timestamp,
+        extra: { chain_id: chainId, verified },
       }, { timeoutMs: 10000, dedup: false });
     } catch (e) {
       // ignore backend persist failure in this fast path
     }
-    return NextResponse.json({ ok: true, feeLamports, slot });
+    return NextResponse.json({ ok: true, verified });
   } catch (e) {
     console.error('[wallet-ledger] error:', e);
     return NextResponse.json({ ok: false, error: 'INTERNAL' }, { status: 500 });
@@ -62,61 +61,5 @@ export async function POST(req: Request) {
 }
 
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const wallet = url.searchParams.get('wallet');
-  if (!wallet) {
-    return NextResponse.json({ ok: false, error: 'MISSING_WALLET' }, { status: 400 });
-  }
-
-  // MySQL has been removed; read directly from chain.
-
-  try {
-    const rpcUrl = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || 'https://api.devnet.solana.com';
-    const conn = new Connection(rpcUrl, 'confirmed');
-    const addr = new PublicKey(wallet);
-    const signatures = await conn.getSignaturesForAddress(addr, { limit: 15 });
-
-    const items: any[] = [];
-    for (const s of signatures) {
-      const tx = await conn.getTransaction(s.signature, { maxSupportedTransactionVersion: 0 });
-      if (!tx) continue;
-
-      const msg: any = tx.transaction?.message as any;
-      const rawKeys: any[] = msg?.getAccountKeys ? Array.from(msg.getAccountKeys().staticAccountKeys || []) : (msg?.accountKeys as any[] || []);
-      const keys = rawKeys.map((k: any) => (typeof k?.toBase58 === 'function' ? k.toBase58() : String(k)));
-      const idx = keys.indexOf(wallet);
-      if (idx < 0) continue;
-
-      const pre = tx.meta?.preBalances?.[idx];
-      const post = tx.meta?.postBalances?.[idx];
-      if (typeof pre !== 'number' || typeof post !== 'number') continue;
-
-      const deltaLamports = post - pre;
-      const direction = deltaLamports < 0 ? 'debit' : 'credit';
-      const deltaSol = Math.abs(deltaLamports) / 1_000_000_000;
-
-      const createdAt =
-        (tx.blockTime ? new Date(tx.blockTime * 1000).toISOString() : new Date().toISOString());
-
-      items.push({
-        wallet,
-        signature: s.signature,
-        network: process.env.NEXT_PUBLIC_SOLANA_NETWORK || 'devnet',
-        rpc_url: rpcUrl,
-        direction,
-        delta_lamports: deltaLamports,
-        delta_sol: deltaSol,
-        reason: null,
-        fixture_id: null,
-        status: 'confirmed',
-        created_at: createdAt,
-        extra: { feeLamports: tx.meta?.fee ?? null, slot: (tx as any)?.slot ?? null },
-      });
-    }
-
-    return NextResponse.json({ ok: true, wallet, items });
-  } catch (e) {
-    console.error('[wallet-ledger] Chain fallback error:', e);
-    return NextResponse.json({ ok: false, error: 'INTERNAL' }, { status: 500 });
-  }
+  return NextResponse.json({ ok: false, error: 'NOT_SUPPORTED_ON_EVM' }, { status: 400 });
 }

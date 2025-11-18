@@ -26,6 +26,8 @@ async fn main() -> std::io::Result<()> {
         .await
         .expect("Failed to initialize AppState");
 
+    let _ = routes::sports_live::ensure_odds_ticks_table(&app_state).await;
+
     let server_addr = std::env::var("SERVER_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".to_string());
     tracing::info!("Server listening on http://{}", server_addr);

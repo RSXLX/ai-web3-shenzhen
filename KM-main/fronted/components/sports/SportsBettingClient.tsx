@@ -149,7 +149,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
               isLoading={isBetting}
               onPlaceBet={async () => {
                 const requireWallet = (process.env.NEXT_PUBLIC_REQUIRE_WALLET || 'false') === 'true';
-                if (!requireWallet) { setShowConfirm(true); return; }
+                if (!requireWallet) { updateMultiplier(matchData.wager.multiplier); setShowConfirm(true); return; }
                 const isSolana = paymentNetwork === 'solana-devnet';
                 const isEvm = paymentNetwork === 'ethereum-sepolia' || paymentNetwork === 'bsc-testnet';
                 const hasActive = !!(paramAddr || uw.activeAddress || wallet.publicKey?.toBase58());
@@ -160,6 +160,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
                   setConnectOpen(true);
                   return;
                 }
+                updateMultiplier(matchData.wager.multiplier);
                 setShowConfirm(true);
               }}
             />

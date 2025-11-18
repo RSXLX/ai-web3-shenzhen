@@ -306,7 +306,7 @@
       "noChart": "No odds chart data"
     },
     "bet": {
-      "title": "Place Your Bet",
+      "title": "Place Your Prediction",
       "amountLabel": "Wager Amount (KMARK)",
       "amountPlaceholder": "Enter amount in KMARK",
       "multiplierLabel": "Multiplier: {x}",

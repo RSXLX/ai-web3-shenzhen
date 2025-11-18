@@ -515,6 +515,7 @@ export default function AdminMarketsPage() {
               <Button className="whitespace-nowrap" variant="outline" size="sm" onClick={() => onDeactivate(it.id)}>{t('admin.markets.actions.deactivate')}</Button>
               <Button className="whitespace-nowrap" variant="outline" size="sm" onClick={() => onSettle(it.id, 0)}>{t('admin.markets.actions.settleA')}</Button>
               <Button className="whitespace-nowrap" variant="outline" size="sm" onClick={() => onSettle(it.id, 1)}>{t('admin.markets.actions.settleB')}</Button>
+              <Button className="whitespace-nowrap" variant="outline" size="sm" onClick={() => onSettle(it.id, 3)}>{t('admin.markets.onchain.settleDraw')}</Button>
             </div>
           ) },
         ]}

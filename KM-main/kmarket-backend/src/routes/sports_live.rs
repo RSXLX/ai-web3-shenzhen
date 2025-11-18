@@ -64,13 +64,13 @@ pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) ->
             .await;
         if let Ok(done) = up { tracing::info!(target: "sports_live_write", "odds_update id={} rows={} home={:.4} away={:.4}", target_id, done.rows_affected(), body.home, body.away); }
 
-        let _ = ensure_odds_ticks_table(&state).await;
+        
         let match_id = match body.market_id.clone().or(body.fixture_id.clone()) {
             Some(x) if !x.is_empty() => x,
             _ => return HttpResponse::BadRequest().json(serde_json::json!({"ok": false, "error": "market_id_required"})),
         };
         let _ = sqlx::query(
-            r#"INSERT INTO odds_ticks (match_id, ts, home_odds, away_odds, source)
+            r#"INSERT INTO public.odds_ticks (match_id, ts, home_odds, away_odds, source)
                 VALUES ($1, NOW(), $2, $3, 'sse')
                 ON CONFLICT (match_id, ts)
                 DO UPDATE SET home_odds = EXCLUDED.home_odds, away_odds = EXCLUDED.away_odds, source = EXCLUDED.source"#
@@ -89,9 +89,9 @@ pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) ->
     HttpResponse::Ok().json(serde_json::json!({"ok": true}))
 }
 
-async fn ensure_odds_ticks_table(state: &AppState) -> Result<(), sqlx::Error> {
+pub async fn ensure_odds_ticks_table(state: &AppState) -> Result<(), sqlx::Error> {
     let _ = sqlx::query(
-        r#"CREATE TABLE IF NOT EXISTS odds_ticks (
+        r#"CREATE TABLE IF NOT EXISTS public.odds_ticks (
             id BIGSERIAL PRIMARY KEY,
             match_id TEXT NOT NULL,
             ts TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -107,7 +107,7 @@ async fn ensure_odds_ticks_table(state: &AppState) -> Result<(), sqlx::Error> {
         )"#
     ).execute(&state.db_pool).await?;
     let _ = sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_odds_ticks_match_ts ON odds_ticks (match_id, ts DESC)"
+        "CREATE INDEX IF NOT EXISTS idx_odds_ticks_match_ts ON public.odds_ticks (match_id, ts DESC)"
     ).execute(&state.db_pool).await?;
     Ok(())
 }
@@ -121,16 +121,16 @@ async fn write_odds_tick(
     meta: Option<serde_json::Value>,
     source: &str,
 ) -> Result<(), sqlx::Error> {
-    ensure_odds_ticks_table(state).await?;
+    
     let _ = sqlx::query(
-        r#"INSERT INTO odds_ticks (match_id, ts, home_odds, away_odds, liquidation, source, sport_code, period, clock_seconds, meta)
+        r#"INSERT INTO public.odds_ticks (match_id, ts, home_odds, away_odds, liquidation, source, sport_code, period, clock_seconds, meta)
             VALUES ($1, date_trunc('second', NOW()), $2, $3, $4, $5, NULL, NULL, NULL, $6)
             ON CONFLICT (match_id, ts)
             DO UPDATE SET home_odds = EXCLUDED.home_odds,
                           away_odds = EXCLUDED.away_odds,
                           liquidation = EXCLUDED.liquidation,
                           source = EXCLUDED.source,
-                          meta = COALESCE(EXCLUDED.meta, odds_ticks.meta)"#
+                          meta = COALESCE(EXCLUDED.meta, public.odds_ticks.meta)"#
     )
         .bind(match_id)
         .bind(home)
@@ -148,7 +148,7 @@ pub async fn get_history_odds(state: web::Data<AppState>, query: web::Query<std:
     if match_or_fixture.is_empty() {
         return HttpResponse::BadRequest().json(serde_json::json!({"ok": false, "error": "match_id_or_fixture_id_required"}));
     }
-    let _ = ensure_odds_ticks_table(&state).await;
+    
     let fid = {
         let s = match_or_fixture.replace("%3F", "?");
         let s2 = s.split('?').next().unwrap_or("");
@@ -166,66 +166,62 @@ pub async fn get_history_odds(state: web::Data<AppState>, query: web::Query<std:
     let from_ts: Option<DateTime<ChronoUtc>> = from_q.and_then(|s| s.parse::<DateTime<ChronoUtc>>().ok());
     let to_ts: Option<DateTime<ChronoUtc>> = to_q.and_then(|s| s.parse::<DateTime<ChronoUtc>>().ok());
 
-    let rows = if bucket_sec <= 1 {
-        let mut sql = String::from(
-            "WITH ordered AS (\
-             SELECT ts, home_odds, away_odds,\
-                    CASE WHEN ts - LAG(ts) OVER (ORDER BY ts) > INTERVAL '2 hours' THEN 1 ELSE 0 END AS new_seg\
-             FROM odds_ticks WHERE match_id = $1"
-        );
+    let (rows, last_sql) = if bucket_sec <= 1 {
+        let mut sql = String::from(r#"
+WITH ordered AS (
+  SELECT ts, home_odds, away_odds,
+         CASE WHEN ts - LAG(ts) OVER (ORDER BY ts) > INTERVAL '2 hours' THEN 1 ELSE 0 END AS new_seg
+  FROM public.odds_ticks WHERE match_id = $1"#);
         let mut idx = 2;
         if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
         if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
-        sql.push_str(
-            ") , seg AS (\
-             SELECT ts, home_odds, away_odds,\
-                    SUM(new_seg) OVER (ORDER BY ts ROWS UNBOUNDED PRECEDING) AS segment_id\
-             FROM ordered\
-            ), maxseg AS (SELECT MAX(segment_id) AS max_id FROM seg)\
-            SELECT ts, home_odds, away_odds FROM seg, maxseg\
-            WHERE seg.segment_id = maxseg.max_id\
-            ORDER BY ts ASC LIMIT $"
-        );
+        sql.push_str(r#"
+) , seg AS (
+  SELECT ts, home_odds, away_odds,
+         SUM(new_seg) OVER (ORDER BY ts ROWS UNBOUNDED PRECEDING) AS segment_id
+  FROM ordered
+), maxseg AS (SELECT MAX(segment_id) AS max_id FROM seg)
+SELECT ts, home_odds, away_odds FROM seg, maxseg
+WHERE seg.segment_id = maxseg.max_id
+ORDER BY ts ASC LIMIT $"#);
         sql.push_str(&idx.to_string());
         let mut q = sqlx::query(&sql).bind(&fid);
         if let Some(ft) = from_ts { q = q.bind(ft); }
         if let Some(tt) = to_ts { q = q.bind(tt); }
         q = q.bind(limit_q);
-        q.fetch_all(&state.db_pool).await
+        (q.fetch_all(&state.db_pool).await, sql)
     } else {
-        let mut sql = String::from(
-            "WITH src AS (\
-             SELECT to_timestamp(floor(extract(epoch from ts)::int / $2) * $2) AS bucket_ts, ts, home_odds, away_odds\
-             FROM odds_ticks WHERE match_id = $1"
-        );
+        let mut sql = String::from(r#"
+WITH src AS (
+  SELECT to_timestamp(floor(extract(epoch from ts)::int / $2) * $2) AS bucket_ts, ts, home_odds, away_odds
+  FROM public.odds_ticks WHERE match_id = $1"#);
         let mut idx = 3;
         if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
         if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
-        sql.push_str(
-            ") , buck AS (\
-             SELECT bucket_ts AS ts, home_odds, away_odds FROM (\
-               SELECT DISTINCT ON (bucket_ts) bucket_ts, ts, home_odds, away_odds\
-               FROM src ORDER BY bucket_ts, ts DESC\
-             ) x ORDER BY bucket_ts ASC\
-            ), ordered AS (\
-             SELECT ts, home_odds, away_odds,\
-                    CASE WHEN ts - LAG(ts) OVER (ORDER BY ts) > INTERVAL '2 hours' THEN 1 ELSE 0 END AS new_seg\
-             FROM buck\
-            ), seg AS (\
-             SELECT ts, home_odds, away_odds,\
-                    SUM(new_seg) OVER (ORDER BY ts ROWS UNBOUNDED PRECEDING) AS segment_id\
-             FROM ordered\
-            ), maxseg AS (SELECT MAX(segment_id) AS max_id FROM seg)\
-            SELECT ts, home_odds, away_odds FROM seg, maxseg\
-            WHERE seg.segment_id = maxseg.max_id\
-            ORDER BY ts ASC LIMIT $"
-        );
+        sql.push_str(r#"
+) , buck AS (
+  SELECT bucket_ts AS ts, home_odds, away_odds FROM (
+    SELECT DISTINCT ON (bucket_ts) bucket_ts, ts, home_odds, away_odds
+    FROM src ORDER BY bucket_ts, ts DESC
+  ) x ORDER BY bucket_ts ASC
+), ordered AS (
+  SELECT ts, home_odds, away_odds,
+         CASE WHEN ts - LAG(ts) OVER (ORDER BY ts) > INTERVAL '2 hours' THEN 1 ELSE 0 END AS new_seg
+  FROM buck
+), seg AS (
+  SELECT ts, home_odds, away_odds,
+         SUM(new_seg) OVER (ORDER BY ts ROWS UNBOUNDED PRECEDING) AS segment_id
+  FROM ordered
+), maxseg AS (SELECT MAX(segment_id) AS max_id FROM seg)
+SELECT ts, home_odds, away_odds FROM seg, maxseg
+WHERE seg.segment_id = maxseg.max_id
+ORDER BY ts ASC LIMIT $"#);
         sql.push_str(&idx.to_string());
         let mut q = sqlx::query(&sql).bind(&fid).bind(bucket_sec);
         if let Some(ft) = from_ts { q = q.bind(ft); }
         if let Some(tt) = to_ts { q = q.bind(tt); }
         q = q.bind(limit_q);
-        q.fetch_all(&state.db_pool).await
+        (q.fetch_all(&state.db_pool).await, sql)
     };
     match rows {
         Ok(list) => {
@@ -243,7 +239,40 @@ pub async fn get_history_odds(state: web::Data<AppState>, query: web::Query<std:
                 "bucketSec": bucket_sec
             }))
         },
-        Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({"ok": false, "error": e.to_string()}))
+        Err(e) => {
+            tracing::error!(target: "sports_history_odds", "query_failed sql_len={} err={}", last_sql.len(), e);
+            let mut sql = String::from("SELECT ts, home_odds, away_odds FROM public.odds_ticks WHERE match_id = $1");
+            let mut idx = 2;
+            if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
+            if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
+            sql.push_str(" ORDER BY ts ASC LIMIT $");
+            sql.push_str(&idx.to_string());
+            let mut q = sqlx::query(&sql).bind(&fid);
+            if let Some(ft) = from_ts { q = q.bind(ft); }
+            if let Some(tt) = to_ts { q = q.bind(tt); }
+            q = q.bind(limit_q);
+            match q.fetch_all(&state.db_pool).await {
+                Ok(list) => {
+                    let mut series: Vec<serde_json::Value> = Vec::with_capacity(list.len());
+                    for r in list {
+                        let ts: chrono::DateTime<chrono::Utc> = r.try_get("ts").unwrap_or(chrono::Utc::now());
+                        let home: f64 = r.try_get("home_odds").unwrap_or(0.0);
+                        let away: f64 = r.try_get("away_odds").unwrap_or(0.0);
+                        series.push(serde_json::json!({ "ts": ts, "home": home, "away": away }));
+                    }
+                    HttpResponse::Ok().json(serde_json::json!({
+                        "ok": true,
+                        "match_id": fid,
+                        "series": series,
+                        "bucketSec": bucket_sec
+                    }))
+                },
+                Err(e2) => {
+                    tracing::error!(target: "sports_history_odds", "fallback_query_failed sql_len={} err={}", sql.len(), e2);
+                    HttpResponse::InternalServerError().json(serde_json::json!({"ok": false, "error": e2.to_string()}))
+                }
+            }
+        }
     }
 }
 
@@ -264,7 +293,7 @@ pub async fn get_odds_ticks_history(state: web::Data<AppState>, query: web::Quer
     let from_ts: Option<DateTime<ChronoUtc>> = from_q.and_then(|s| s.parse::<DateTime<ChronoUtc>>().ok());
     let to_ts: Option<DateTime<ChronoUtc>> = to_q.and_then(|s| s.parse::<DateTime<ChronoUtc>>().ok());
 
-    let mut sql = String::from("SELECT ts, home_odds, away_odds, liquidation FROM odds_ticks WHERE match_id = $1");
+    let mut sql = String::from("SELECT ts, home_odds, away_odds, liquidation FROM public.odds_ticks WHERE match_id = $1");
     let mut idx = 2;
     if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
     if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
@@ -303,7 +332,7 @@ pub async fn get_odds_ticks_latest(state: web::Data<AppState>, query: web::Query
         let s3 = s2.split('&').next().unwrap_or("");
         s3.to_string()
     };
-    let row = sqlx::query("SELECT ts, home_odds, away_odds, liquidation FROM odds_ticks WHERE match_id = $1 ORDER BY ts DESC LIMIT 1")
+    let row = sqlx::query("SELECT ts, home_odds, away_odds, liquidation FROM public.odds_ticks WHERE match_id = $1 ORDER BY ts DESC LIMIT 1")
         .bind(&fid)
         .fetch_optional(&state.db_pool)
         .await;

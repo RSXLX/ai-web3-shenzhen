@@ -12,6 +12,7 @@ abigen!(
     PredictionMarket,
     r"[
         function settleMarket(uint256 marketId, uint8 result) external
+        function getMarket(uint256 marketId) external view returns (tuple(uint256 id, string title, string description, string optionA, string optionB, uint256 startTime, uint256 endTime, uint8 status, uint8 result, uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders, uint256 platformFeeRate, uint256 platformFeeCollected, uint256 createdAt, uint256 settledAt))
     ]"
 );
 
@@ -58,6 +59,19 @@ impl EthSettlementService {
         Ok(Self { contract })
     }
 
+    pub async fn get_market(&self, market_id: U256) -> Result<MarketInfo> {
+        let m = self.contract.get_market(market_id).call().await.context("Failed to get market info")?;
+        Ok(MarketInfo { status: m.7, end_time: m.6 })
+    }
+
+    pub async fn validate_settlement(&self, market_id: U256) -> Result<()> {
+        let mi = self.get_market(market_id).await?;
+        if mi.status != 1 { anyhow::bail!("market status not active") }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+        if mi.end_time.as_u64() > now { anyhow::bail!("market not ended yet") }
+        Ok(())
+    }
+
     pub async fn settle(&self, market_id: U256, result: SettlementResult, gas_limit: U256, gas_price: U256) -> Result<TransactionReceipt> {
         let tx = self.contract.settle_market(market_id, result as u8).gas(gas_limit).gas_price(gas_price);
         let pending = tx.send().await.context("Failed to send settle tx")?;
@@ -65,6 +79,8 @@ impl EthSettlementService {
         Ok(receipt)
     }
 }
+
+pub struct MarketInfo { pub status: u8, pub end_time: U256 }
 
 pub fn parse_evm_address(addr: &str) -> Option<Address> {
     if addr.len() == 42 && addr.starts_with("0x") { addr.parse().ok() } else { None }
