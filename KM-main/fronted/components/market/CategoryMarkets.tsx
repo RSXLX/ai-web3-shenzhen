@@ -21,7 +21,7 @@ export function CategoryMarkets({ category }: CategoryMarketsProps) {
   const [sortBy, setSortBy] = useState<'newest' | 'popular' | 'ending'>('newest');
   const [filterBy, setFilterBy] = useState<'all' | 'active' | 'resolved'>('all');
 
-  const { markets, isLoading, error } = useMarkets({ 
+  const { markets, isLoading, error } = useMarkets({
     category,
     trending: sortBy === 'popular'
   });
@@ -63,7 +63,7 @@ export function CategoryMarkets({ category }: CategoryMarketsProps) {
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center space-x-4">
           <span className="text-sm text-gray-600">
-            {t('markets.category_list.count', { count: markets.length as any })}
+            {markets.length} {markets.length === 1 ? 'market' : 'markets'}
           </span>
           
           {/* Filter Dropdown */}

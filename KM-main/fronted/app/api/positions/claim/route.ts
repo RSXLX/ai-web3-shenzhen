@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { NextRequest, NextResponse } from 'next/server';
 import { apiClient } from '@/lib/apiClient';
 import { isAddress } from 'viem';

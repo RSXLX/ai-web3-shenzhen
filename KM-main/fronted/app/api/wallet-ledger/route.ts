@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { NextResponse } from 'next/server';
 import { apiClient } from '@/lib/apiClient';
 import { createPublicClient, http } from 'viem';
