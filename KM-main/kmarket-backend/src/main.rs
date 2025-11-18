@@ -73,7 +73,6 @@ async fn main() -> std::io::Result<()> {
                     .route("/orders/{id}", web::delete().to(routes::orders::delete_order))
                     .route("/users/{address}/orders", web::get().to(routes::orders::get_user_orders))
                     .route("/users/{address}/stats", web::get().to(routes::orders::get_user_stats))
-                    .route("/positions/claim", web::post().to(routes::positions_claim::claim_position))
                     .route("/users", web::post().to(routes::users::create_user))
                     .route("/users/{id}", web::get().to(routes::users::get_user))
                     .route("/users/{id}", web::put().to(routes::users::update_user_email))

@@ -7,21 +7,12 @@ use ethers::{
     signers::{LocalWallet, Signer},
 };
 use std::sync::Arc;
-use std::sync::Arc;
 
 abigen!(
     PredictionMarket,
     r"[
         function settleMarket(uint256 marketId, uint8 result) external
         function getMarket(uint256 marketId) external view returns (tuple(uint256 id, string title, string description, string optionA, string optionB, uint256 startTime, uint256 endTime, uint8 status, uint8 result, uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders, uint256 platformFeeRate, uint256 platformFeeCollected, uint256 createdAt, uint256 settledAt))
-    ]"
-);
-
-abigen!(
-    ERC20,
-    r"[
-        function decimals() view returns (uint8)
-        function transfer(address to, uint256 amount) returns (bool)
     ]"
 );
 
@@ -93,44 +84,4 @@ pub struct MarketInfo { pub status: u8, pub end_time: U256 }
 
 pub fn parse_evm_address(addr: &str) -> Option<Address> {
     if addr.len() == 42 && addr.starts_with("0x") { addr.parse().ok() } else { None }
-}
-
-#[derive(Debug, Clone)]
-pub struct Erc20PayoutConfig {
-    pub rpc_url: String,
-    pub chain_id: u64,
-    pub token_address: String,
-    pub admin_private_key: String,
-}
-
-pub struct Erc20PayoutService {
-    client: Arc<SignerMiddleware<Provider<Http>, LocalWallet>>,
-    token: ERC20<SignerMiddleware<Provider<Http>, LocalWallet>>,
-}
-
-impl Erc20PayoutService {
-    pub async fn new(cfg: Erc20PayoutConfig) -> Result<Self> {
-        let provider = Provider::<Http>::try_from(&cfg.rpc_url).context("Failed to create provider")?;
-        let wallet: LocalWallet = cfg.admin_private_key.parse().context("Invalid private key")?;
-        let wallet = wallet.with_chain_id(cfg.chain_id);
-        let client = Arc::new(SignerMiddleware::new(provider, wallet));
-        let addr: Address = cfg.token_address.parse().context("Invalid token address")?;
-        let token = ERC20::new(addr, client.clone());
-        Ok(Self { client, token })
-    }
-
-    pub async fn decimals(&self) -> Result<u8> {
-        let d = self.token.decimals().call().await.context("Failed to read decimals")?;
-        Ok(d)
-    }
-
-    pub async fn transfer(&self, to: &str, amount_token: f64, decimals: u8) -> Result<TransactionReceipt> {
-        let to_addr: Address = to.parse().context("Invalid recipient address")?;
-        let scale = 10u128.pow(decimals as u32);
-        let units = (amount_token.max(0.0) * scale as f64).round() as u128;
-        let tx = self.token.transfer(to_addr, U256::from(units));
-        let pending = tx.send().await.context("Failed to send transfer tx")?;
-        let receipt = pending.await.context("Transaction failed")?.ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
-        Ok(receipt)
-    }
 }
