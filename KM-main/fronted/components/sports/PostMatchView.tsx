@@ -43,20 +43,25 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
       const v = await apiClient.get('/api/v1/sports/live/view', { query: { fixture_id: String(fixtureId) }, timeoutMs: 8000 });
       setView(v as ViewData);
       try {
-        let used = 'odds_ticks/history';
-        let arr: any[] = [];
-        try {
+        const ended = String((v as any)?.status || '').toLowerCase() === 'final' || Boolean((hookData as any)?.isFinal);
+        if (ended) {
+          let used = 'odds_ticks/history';
+          let arr: any[] = [];
           const h1 = await apiClient.get('/api/v1/odds_ticks/history', { query: { market_id: String(fixtureId), limit: 20000 }, timeoutMs: 15000 });
           arr = Array.isArray(h1?.series) ? h1.series : [];
-        } catch {}
-        if (!arr.length) {
-          used = 'sports/history/odds';
-          const h2 = await apiClient.get('/api/v1/sports/history/odds', { query: { fixture_id: String(fixtureId), limit: 20000, bucket: '1s' }, timeoutMs: 15000 });
-          arr = Array.isArray(h2?.series) ? h2.series : [];
+          const series = arr.map((p: any, i: number) => {
+            const tsRaw = p.ts;
+            const tsNum = (typeof tsRaw === 'number' && Number.isFinite(tsRaw)) ? tsRaw : (typeof tsRaw === 'string' ? Date.parse(tsRaw) : NaN);
+            const ts = Number.isFinite(tsNum) ? tsNum : Date.now();
+            const home = Number(p.home ?? p.home_odds ?? 0);
+            const away = Number(p.away ?? p.away_odds ?? 0);
+            return { t: i + 1, ts, home, away };
+          });
+          try { console.debug('[postmatch:history]', { used, count: series.length }); } catch {}
+          setHistory(series);
+        } else {
+          setHistory([]);
         }
-        const series = arr.map((p: any, i: number) => ({ t: i + 1, ts: (new Date(p.ts)).getTime(), home: Number(p.home || p.home_odds || 0), away: Number(p.away || p.away_odds || 0) }));
-        try { console.debug('[postmatch:history]', { used, count: series.length }); } catch {}
-        setHistory(series);
       } catch {}
       const addr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58() || '';
       if (addr) {

@@ -17,3 +17,4 @@ pub mod payments_x402;
 pub mod wallet_balance;
 pub mod admin_maintenance;
 pub mod admin_nba;
+pub mod positions_claim;

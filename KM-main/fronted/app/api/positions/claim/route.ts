@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { apiClient } from '@/lib/apiClient';
-import { createPublicClient, createWalletClient, http, isAddress, parseUnits } from 'viem';
-import { bscTestnet } from 'viem/chains';
-import { privateKeyToAccount } from 'viem/accounts';
+import { isAddress } from 'viem';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,16 +9,10 @@ function getBackendBase() {
 }
 
 function getBscConfig() {
-  const rpc = process.env.BSC_RPC_URL || process.env.NEXT_PUBLIC_BSC_RPC_URL;
   const chainIdRaw = process.env.BSC_CHAIN_ID || process.env.CHAIN_ID || '97';
   const chainId = Number(chainIdRaw);
-  const tokenAddress = process.env.BSC_TOKEN_ADDRESS;
-  const pk = process.env.BSC_PAYOUT_PRIVATE_KEY;
-  if (!rpc || rpc.length === 0) throw new Error('MISSING_BSC_RPC_URL');
   if (!chainId || Number.isNaN(chainId)) throw new Error('MISSING_BSC_CHAIN_ID');
-  if (!tokenAddress || tokenAddress.length === 0) throw new Error('MISSING_BSC_TOKEN_ADDRESS');
-  if (!pk || pk.length === 0) throw new Error('MISSING_PAYOUT_PRIVATE_KEY');
-  return { rpc, chainId, tokenAddress, pk };
+  return { chainId };
 }
 
 export async function POST(req: NextRequest) {
@@ -47,8 +39,8 @@ export async function POST(req: NextRequest) {
     }
 
     const base = getBackendBase();
-    const { rpc, chainId, tokenAddress, pk } = getBscConfig();
-    console.log('positions_claim:config', { base, chainId, tokenAddress });
+    const { chainId } = getBscConfig();
+    console.log('positions_claim:config', { base, chainId });
 
     // Query position detail via compat list for the wallet
     const t1 = Date.now();
@@ -74,44 +66,11 @@ export async function POST(req: NextRequest) {
     }
     console.log('positions_claim:payout_calc', { payoutNum, rate, cap, tokenAmount });
 
-    const chain = chainId === 97 ? bscTestnet : { id: chainId, name: 'BSC', nativeCurrency: { name: 'BNB', symbol: 'BNB', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } } as any;
-    const publicClient = createPublicClient({ chain, transport: http(rpc) });
-    const account = privateKeyToAccount(pk as `0x${string}`);
-    const walletClient = createWalletClient({ chain, transport: http(rpc), account });
-    console.log('positions_claim:clients_ready', { rpc, chainId });
-
-    const erc20Abi = [
-      { type: 'function', name: 'decimals', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint8' }] },
-      { type: 'function', name: 'transfer', stateMutability: 'nonpayable', inputs: [{ name: 'to', type: 'address' }, { name: 'amount', type: 'uint256' }], outputs: [{ name: '', type: 'bool' }] },
-    ] as const;
-
     const t2 = Date.now();
-    const decimals: number = await publicClient.readContract({ address: tokenAddress as `0x${string}`, abi: erc20Abi, functionName: 'decimals' }) as number;
-    console.log('positions_claim:decimals', { ms: Date.now() - t2, decimals });
-    const amountUnits = parseUnits(String(tokenAmount), decimals);
-    const t3 = Date.now();
-    const txHash = await walletClient.writeContract({ address: tokenAddress as `0x${string}`, abi: erc20Abi, functionName: 'transfer', args: [walletAddress as `0x${string}`, amountUnits] });
-    console.log('positions_claim:tx_sent', { ms: Date.now() - t3, txHash });
-    const t4 = Date.now();
-    await publicClient.waitForTransactionReceipt({ hash: txHash });
-    console.log('positions_claim:tx_confirmed', { ms: Date.now() - t4, txHash });
-
-    const t5 = Date.now();
-    await apiClient.post(`${base}/wallet-ledger`, {
-      wallet: walletAddress,
-      signature: txHash,
-      direction: 'credit',
-      delta_lamports: null,
-      delta_sol: tokenAmount,
-      reason: 'payout_token',
-      fixture_id: String(pos.market_id || ''),
-      timestamp: new Date().toISOString(),
-      extra: { order_id: orderId, chain_id: chainId, token_address: tokenAddress, decimals },
-    }, { timeoutMs: 30000, dedup: false });
-    console.log('positions_claim:ledger_written', { ms: Date.now() - t5 });
-
-    console.log('positions_claim:done', { txHash, amount: tokenAmount, token: tokenAddress });
-    return NextResponse.json({ ok: true, txHash, amount: tokenAmount, token: tokenAddress });
+    const resp = await apiClient.post(`${base}/positions/claim`, { order_id: orderId, wallet_address: walletAddress }, { timeoutMs: 30000 });
+    console.log('positions_claim:backend_claimed', { ms: Date.now() - t2 });
+    const data = resp?.data ?? resp;
+    return NextResponse.json({ ok: true, ...data });
   } catch (e: any) {
     console.error('positions_claim:error', { message: e?.message, stack: e?.stack });
     return NextResponse.json({ ok: false, error: e?.message || 'INTERNAL' }, { status: 500 });
