@@ -86,11 +86,11 @@ export async function POST(req: NextRequest) {
     ] as const;
 
     const t2 = Date.now();
-    const decimals: number = await publicClient.readContract({ address: tokenAddress as `0x${string}`, abi: erc20Abi, functionName: 'decimals' }) as number;
+    const decimals: number = await (publicClient.readContract as any)({ address: tokenAddress as `0x${string}`, abi: erc20Abi, functionName: 'decimals' }) as number;
     console.log('positions_claim:decimals', { ms: Date.now() - t2, decimals });
     const amountUnits = parseUnits(String(tokenAmount), decimals);
     const t3 = Date.now();
-    const txHash = await walletClient.writeContract({ address: tokenAddress as `0x${string}`, abi: erc20Abi, functionName: 'transfer', args: [walletAddress as `0x${string}`, amountUnits] });
+    const txHash = await (walletClient.writeContract as any)({ address: tokenAddress as `0x${string}`, abi: erc20Abi, functionName: 'transfer', args: [walletAddress as `0x${string}`, amountUnits] });
     console.log('positions_claim:tx_sent', { ms: Date.now() - t3, txHash });
     const t4 = Date.now();
     await publicClient.waitForTransactionReceipt({ hash: txHash });
