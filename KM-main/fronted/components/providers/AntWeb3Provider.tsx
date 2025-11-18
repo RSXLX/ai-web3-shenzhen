@@ -6,7 +6,17 @@ import { WagmiWeb3ConfigProvider, MetaMask, WalletConnect, Sepolia as SepoliaAss
 import { http } from 'wagmi'
 import { sepolia, mainnet, bsc, bscTestnet } from 'wagmi/chains'
 
-export default function AntWeb3Provider({ children }: { children: React.ReactNode }) {
+interface AntWeb3ProviderProps {
+  children: React.ReactNode;
+  selectedChainAsset?: any;
+  selectedTransport?: any;
+}
+
+export default function AntWeb3Provider({
+  children,
+  selectedChainAsset,
+  selectedTransport
+}: AntWeb3ProviderProps) {
   const bscTestnetAsset = useMemo(() => ({
     id: bscTestnet.id,
     name: 'BNB Smart Chain Testnet',
@@ -16,13 +26,23 @@ export default function AntWeb3Provider({ children }: { children: React.ReactNod
     blockExplorers: { default: { name: 'BscScan Testnet', url: 'https://testnet.bscscan.com' } },
     wagmiChain: bscTestnet,
   }), [])
-  const chainsAssets = useMemo(() => [SepoliaAsset, MainnetAsset, BscAsset, bscTestnetAsset], [bscTestnetAsset])
-  const transports = useMemo(() => ({
-    [sepolia.id]: http(),
-    [mainnet.id]: http(),
-    [bsc.id]: http(),
-    [bscTestnet.id]: http(),
-  }), [])
+
+  const chainsAssets = useMemo(() => {
+    if (selectedChainAsset) return [selectedChainAsset]
+    return [SepoliaAsset, MainnetAsset, BscAsset, bscTestnetAsset]
+  }, [selectedChainAsset, bscTestnetAsset])
+
+  const transports = useMemo(() => {
+    if (selectedChainAsset && selectedTransport) {
+      return { [selectedChainAsset.id]: selectedTransport }
+    }
+    return {
+      [sepolia.id]: http(),
+      [mainnet.id]: http(),
+      [bsc.id]: http(),
+      [bscTestnet.id]: http(),
+    }
+  }, [selectedChainAsset, selectedTransport])
   const walletConnectCfg = useMemo(() => ({ projectId: process.env.NEXT_PUBLIC_WC_PROJECT_ID, useWalletConnectOfficialModal: true }), [])
   const walletsCfg = useMemo(() => [MetaMask(), WalletConnect()], [])
   return (

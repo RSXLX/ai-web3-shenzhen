@@ -1,3 +1,5 @@
+export {};
+
 /*
  End-to-end script: create two positions (win/lose), resolve market, verify orders settled
  Usage: npx tsx scripts/market-end-orders-check.ts

@@ -1,3 +1,5 @@
+export {};
+
 const backendBase = process.env.BACKEND_BASE || "http://localhost:8080";
 const frontendBase = process.env.FRONTEND_BASE || "http://localhost:3000";
 

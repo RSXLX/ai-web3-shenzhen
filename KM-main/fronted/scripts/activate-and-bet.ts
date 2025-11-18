@@ -42,24 +42,24 @@ async function main() {
   const option: 0 | 1 = 0
 
   const account = privateKeyToAccount(pk)
-  const chain = { id: chainId, name: 'evm', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } }
+  const chain = { id: chainId, name: 'evm', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } } as any
   const publicClient = createPublicClient({ chain, transport: http(rpc) })
   const walletClient = createWalletClient({ chain, transport: http(rpc), account })
 
-  const m: any = await publicClient.readContract({ address: pmAddr, abi: pmAbi, functionName: 'markets', args: [marketId] })
+  const m: any = await (publicClient.readContract as any)({ address: pmAddr, abi: pmAbi, functionName: 'markets', args: [marketId] })
   const startTime = Number(m[5])
   const nowSec = Math.floor(Date.now() / 1000)
   if (nowSec < startTime) {
     await sleep((startTime - nowSec + 2) * 1000)
   }
 
-  const txActivate = await walletClient.writeContract({ address: pmAddr, abi: pmAbi, functionName: 'updateMarketStatus', args: [marketId, 1] })
+  const txActivate = await (walletClient.writeContract as any)({ address: pmAddr, abi: pmAbi, functionName: 'updateMarketStatus', args: [marketId, 1] })
 
   // Mint & approve
-  await walletClient.writeContract({ address: tokenAddr, abi: erc20Abi, functionName: 'mint', args: [account.address, amount] })
-  await walletClient.writeContract({ address: tokenAddr, abi: erc20Abi, functionName: 'approve', args: [pmAddr, amount] })
+  await (walletClient.writeContract as any)({ address: tokenAddr, abi: erc20Abi, functionName: 'mint', args: [account.address, amount] })
+  await (walletClient.writeContract as any)({ address: tokenAddr, abi: erc20Abi, functionName: 'approve', args: [pmAddr, amount] })
 
-  const txBet = await walletClient.writeContract({ address: pmAddr, abi: pmAbi, functionName: 'placeBet', args: [marketId, amount, option, odds, slip] })
+  const txBet = await (walletClient.writeContract as any)({ address: pmAddr, abi: pmAbi, functionName: 'placeBet', args: [marketId, amount, option, odds, slip] })
 
   // Parse orderId from BetPlaced event
   const receipt = await publicClient.getTransactionReceipt({ hash: txBet as `0x${string}` })

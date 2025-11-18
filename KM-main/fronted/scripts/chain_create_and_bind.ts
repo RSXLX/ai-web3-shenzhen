@@ -30,7 +30,7 @@ async function main() {
   const rpc = process.env.EVM_RPC || 'http://127.0.0.1:8545'
   const chainId = Number(process.env.EVM_CHAIN_ID || 31337)
   const account = privateKeyToAccount((process.env.PRIVATE_KEY_ADMIN || '0x' + '0'.repeat(64)) as `0x${string}`)
-  const chain = { id: chainId, name: 'evm', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } }
+  const chain = { id: chainId, name: 'evm', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } } as any
   const publicClient = createPublicClient({ chain, transport: http(rpc) })
   const walletClient = createWalletClient({ chain, transport: http(rpc), account })
   const addr = process.env.PREDICTION_MARKET_ADDR as `0x${string}`
@@ -47,15 +47,15 @@ async function main() {
   const nowSec = Math.floor(Date.now() / 1000)
   const startSec = BigInt(nowSec + 600)
   const endSec = BigInt(nowSec + 600 + 3700)
-  const hash = await walletClient.writeContract({ address: addr, abi, functionName: 'createMarket', args: [title, '', 'Home', 'Away', startSec, endSec] })
-  const nextId: bigint = await publicClient.readContract({ address: addr, abi, functionName: 'nextMarketId', args: [] })
+  const hash = await (walletClient.writeContract as any)({ address: addr, abi, functionName: 'createMarket', args: [title, '', 'Home', 'Away', startSec, endSec] })
+  const nextId: bigint = await (publicClient.readContract as any)({ address: addr, abi, functionName: 'nextMarketId', args: [] })
   const marketId = Number(nextId - 1n)
   const suggestions = await axios.get(`${base}/admin/markets/binding-suggestions`, { headers: auth })
   const items = suggestions.data?.data?.items || suggestions.data?.items || []
   const pick = items.find((x: any) => String(x.title) === title) || items[0]
   if (!pick) throw new Error('no suggestions')
   const bind = await axios.post(`${base}/admin/markets/${pick.id}/bind_onchain`, { onchain_market_id: marketId, contract_address: addr, state: 1 }, { headers: { 'content-type': 'application/json', ...auth } })
-  const onchain = await publicClient.readContract({ address: addr, abi, functionName: 'markets', args: [BigInt(marketId)] })
+  const onchain = await (publicClient.readContract as any)({ address: addr, abi, functionName: 'markets', args: [BigInt(marketId)] })
   const report = { tx: hash, marketId, boundLocalId: pick.id, onchain: { title: String(onchain[1]), optionA: String(onchain[3]), optionB: String(onchain[4]), startTime: Number(onchain[5]), endTime: Number(onchain[6]) }, bindOk: Boolean(bind.data?.success ?? true) }
   fs.mkdirSync('test-reports', { recursive: true })
   fs.writeFileSync(`test-reports/chain_bind_${Date.now()}.json`, JSON.stringify(report, null, 2))

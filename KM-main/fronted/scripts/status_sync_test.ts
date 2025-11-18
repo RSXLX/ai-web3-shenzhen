@@ -15,7 +15,7 @@ async function main() {
   const rpc = process.env.EVM_RPC || 'http://127.0.0.1:8545'
   const chainId = Number(process.env.EVM_CHAIN_ID || 31337)
   const account = privateKeyToAccount((process.env.PRIVATE_KEY_ADMIN || '0x' + '0'.repeat(64)) as `0x${string}`)
-  const chain = { id: chainId, name: 'evm', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } }
+  const chain = { id: chainId, name: 'evm', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } } as any
   const publicClient = createPublicClient({ chain, transport: http(rpc) })
   const walletClient = createWalletClient({ chain, transport: http(rpc), account })
   const addr = process.env.PREDICTION_MARKET_ADDR as `0x${string}`
@@ -31,14 +31,14 @@ async function main() {
   const onchainMarketId = Number(process.env.ONCHAIN_MARKET_ID)
   const localId = Number(process.env.LOCAL_MARKET_ID)
   if (!onchainMarketId || !localId) throw new Error('missing ONCHAIN_MARKET_ID or LOCAL_MARKET_ID')
-  await walletClient.writeContract({ address: addr, abi, functionName: 'updateMarketStatus', args: [BigInt(onchainMarketId), 1] })
+  await (walletClient.writeContract as any)({ address: addr, abi, functionName: 'updateMarketStatus', args: [BigInt(onchainMarketId), 1] })
   await axios.put(`${base}/admin/markets/${localId}`, { status: 'active' }, { headers: { 'content-type': 'application/json', ...auth } })
-  const m1 = await publicClient.readContract({ address: addr, abi, functionName: 'markets', args: [BigInt(onchainMarketId)] })
+  const m1 = await (publicClient.readContract as any)({ address: addr, abi, functionName: 'markets', args: [BigInt(onchainMarketId)] })
   await axios.post(`${base}/admin/markets/${localId}/deactivate`, {}, { headers: auth })
-  const m2 = await publicClient.readContract({ address: addr, abi, functionName: 'markets', args: [BigInt(onchainMarketId)] })
-  await walletClient.writeContract({ address: addr, abi, functionName: 'settleMarket', args: [BigInt(onchainMarketId), 1] })
+  const m2 = await (publicClient.readContract as any)({ address: addr, abi, functionName: 'markets', args: [BigInt(onchainMarketId)] })
+  await (walletClient.writeContract as any)({ address: addr, abi, functionName: 'settleMarket', args: [BigInt(onchainMarketId), 1] })
   await axios.post(`${base}/admin/markets/${localId}/settle`, { winning_option: 0 }, { headers: { 'content-type': 'application/json', ...auth } })
-  const m3 = await publicClient.readContract({ address: addr, abi, functionName: 'markets', args: [BigInt(onchainMarketId)] })
+  const m3 = await (publicClient.readContract as any)({ address: addr, abi, functionName: 'markets', args: [BigInt(onchainMarketId)] })
   const report = { afterActivate: Number(m1[7]), afterDeactivate: Number(m2[7]), afterSettle: Number(m3[7]) }
   fs.mkdirSync('test-reports', { recursive: true })
   fs.writeFileSync(`test-reports/status_sync_${Date.now()}.json`, JSON.stringify(report, null, 2))

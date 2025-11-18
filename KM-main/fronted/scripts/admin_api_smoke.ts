@@ -1,3 +1,4 @@
+export {}
 const FRONTEND_BASE = process.env.FRONTEND_BASE || 'http://localhost:3000'
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@kmarket.local'
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123'

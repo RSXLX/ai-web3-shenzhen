@@ -1,3 +1,4 @@
+export {}
 import 'dotenv/config'
 
 type Json = Record<string, any>

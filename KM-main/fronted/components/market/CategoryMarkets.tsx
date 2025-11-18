@@ -6,6 +6,8 @@ import { useMarkets } from '@/hooks/useMarkets';
 import { MarketCard } from './MarketCard';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { useSimpleTranslation } from '@/lib/i18n-simple';
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,6 +20,7 @@ interface CategoryMarketsProps {
 }
 
 export function CategoryMarkets({ category }: CategoryMarketsProps) {
+  const { t } = useSimpleTranslation();
   const [sortBy, setSortBy] = useState<'newest' | 'popular' | 'ending'>('newest');
   const [filterBy, setFilterBy] = useState<'all' | 'active' | 'resolved'>('all');
 

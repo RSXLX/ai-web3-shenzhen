@@ -1,3 +1,4 @@
+export {}
 const FRONTEND_BASE = process.env.FRONTEND_BASE || 'http://localhost:3000'
 
 type ReqInit = { method?: string; headers?: Record<string, string>; body?: any }

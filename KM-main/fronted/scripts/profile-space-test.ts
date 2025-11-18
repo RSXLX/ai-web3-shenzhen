@@ -1,3 +1,5 @@
+export {};
+
 const base = process.env.FRONTEND_BASE || 'http://localhost:3000';
 const addr = process.env.WALLET_ADDRESS || '0xA111';
 const newUsername = process.env.NEW_USERNAME || `user_${Math.random().toString(36).slice(2,7)}`;

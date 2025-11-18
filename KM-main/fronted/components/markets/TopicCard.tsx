@@ -67,6 +67,6 @@ export function TopicCard({ topic, onClick }: TopicCardProps) {
   );
 }
 
-function getTopicDescription(topicId: string): string {
-  return t(`topics.desc.${topicId}`);
-}
+// function getTopicDescription(topicId: string): string {
+//   return t(`topics.desc.${topicId}`);
+// }

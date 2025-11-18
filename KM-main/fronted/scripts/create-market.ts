@@ -8,7 +8,7 @@ async function main() {
   const addr = req('PREDICTION_MARKET_ADDR') as `0x${string}`
   const pk = req('PRIVATE_KEY_ADMIN') as `0x${string}`
   const account = privateKeyToAccount(pk)
-  const chain = { id: chainId, name: 'evm', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } }
+  const chain = { id: chainId, name: 'evm', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpc] } } } as any
   const publicClient = createPublicClient({ chain, transport: http(rpc) })
   const walletClient = createWalletClient({ chain, transport: http(rpc), account })
   const title = process.env.MARKET_TITLE || `PM ${Date.now()}`
@@ -22,8 +22,8 @@ async function main() {
     ], outputs: [{ name: 'marketId', type: 'uint256' }] },
     { type: 'function', name: 'nextMarketId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] }
   ]
-  const hash = await walletClient.writeContract({ address: addr, abi, functionName: 'createMarket', args: [title, '', optionA, optionB, BigInt(startTs), BigInt(endTs)] })
-  const nextId: bigint = await publicClient.readContract({ address: addr, abi, functionName: 'nextMarketId', args: [] })
+  const hash = await (walletClient.writeContract as any)({ address: addr, abi, functionName: 'createMarket', args: [title, '', optionA, optionB, BigInt(startTs), BigInt(endTs)] })
+  const nextId: bigint = await (publicClient.readContract as any)({ address: addr, abi, functionName: 'nextMarketId', args: [] })
   const marketId = Number(nextId - 1n)
   fs.mkdirSync('test-reports', { recursive: true })
   fs.writeFileSync(`test-reports/create_market_${Date.now()}.json`, JSON.stringify({ tx: hash, marketId, title, optionA, optionB, startTs, endTs }, null, 2))

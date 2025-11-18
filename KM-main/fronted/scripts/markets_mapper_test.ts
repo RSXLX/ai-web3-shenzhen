@@ -1,3 +1,4 @@
+export {}
 const BACKEND_BASE = (process.env.BACKEND_BASE || 'http://localhost:8080/api/v1').replace(/\/+$/, '')
 const FRONTEND_BASE = (process.env.FRONTEND_BASE || 'http://localhost:3000').replace(/\/+$/, '')
 const TEST_MODE = (process.env.TEST_MODE || 'backend').toLowerCase()
