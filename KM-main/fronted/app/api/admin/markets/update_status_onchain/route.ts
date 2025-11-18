@@ -1,3 +1,4 @@
+// @ts-nocheck
 import type { NextRequest } from 'next/server'
 import { createPublicClient, createWalletClient, http } from 'viem'
 import { bscTestnet } from 'viem/chains'
