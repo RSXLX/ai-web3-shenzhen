@@ -24,13 +24,13 @@ Thumbs.db
 # claude 
 
 .claude/
-
 claudedocs/
-
 .trae
 
 
 
 # KMarket specific
-
 .iflow
+
+# 配置项
+server-config/
