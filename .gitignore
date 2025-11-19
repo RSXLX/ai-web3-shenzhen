@@ -22,6 +22,15 @@ Thumbs.db
 .env.*.local
 
 # claude 
+
 .claude/
+
 claudedocs/
+
 .trae
+
+
+
+# KMarket specific
+
+.iflow

@@ -57,7 +57,13 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
             const away = Number(p.away ?? p.away_odds ?? 0);
             return { t: i + 1, ts, home, away };
           });
-          try { console.debug('[postmatch:history]', { used, count: series.length }); } catch {}
+          try {
+            console.debug('[postmatch:history]', { used, count: series.length });
+            if (series.length > 0) {
+              const s0 = series[0];
+              console.debug('[postmatch:history:first]', { ts: s0.ts, home: s0.home, away: s0.away });
+            }
+          } catch {}
           setHistory(series);
         } else {
           setHistory([]);

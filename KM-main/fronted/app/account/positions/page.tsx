@@ -212,10 +212,10 @@ export default function PositionsPage() {
         <div className="flex justify-between items-start mb-3">
           <div>
             <h3 className="font-semibold">
-              {(position.market.home_team ?? (position as any).market?.home_name ?? '主队')} vs {(position.market.away_team ?? (position as any).market?.away_name ?? '客队')}
+              {(position.market?.home_team ?? (position as any).market?.home_name ?? '主队')} vs {(position.market?.away_team ?? (position as any).market?.away_name ?? '客队')}
             </h3>
             <p className="text-sm text-muted-foreground">
-              选择: {position.selected_team === 1 ? (position.market.home_team ?? (position as any).market?.home_name ?? '主队') : (position.market.away_team ?? (position as any).market?.away_name ?? '客队')}
+              选择: {position.selected_team === 1 ? (position.market?.home_team ?? (position as any).market?.home_name ?? '主队') : (position.market?.away_team ?? (position as any).market?.away_name ?? '客队')}
             </p>
           </div>
           <Badge className={STATUS_COLORS[position.status as keyof typeof STATUS_COLORS]}>

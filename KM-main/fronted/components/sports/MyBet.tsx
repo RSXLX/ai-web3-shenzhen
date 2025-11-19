@@ -88,8 +88,10 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
     setError(null);
     
     try {
+      // 构建API请求URL，确保包含fixture_id参数来过滤当前市场
       let url = `/api/positions?wallet_address=${addr}&status=current`;
       
+      // 如果提供了fixtureId，则添加到查询参数中以限制结果为当前比赛
       if (fixtureId) {
         url += `&fixture_id=${fixtureId}`;
       }
@@ -151,7 +153,17 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
         };
       });
 
-      setBets(formattedBets);
+      // 进一步过滤，确保只显示当前比赛的投注（以防后端未正确过滤）
+      let filteredBets = formattedBets;
+      if (fixtureId) {
+        filteredBets = formattedBets.filter(bet => 
+          bet.fixtureId === fixtureId || 
+          bet.matchId === fixtureId || 
+          bet.id === fixtureId
+        );
+      }
+
+      setBets(filteredBets);
     } catch (err: any) {
       setError(err.message);
       console.error('获取投注记录失败:', err);
