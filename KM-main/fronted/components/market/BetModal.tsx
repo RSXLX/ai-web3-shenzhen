@@ -425,7 +425,7 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                     const multiplierBps = Math.round(1 * 10000);
                     const fixtureNumeric = Number(market.id);
                     const marketAddress = Number.isFinite(fixtureNumeric) ? `market_${fixtureNumeric}` : `market_${market.id}`;
-                    const json = await apiClient.post('/api/positions', {
+                    const json = await apiClient.post('/api/v1/compat/positions', {
                       wallet_address: evmAddr || `dev_wallet_${Date.now()}`,
                       fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
                       market_address: marketAddress,
@@ -458,7 +458,7 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                 const marketAddress = Number.isFinite(fixtureNumeric) ? `market_${fixtureNumeric}` : `market_${market.id}`;
                 const unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58() || null;
                 const netPref = uw.activeNetwork || (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
-                const json = await apiClient.post('/api/positions', {
+                const json = await apiClient.post('/api/v1/compat/positions', {
                   wallet_address: unifiedAddr || wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`,
                   fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
                   market_address: marketAddress,
@@ -526,7 +526,7 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                     const fixtureNumeric = Number(market.id);
                     const marketAddress = Number.isFinite(fixtureNumeric) ? `market_${fixtureNumeric}` : `market_${market.id}`;
                     const { apiClient } = await import('@/lib/apiClient');
-                    const json = await apiClient.post('/api/positions', {
+                    const json = await apiClient.post('/api/v1/compat/positions', {
                       wallet_address: walletAddr,
                       fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
                       market_address: marketAddress,

@@ -71,8 +71,11 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
       } catch {}
       const addr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58() || '';
       if (addr) {
-        const list = await apiClient.get('/api/positions', { query: { wallet_address: addr, fixture_id: String(fixtureId), limit: 100 }, timeoutMs: 10000 });
-        const arr = Array.isArray(list?.positions) ? list.positions : [];
+        const list = await apiClient.get(`/api/v1/compat/users/${encodeURIComponent(addr)}/positions`, {
+          query: { fixture_id: String(fixtureId), limit: '100' },
+          timeoutMs: 10000
+        });
+        const arr = Array.isArray(list?.data?.positions || list?.positions) ? (list?.data?.positions || list?.positions) : [];
         setPositions(arr);
       } else {
         setPositions([]);
@@ -94,7 +97,7 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
       setClaiming(orderId);
       console.debug('claim:start', { orderId, wallet: addr });
       const t0 = Date.now();
-      await apiClient.post('/api/positions/claim', { order_id: orderId, wallet_address: addr }, { timeoutMs: 60000 });
+      await apiClient.post('/api/v1/compat/positions/claim', { order_id: orderId, wallet_address: addr }, { timeoutMs: 60000 });
       console.debug('claim:done', { ms: Date.now() - t0, orderId });
       await loadAll();
       alert(t('sports.claim.success'));

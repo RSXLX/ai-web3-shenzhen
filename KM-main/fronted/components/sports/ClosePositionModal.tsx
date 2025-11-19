@@ -119,11 +119,14 @@ export function ClosePositionModal({
       if (!walletAddr) {
         throw new Error('缺少钱包地址（请连接钱包或开启开发模式）');
       }
-      let url = `/api/positions?wallet_address=${encodeURIComponent(walletAddr)}&status=open`;
-      if (fixtureId) url += `&fixture_id=${encodeURIComponent(fixtureId)}`;
-      
       const { apiClient } = await import('@/lib/apiClient');
-      const data = await apiClient.get(url, { timeoutMs: 12000 });
+      const query: Record<string, string> = { status: 'open' };
+      if (fixtureId) query.fixture_id = String(fixtureId);
+
+      const data = await apiClient.get(`/api/v1/compat/users/${encodeURIComponent(walletAddr)}/positions`, {
+        query,
+        timeoutMs: 12000
+      });
       if (!data || data.ok === false) {
         throw new Error(data?.error || '获取持仓数据失败');
       }
@@ -151,7 +154,7 @@ export function ClosePositionModal({
         throw new Error('缺少钱包地址（请连接钱包或开启开发模式）');
       }
       const { apiClient } = await import('@/lib/apiClient');
-      const data = await apiClient.post('/api/positions/close', {
+      const data = await apiClient.post('/api/v1/compat/positions/close', {
         position_id: positionId,
         wallet_address: walletAddr,
         close_price: closePrice ? parseFloat(closePrice) : null,

@@ -88,16 +88,18 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
     setError(null);
     
     try {
-      // 构建API请求URL，确保包含fixture_id参数来过滤当前市场
-      let url = `/api/positions?wallet_address=${addr}&status=current`;
-      
+      const { apiClient } = await import('@/lib/apiClient');
+      const query: Record<string, string> = { status: 'current' };
+
       // 如果提供了fixtureId，则添加到查询参数中以限制结果为当前比赛
       if (fixtureId) {
-        url += `&fixture_id=${fixtureId}`;
+        query.fixture_id = String(fixtureId);
       }
-      
-      const { apiClient } = await import('@/lib/apiClient');
-      const data = await apiClient.get(url, { timeoutMs: 10000 });
+
+      const data = await apiClient.get(`/api/v1/compat/users/${encodeURIComponent(addr)}/positions`, {
+        query,
+        timeoutMs: 10000
+      });
       
       if (!data || data.ok === false) {
         // 如果API失败，使用模拟数据进行测试

@@ -246,7 +246,7 @@ export class EventListener {
     try {
       // 调用开仓API
       const { apiClient } = await import('@/lib/apiClient');
-      const res = await apiClient.post('/api/positions', {
+      const res = await apiClient.post('/api/v1/compat/positions', {
         wallet_address: eventData.user.toString(),
         market_address: eventData.market.toString(),
         selected_team: eventData.team,
@@ -273,15 +273,15 @@ export class EventListener {
     try {
       // 调用后端查询用户持仓，选取该市场的OPEN持仓
       const { apiClient } = await import('@/lib/apiClient');
-      const positionsResp = await apiClient.get('/api/positions', {
+      const userAddr = eventData.user.toString();
+      const positionsResp = await apiClient.get(`/api/v1/compat/users/${encodeURIComponent(userAddr)}/positions`, {
         baseUrl: this.apiBaseUrl,
         query: {
-          wallet_address: eventData.user.toString(),
           market_address: eventData.market.toString(),
           position_type: 'OPEN',
-          status: 1,
-          page: 1,
-          limit: 50,
+          status: '1',
+          page: '1',
+          limit: '50',
         },
         timeoutMs: 10000,
       });
@@ -293,7 +293,7 @@ export class EventListener {
       const positionId = open.id;
 
       // 调用平仓API
-      const res = await apiClient.post('/api/positions/close', {
+      const res = await apiClient.post('/api/v1/compat/positions/close', {
         position_id: positionId,
         wallet_address: eventData.user.toString(),
         close_price: eventData.closePrice,

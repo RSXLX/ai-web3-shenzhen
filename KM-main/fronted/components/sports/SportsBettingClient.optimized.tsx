@@ -180,7 +180,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
         const fixtureNumeric = Number(matchData.matchId);
         const marketAddress = matchData.marketAddress || `market_${String(matchData.matchId).replace(/^market_/i,'').replace(/^0+/,'')}`;
         
-        const json = await apiClient.post('/api/positions', {
+        const json = await apiClient.post('/api/v1/compat/positions', {
           wallet_address: evmAddr || `dev_wallet_${Date.now()}`,
           fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
           market_address: marketAddress,
@@ -216,7 +216,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
         const unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58() || null;
         const netPref = uw.activeNetwork || (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
         
-        const json = await apiClient.post('/api/positions', {
+        const json = await apiClient.post('/api/v1/compat/positions', {
           wallet_address: unifiedAddr || `dev_wallet_${Date.now()}`,
           fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
           market_address: marketAddress,
@@ -293,7 +293,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
         const marketAddress = matchData.marketAddress || `market_${String(matchData.matchId).replace(/^market_/i,'').replace(/^0+/,'')}`;
         const { apiClient } = await import('@/lib/apiClient');
         
-        const json = await apiClient.post('/api/positions', {
+        const json = await apiClient.post('/api/v1/compat/positions', {
           wallet_address: walletAddr,
           fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
           market_address: marketAddress,

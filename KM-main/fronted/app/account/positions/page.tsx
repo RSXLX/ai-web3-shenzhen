@@ -163,7 +163,7 @@ export default function PositionsPage() {
     
     try {
       const { apiClient } = await import('@/lib/apiClient');
-      const data = await apiClient.post('/api/positions/close', {
+      const data = await apiClient.post('/api/v1/compat/positions/close', {
         position_id: positionId,
         wallet_address: walletAddr,
         close_price: closePrice ? parseFloat(closePrice) : null,
