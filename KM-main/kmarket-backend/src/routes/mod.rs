@@ -12,6 +12,7 @@ pub mod admin_orders;
 pub mod admin_users;
 pub mod admin_carousel;
 pub mod admin_audit;
+pub mod admin_onchain;
 pub mod wallet_ledger;
 pub mod payments_x402;
 pub mod wallet_balance;

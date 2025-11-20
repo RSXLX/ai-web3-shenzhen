@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
 use tokio::task::JoinHandle;
-use serde_json::json;
 
 /// Global application state with database connection
 #[derive(Clone)]
@@ -44,27 +43,6 @@ impl AppState {
         ensure_market_columns(&pool).await?;
         // 移除视图依赖：不再在启动时创建 positions_v / sports_fixtures_v 视图
         ensure_default_admin(&pool).await?;
-
-        ensure_rewards_tables(&pool).await?;
-
-        // 启动钱包余额同步任务（可通过环境变量开关和周期控制）
-        if std::env::var("WALLET_BALANCE_SYNC_ENABLED").ok().map(|v| v == "true").unwrap_or(true) {
-            let interval = std::env::var("WALLET_BALANCE_SYNC_INTERVAL_SECS").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(300);
-            let rpc_url = std::env::var("SOLANA_RPC_URL").ok().unwrap_or_else(|| "https://api.devnet.solana.com".to_string());
-            let pool_clone = pool.clone();
-            let handle = tokio::spawn(async move {
-                loop {
-                    if let Err(e) = sync_all_user_wallet_balances(&pool_clone, &rpc_url).await {
-                        tracing::warn!(target: "kmarket_backend", "wallet balance sync failed: {}", e);
-                    }
-                    tokio::time::sleep(Duration::from_secs(interval)).await;
-                }
-            });
-            let mut handles = HashMap::new();
-            handles.insert("wallet_balance_sync".to_string(), handle);
-            let sim_handles = Arc::new(RwLock::new(handles));
-            return Ok(Self { db_pool: pool, live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles, onchain_lock: Arc::new(tokio::sync::Mutex::new(())) });
-        }
 
         Ok(Self { db_pool: pool, live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles: Arc::new(RwLock::new(HashMap::new())), onchain_lock: Arc::new(tokio::sync::Mutex::new(())) })
     }
@@ -330,57 +308,3 @@ async fn ensure_default_admin(pool: &PgPool) -> Result<()> {
     Ok(())
 }
 
-const TOKEN_PROGRAM_ID: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
-
-/// Sync balances for all active users' wallet addresses
-async fn sync_all_user_wallet_balances(pool: &PgPool, rpc_url: &str) -> Result<()> {
-    let rows = sqlx::query("SELECT address FROM users WHERE status = 'active' AND address IS NOT NULL")
-        .fetch_all(pool)
-        .await?;
-    for row in rows {
-        let addr: String = row.try_get("address").unwrap_or_default();
-        if addr.is_empty() { continue; }
-        let _ = sync_wallet_balances_for(pool, rpc_url, &addr).await;
-    }
-    Ok(())
-}
-
-/// Pull balances via RPC and upsert for a single wallet
-async fn sync_wallet_balances_for(pool: &PgPool, rpc_url: &str, wallet: &str) -> Result<()> {
-    let payload = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "getParsedTokenAccountsByOwner",
-        "params": [ wallet, { "programId": TOKEN_PROGRAM_ID }, { "commitment": "confirmed" } ]
-    });
-    let client = reqwest::Client::builder().build()?;
-    let resp = client.post(rpc_url).json(&payload).send().await?;
-    let value = resp.json::<serde_json::Value>().await?;
-    if let Some(arr) = value.get("result").and_then(|r| r.get("value")).and_then(|v| v.as_array()) {
-        for item in arr {
-            let info = item.get("account").and_then(|a| a.get("data")).and_then(|d| d.get("parsed")).and_then(|p| p.get("info"));
-            let mint = info.and_then(|i| i.get("mint")).and_then(|m| m.as_str());
-            let token_amount = info.and_then(|i| i.get("tokenAmount"));
-            let amount = token_amount.and_then(|t| t.get("amount")).and_then(|a| a.as_str());
-            let decimals = token_amount.and_then(|t| t.get("decimals")).and_then(|d| d.as_i64()).unwrap_or(0) as i32;
-            if let (Some(mint), Some(amount)) = (mint, amount) {
-                let _ = sqlx::query(
-                    r#"INSERT INTO wallet_balances (wallet_address, mint, amount_base, decimals, updated_at)
-                        VALUES ($1, $2, $3, $4, NOW())
-                        ON CONFLICT (wallet_address, mint)
-                        DO UPDATE SET amount_base = EXCLUDED.amount_base,
-                                      decimals = EXCLUDED.decimals,
-                                      updated_at = NOW()"#
-                )
-                .bind(wallet)
-                .bind(mint)
-                .bind(amount)
-                .bind(decimals)
-                .execute(pool)
-                .await;
-            }
-        }
-    }
-    tracing::info!(target: "kmarket_backend", "synced balances for wallet: {}", wallet);
-    Ok(())
-}

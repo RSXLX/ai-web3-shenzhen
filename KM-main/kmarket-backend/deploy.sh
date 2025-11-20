@@ -336,7 +336,7 @@ main() {
     check_environment
     check_env_file
     check_database
-    run_migrations
+    # run_migrations
     backup_binary
     build_app
     check_build
