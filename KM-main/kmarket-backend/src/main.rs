@@ -132,6 +132,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/rewards/history", web::get().to(routes::rewards::history))
 
                     .route("/rewards/calendar", web::get().to(routes::rewards::calendar))
+                    .route("/auth/session/exchange", web::post().to(routes::session_exchange::exchange))
                     .route("/admin/auth/login", web::post().to(routes::admin_auth::login))
                     // Admin markets
                     .route("/admin/markets", web::get().to(routes::admin_markets::list_markets))

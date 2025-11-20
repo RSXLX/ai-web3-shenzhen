@@ -5,6 +5,7 @@ import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider'
 import { getRewardsConfig, getRewardsStatus, postRewardsCheckin, postRewardsClaim } from '@/lib/api/rewards'
 import { Button } from '@/components/ui/button'
 import { useChainId } from 'wagmi'
+import { signIn } from 'next-auth/react'
 
 type Cfg = { dailyAmount: number; paused: boolean; network: string }
 
@@ -30,15 +31,18 @@ export default function DailyCheckinCard() {
     if (unified.activeKind !== 'EVM') { unified.ensureConnect('EVM'); throw new Error('请连接 EVM 钱包') }
     const addr = unified.activeAddress
     if (!addr) throw new Error('未检测到钱包地址')
-    const ts = Date.now()
-    const message = `KMARK Daily Check-in ${ts}`
     const w = (globalThis as any).ethereum
     if (!w) throw new Error('未检测到 EVM 提供者')
-    const signature = await w.request({ method: 'personal_sign', params: [message, addr] })
-    const body = { address: addr, signature, message, chain_id: chainId || 97 }
-    const resp = await fetch('/api/auth/wallet/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'include' })
-    const data = await resp.json()
-    if (!resp.ok || !data?.success) throw new Error(data?.error?.message || '登录失败')
+    const nonceResp = await fetch('/api/auth/siwe/nonce')
+    const nonceData = await nonceResp.json()
+    const nonce = nonceData?.nonce
+    const chain = chainId || 97
+    const domain = typeof window !== 'undefined' ? window.location.host : 'localhost:3000'
+    const uri = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'
+    const siwe = { domain, address: addr, statement: 'Sign-In With Ethereum', uri, version: '1', chainId: chain, nonce, expirationTime: new Date(Date.now() + 5 * 60 * 1000).toISOString() }
+    const signature = await w.request({ method: 'personal_sign', params: [JSON.stringify(siwe), addr] })
+    const res = await signIn('credentials', { message: JSON.stringify(siwe), signature, redirect: false })
+    if (!res || (res as any).error) throw new Error('登录失败')
   }
 
   const onCheckinAndClaim = async () => {
