@@ -109,7 +109,7 @@ export async function createNbaMarketAndBindOnchain(
   contractAddress: string;
 }> {
   return client.post(
-    '/admin/onchain/markets/create-nba-and-bind',
+    '/admin/onchain/markets/create-market',
     data,
     {
       timeout: API_CONFIG.TIMEOUT.ONCHAIN * 2, // 三步操作需要更长超时时间

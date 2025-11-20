@@ -272,9 +272,11 @@ export default function AdminMarketsPage() {
                 duration_secs: 180,
               });
 
-              // 结果包含: localId, marketId, txHash, blockNumber, gasUsed, title, optionA, optionB, contractAddress
-              const marketId = BigInt(result.marketId);
-              const addr = result.contractAddress as `0x${string}`;
+              // 🔧 修复: API返回格式为 { success, data: { marketId, ... } }
+              // 需要从data字段中提取实际数据
+              const responseData = (result as any)?.data || result;
+              const marketId = BigInt(responseData.marketId || '0');
+              const addr = responseData.contractAddress as `0x${string}`;
 
               // 计算自动激活时间 (根据后端返回的结果推算start_time)
               const startSec = Math.floor(Date.now() / 1000) + 180; // duration_secs后开始
