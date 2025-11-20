@@ -83,7 +83,8 @@ export default function AdminMarketsPage() {
         status: statusFilter,
         q: qFilter.trim() || undefined,
       });
-      const list = (data?.data || []) as any[];
+      // 🔧 修复：API返回 {data: {items: [], pagination: {}}}
+      const list = (data?.items || []) as any[];
       setItems(list.map((x) => ({
         id: Number(x.id),
         market_id: Number(x.market_id),

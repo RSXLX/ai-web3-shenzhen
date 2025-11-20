@@ -205,9 +205,28 @@ export interface PaginationParams {
 }
 
 /**
- * 分页响应
+ * 分页信息
+ */
+export interface PaginationInfo {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+/**
+ * 分页响应（实际后端返回格式）
  */
 export interface PaginatedResponse<T> {
+  items: T[];
+  pagination: PaginationInfo;
+}
+
+/**
+ * 旧版分页响应（保留兼容性）
+ * @deprecated 使用 PaginatedResponse 代替
+ */
+export interface LegacyPaginatedResponse<T> {
   data: T[];
   total: number;
   page?: number;
