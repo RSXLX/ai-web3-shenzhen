@@ -83,7 +83,7 @@ export default function AdminMarketsPage() {
         status: statusFilter,
         q: qFilter.trim() || undefined,
       });
-      const list = (data?.items || []) as any[];
+      const list = (data?.data || []) as any[];
       setItems(list.map((x) => ({
         id: Number(x.id),
         market_id: Number(x.market_id),
@@ -293,8 +293,8 @@ export default function AdminMarketsPage() {
                 start_time: startSec,
                 end_time: endSec,
               });
-              const predictedId = BigInt(createData?.marketId || '0');
-              const txHash: `0x${string}` = createData?.txHash as `0x${string}`;
+              const predictedId = BigInt(createData?.market_id || '0');
+              const txHash: `0x${string}` = createData?.tx_hash as `0x${string}`;
 
               let marketId: bigint | null = null;
               try {

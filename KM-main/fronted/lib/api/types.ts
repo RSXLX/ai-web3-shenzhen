@@ -34,12 +34,12 @@ export enum SettlementResult {
  */
 export interface CreateMarketOnchainRequest {
   title: string;
-  description: string;
+  description?: string;
   option_a: string;
   option_b: string;
   start_time: number; // Unix timestamp
   end_time: number; // Unix timestamp
-  contract_address: string; // 合约地址
+  contract_address?: string; // 合约地址(可选,后端可从环境变量获取)
 }
 
 /**
@@ -58,7 +58,7 @@ export interface CreateMarketOnchainResponse {
  * 更新市场状态请求
  */
 export interface UpdateMarketStatusOnchainRequest {
-  new_status: MarketStatus;
+  new_status: string; // 'pending' | 'active' | 'settled' | 'cancelled'
   contract_address: string;
 }
 
@@ -160,13 +160,16 @@ export interface AdminLoginResponse {
  */
 export interface Market {
   id: number;
+  market_id?: number; // 业务ID
   title: string;
   description: string;
   option_a: string;
   option_b: string;
-  start_time: number;
-  end_time: number;
-  status: MarketStatus;
+  start_time: string | number; // ISO string from DB or Unix timestamp
+  end_time: string | number;
+  status: string; // 'pending' | 'active' | 'settled' | 'cancelled'
+  odds_home_bps?: number; // 主队赔率(基点)
+  odds_away_bps?: number; // 客队赔率(基点)
   result?: SettlementResult;
   total_bets_a?: number;
   total_bets_b?: number;
@@ -224,10 +227,11 @@ export interface SortParams {
  * 过滤参数
  */
 export interface FilterParams {
-  status?: MarketStatus;
+  status?: string; // 'pending' | 'active' | 'settled' | 'cancelled'
   start_time_from?: number;
   start_time_to?: number;
   end_time_from?: number;
   end_time_to?: number;
   search?: string;
+  q?: string; // 关键词搜索
 }
