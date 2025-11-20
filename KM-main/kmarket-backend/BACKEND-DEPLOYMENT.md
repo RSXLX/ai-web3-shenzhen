@@ -361,6 +361,35 @@ WALLPAPER_DIR=../fronted/lib/wallpapaer
 # JWT 密钥（如果使用）
 # JWT_SECRET=your-very-secure-jwt-secret-key-here
 
+# ==================== 区块链配置 (BSC Testnet) ====================
+
+# 是否启用链上结算
+ONCHAIN_ETH_ENABLED=true
+
+# BSC Testnet RPC URL
+RPC_URL=https://bsc-testnet.nodereal.io/v1/your_api_key
+
+# BSC Testnet Chain ID
+CHAIN_ID=97
+
+# 管理员私钥（用于后端签名链上交易）
+# ⚠️ 重要: 此私钥仅在后端使用,绝不暴露给前端
+# Phase 1+2重构后,所有管理端合约操作使用此私钥在后端签名
+ADMIN_PRIVATE_KEY=0xYOUR_ADMIN_PRIVATE_KEY_HERE
+
+# 最大Gas价格 (wei)
+MAX_GAS_PRICE=20000000000
+
+# Gas限制
+GAS_LIMIT=500000
+
+# ==================== CORS配置 ====================
+
+# 前端域名(生产环境必须设置)
+# 开发环境: 不设置FRONTEND_URL,允许所有源
+# 生产环境: 设置为前端域名
+# FRONTEND_URL=https://your-frontend-domain.com
+
 # ==================== 性能配置 ====================
 
 # 数据库连接池大小（SQLx 默认）
@@ -370,9 +399,25 @@ WALLPAPER_DIR=../fronted/lib/wallpapaer
 ### 开发环境配置 (.env)
 
 ```env
+# 数据库连接
 DATABASE_URL=postgresql://postgres:password@localhost:5432/kmarket
+
+# 服务器地址
 SERVER_ADDR=127.0.0.1:8080
+
+# 日志级别
 RUST_LOG=debug,actix_web=debug,sqlx=debug
+
+# 区块链配置 (BSC Testnet)
+ONCHAIN_ETH_ENABLED=true
+RPC_URL=https://bsc-testnet.nodereal.io/v1/your_api_key
+CHAIN_ID=97
+ADMIN_PRIVATE_KEY=0xYOUR_ADMIN_PRIVATE_KEY_HERE
+MAX_GAS_PRICE=20000000000
+GAS_LIMIT=500000
+
+# CORS (开发环境不设置FRONTEND_URL,允许所有源)
+# FRONTEND_URL=http://localhost:3000
 ```
 
 ### 环境变量优先级

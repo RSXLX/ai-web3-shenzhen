@@ -18,7 +18,17 @@
       "Bash(git commit -m \"$(cat <<''EOF''\nchore: 保存当前工作状态\n\n准备开始前后端分离重构:\n- 架构分析已完成\n- 重构方案已设计\n- 即将开始Phase 1实施\n\n🎯 重构目标:\n1. 前端纯净化 - 移除API Routes\n2. 合约交互权限隔离 - 私钥后端化  \n3. 后端合约模块完善\n\n🤖 Generated with Claude Code\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
       "Bash(rm:*)",
       "Bash(git commit -m \"$(cat <<''EOF''\nchore: 保存当前工作状态,准备前后端分离重构\n\n准备开始前后端分离重构:\n- 架构分析已完成\n- 重构方案已设计\n- 即将开始Phase 1实施\n\n🎯 重构目标:\n1. 前端纯净化 - 移除API Routes\n2. 合约交互权限隔离 - 私钥后端化  \n3. 后端合约模块完善\n\n🤖 Generated with Claude Code\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\")",
-      "Bash(git commit:*)"
+      "Bash(git commit:*)",
+      "Bash(cargo build:*)",
+      "Bash(cargo check:*)",
+      "Bash(npm run build)",
+      "Bash(cargo update:*)",
+      "Bash(cargo test --help:*)",
+      "Bash(find:*)",
+      "Bash(if [ -f .env ])",
+      "Bash(then echo \"✅ .env exists\")",
+      "Bash(else echo \"⚠️ .env file not found, needs creation\")",
+      "Bash(fi:*)"
     ],
     "deny": [],
     "ask": []
