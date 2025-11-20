@@ -11,7 +11,11 @@ use std::sync::Arc;
 abigen!(
     PredictionMarket,
     r"[
+        function createMarket(string title, string description, string optionA, string optionB, uint256 startTime, uint256 endTime) external returns (uint256)
+        function updateMarketStatus(uint256 marketId, uint8 newStatus) external
+        function cancelMarket(uint256 marketId) external
         function settleMarket(uint256 marketId, uint8 result) external
+        function withdrawPlatformFee(uint256 marketId) external
         function getMarket(uint256 marketId) external view returns (tuple(uint256 id, string title, string description, string optionA, string optionB, uint256 startTime, uint256 endTime, uint8 status, uint8 result, uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders, uint256 platformFeeRate, uint256 platformFeeCollected, uint256 createdAt, uint256 settledAt))
     ]"
 );
@@ -19,6 +23,23 @@ abigen!(
 #[derive(Debug, Clone, Copy)]
 #[repr(u8)]
 pub enum SettlementResult { OptionA = 1, OptionB = 2, Draw = 3 }
+
+#[derive(Debug, Clone, Copy)]
+#[repr(u8)]
+pub enum MarketStatus {
+    Pending = 0,
+    Active = 1,
+    Cancelled = 2,
+    Settled = 3,
+}
+
+#[derive(Debug)]
+pub struct CreateMarketReceipt {
+    pub tx_hash: String,
+    pub market_id: u64,
+    pub block_number: u64,
+    pub gas_used: u64,
+}
 
 #[derive(Debug, Clone)]
 pub struct EthConfig {
@@ -76,6 +97,93 @@ impl EthSettlementService {
         let tx = self.contract.settle_market(market_id, result as u8).gas(gas_limit).gas_price(gas_price);
         let pending = tx.send().await.context("Failed to send settle tx")?;
         let receipt = pending.await.context("Transaction failed")?.ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+        Ok(receipt)
+    }
+
+    pub async fn create_market(
+        &self,
+        title: String,
+        description: String,
+        option_a: String,
+        option_b: String,
+        start_time: U256,
+        end_time: U256,
+        gas_limit: U256,
+        gas_price: U256,
+    ) -> Result<CreateMarketReceipt> {
+        let tx = self.contract
+            .create_market(title, description, option_a, option_b, start_time, end_time)
+            .gas(gas_limit)
+            .gas_price(gas_price);
+
+        let pending = tx.send().await.context("Failed to send create market tx")?;
+        let receipt = pending.await.context("Transaction failed")?
+            .ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+
+        // 尝试从返回值获取market_id (createMarket返回uint256)
+        // 注意: 这里需要根据实际合约实现调整
+        let market_id = 0u64; // TODO: 从事件或返回值解析market_id
+
+        Ok(CreateMarketReceipt {
+            tx_hash: format!("{:?}", receipt.transaction_hash),
+            market_id,
+            block_number: receipt.block_number.map(|b| b.as_u64()).unwrap_or(0),
+            gas_used: receipt.gas_used.map(|g| g.as_u64()).unwrap_or(0),
+        })
+    }
+
+    pub async fn update_market_status(
+        &self,
+        market_id: U256,
+        new_status: MarketStatus,
+        gas_limit: U256,
+        gas_price: U256,
+    ) -> Result<TransactionReceipt> {
+        let tx = self.contract
+            .update_market_status(market_id, new_status as u8)
+            .gas(gas_limit)
+            .gas_price(gas_price);
+
+        let pending = tx.send().await.context("Failed to send update status tx")?;
+        let receipt = pending.await.context("Transaction failed")?
+            .ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+
+        Ok(receipt)
+    }
+
+    pub async fn cancel_market(
+        &self,
+        market_id: U256,
+        gas_limit: U256,
+        gas_price: U256,
+    ) -> Result<TransactionReceipt> {
+        let tx = self.contract
+            .cancel_market(market_id)
+            .gas(gas_limit)
+            .gas_price(gas_price);
+
+        let pending = tx.send().await.context("Failed to send cancel tx")?;
+        let receipt = pending.await.context("Transaction failed")?
+            .ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+
+        Ok(receipt)
+    }
+
+    pub async fn withdraw_platform_fee(
+        &self,
+        market_id: U256,
+        gas_limit: U256,
+        gas_price: U256,
+    ) -> Result<TransactionReceipt> {
+        let tx = self.contract
+            .withdraw_platform_fee(market_id)
+            .gas(gas_limit)
+            .gas_price(gas_price);
+
+        let pending = tx.send().await.context("Failed to send withdraw fee tx")?;
+        let receipt = pending.await.context("Transaction failed")?
+            .ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+
         Ok(receipt)
     }
 }

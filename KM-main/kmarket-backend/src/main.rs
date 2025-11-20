@@ -38,12 +38,34 @@ async fn main() -> std::io::Result<()> {
         .unwrap_or_else(|_| "../fronted/lib/wallpapaer".to_string());
 
     let _risk = risk_daemon::spawn_risk_daemon(app_state.clone());
+
+    // CORS配置: 支持通过FRONTEND_URL环境变量指定前端域名
+    // 开发环境可以不设置FRONTEND_URL,默认允许所有源
+    let frontend_url = std::env::var("FRONTEND_URL").ok();
+
     HttpServer::new(move || {
-        let cors = Cors::default()
-            .allow_any_origin()
-            .allow_any_method()
-            .allow_any_header()
-            .max_age(3600);
+        let cors = if let Some(ref url) = frontend_url {
+            // 生产环境: 仅允许指定的前端域名
+            tracing::info!("CORS configured for frontend: {}", url);
+            Cors::default()
+                .allowed_origin(url)
+                .allowed_methods(vec!["GET", "POST", "PUT", "DELETE", "OPTIONS"])
+                .allowed_headers(vec![
+                    actix_web::http::header::AUTHORIZATION,
+                    actix_web::http::header::CONTENT_TYPE,
+                    actix_web::http::header::ACCEPT,
+                ])
+                .supports_credentials()
+                .max_age(3600)
+        } else {
+            // 开发环境: 允许所有源
+            tracing::info!("CORS configured for development (allow any origin)");
+            Cors::default()
+                .allow_any_origin()
+                .allow_any_method()
+                .allow_any_header()
+                .max_age(3600)
+        };
 
         App::new()
             .app_data(web::Data::new(app_state.clone()))
@@ -108,6 +130,11 @@ async fn main() -> std::io::Result<()> {
                     .route("/admin/markets/{id}/bind_onchain", web::post().to(routes::admin_markets::bind_onchain))
                     .route("/admin/markets/binding-suggestions", web::get().to(routes::admin_markets::binding_suggestions))
                     .route("/admin/markets/{id}/onchain-settle-retry", web::post().to(routes::admin_markets::onchain_settle_retry))
+                    // Admin onchain operations
+                    .route("/admin/onchain/markets/create", web::post().to(routes::admin_onchain::create_market_onchain))
+                    .route("/admin/onchain/markets/{id}/status", web::put().to(routes::admin_onchain::update_market_status_onchain))
+                    .route("/admin/onchain/markets/{id}/cancel", web::post().to(routes::admin_onchain::cancel_market_onchain))
+                    .route("/admin/onchain/markets/{id}/withdraw-fee", web::post().to(routes::admin_onchain::withdraw_platform_fee_onchain))
                     // Admin NBA import
                     .route("/admin/nba/teams/import", web::post().to(routes::admin_nba::import_teams))
                     .route("/admin/nba/players/import", web::post().to(routes::admin_nba::import_players))
