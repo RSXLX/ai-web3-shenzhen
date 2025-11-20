@@ -1,10 +1,11 @@
 use actix_web::{web, HttpRequest, HttpResponse, Result};
 use serde::Deserialize;
 use ethers::types::U256;
+use sqlx::Row;
 
 use crate::state::AppState;
 use crate::utils::response::ApiResponse;
-use crate::onchain::eth::{EthConfig, EthSettlementService, MarketStatus};
+use crate::onchain::eth::{EthConfig, EthSettlementService, MarketStatus, SettlementResult};
 
 // ========== 创建市场 (上链) ==========
 #[derive(Deserialize)]
