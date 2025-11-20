@@ -77,14 +77,14 @@ export default function AdminMarketsPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await adminApi.markets.list({
+      const response = await adminApi.markets.list({
         page,
         limit: pageSize,
         status: statusFilter,
         q: qFilter.trim() || undefined,
       });
-      // 🔧 修复：API返回 {data: {items: [], pagination: {}}}
-      const list = (data?.items || []) as any[];
+      // 🔧 修复：API返回 {success: true, data: {items: [], pagination: {}}}
+      const list = (response?.data?.items || []) as any[];
       setItems(list.map((x) => ({
         id: Number(x.id),
         market_id: Number(x.market_id),

@@ -23,6 +23,7 @@ import type {
   Market,
   MarketStatus,
   // 通用
+  ApiResponse,
   PaginatedResponse,
   PaginationParams,
   FilterParams,
@@ -168,8 +169,8 @@ export async function withdrawPlatformFee(
  */
 export async function getMarkets(
   params?: PaginationParams & FilterParams & SortParams
-): Promise<PaginatedResponse<Market>> {
-  return client.get<PaginatedResponse<Market>>('/admin/markets', params);
+): Promise<ApiResponse<PaginatedResponse<Market>>> {
+  return client.get<ApiResponse<PaginatedResponse<Market>>>('/admin/markets', params);
 }
 
 /**
