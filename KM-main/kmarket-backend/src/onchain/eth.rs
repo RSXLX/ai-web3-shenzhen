@@ -111,14 +111,26 @@ impl EthSettlementService {
         gas_limit: U256,
         gas_price: U256,
     ) -> Result<CreateMarketReceipt> {
+        tracing::info!(target: "kmarket_backend",
+            "[eth.rs] Building createMarket transaction: title='{}', start_time={}, end_time={}, gas_limit={}, gas_price={}",
+            title, start_time, end_time, gas_limit, gas_price);
+
         let tx = self.contract
-            .create_market(title, description, option_a, option_b, start_time, end_time)
+            .create_market(title.clone(), description.clone(), option_a.clone(), option_b.clone(), start_time, end_time)
             .gas(gas_limit)
             .gas_price(gas_price);
 
+        tracing::info!(target: "kmarket_backend", "[eth.rs] Sending transaction to network...");
+
         let pending = tx.send().await.context("Failed to send create market tx")?;
+
+        tracing::info!(target: "kmarket_backend", "[eth.rs] Transaction sent! Waiting for confirmation...");
+
         let receipt = pending.await.context("Transaction failed")?
             .ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+
+        tracing::info!(target: "kmarket_backend", "[eth.rs] Transaction confirmed! tx_hash={:?}, block={:?}, gas_used={:?}",
+            receipt.transaction_hash, receipt.block_number, receipt.gas_used);
 
         // 尝试从返回值获取market_id (createMarket返回uint256)
         // 注意: 这里需要根据实际合约实现调整

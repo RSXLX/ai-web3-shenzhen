@@ -23,13 +23,19 @@ pub async fn create_market_onchain(
     state: web::Data<AppState>,
     payload: web::Json<CreateMarketOnchainPayload>
 ) -> Result<HttpResponse> {
+    tracing::info!(target: "kmarket_backend", "========== CREATE MARKET ONCHAIN START ==========");
+
     // 1. 验证管理员身份
     let admin_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    tracing::info!(target: "kmarket_backend", "Admin ID: {}", admin_id);
 
     let p = payload.into_inner();
+    tracing::info!(target: "kmarket_backend", "Request payload: title='{}', option_a='{}', option_b='{}', start_time={}, end_time={}",
+        p.title, p.option_a, p.option_b, p.start_time, p.end_time);
 
     // 2. 参数验证
     if p.end_time <= p.start_time {
+        tracing::error!(target: "kmarket_backend", "Invalid time: end_time ({}) <= start_time ({})", p.end_time, p.start_time);
         return Ok(HttpResponse::BadRequest().json(
             ApiResponse::<()>::error("invalid_time", "end_time must be after start_time")
         ));
@@ -40,8 +46,10 @@ pub async fn create_market_onchain(
         .ok()
         .map(|v| v == "true")
         .unwrap_or(false);
+    tracing::info!(target: "kmarket_backend", "ONCHAIN_ETH_ENABLED: {}", onchain_enabled);
 
     if !onchain_enabled {
+        tracing::error!(target: "kmarket_backend", "Onchain disabled in env");
         return Ok(HttpResponse::BadRequest().json(
             ApiResponse::<()>::error("onchain_disabled", "ONCHAIN_ETH_ENABLED is not true")
         ));
@@ -50,18 +58,33 @@ pub async fn create_market_onchain(
     // 4. 获取合约地址
     let contract_addr = std::env::var("CONTRACT_ADDRESS")
         .map_err(|_| actix_web::error::ErrorInternalServerError("CONTRACT_ADDRESS not found"))?;
+    tracing::info!(target: "kmarket_backend", "CONTRACT_ADDRESS: {}", contract_addr);
 
     // 5. 加载配置(包含ADMIN_PRIVATE_KEY)
+    tracing::info!(target: "kmarket_backend", "Loading EthConfig...");
     let cfg = EthConfig::from_env_for(&contract_addr)
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        .map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "Failed to load EthConfig: {:?}", e);
+            actix_web::error::ErrorInternalServerError(e)
+        })?;
+    tracing::info!(target: "kmarket_backend", "EthConfig loaded: rpc_url={}, chain_id={}, gas_limit={}, max_gas_price={}",
+        cfg.rpc_url, cfg.chain_id, cfg.gas_limit, cfg.max_gas_price);
 
     // 6. 创建合约服务
+    tracing::info!(target: "kmarket_backend", "Creating EthSettlementService...");
     let svc = EthSettlementService::new(cfg.clone()).await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        .map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "Failed to create EthSettlementService: {:?}", e);
+            actix_web::error::ErrorInternalServerError(e)
+        })?;
+    tracing::info!(target: "kmarket_backend", "EthSettlementService created successfully");
 
     // 7. 调用合约创建市场
     let start_time_u256 = U256::from(p.start_time as u64);
     let end_time_u256 = U256::from(p.end_time as u64);
+
+    tracing::info!(target: "kmarket_backend", "Calling contract createMarket with gas_limit={}, max_gas_price={}...",
+        cfg.gas_limit, cfg.max_gas_price);
 
     let receipt = svc.create_market(
         p.title.clone(),
@@ -72,7 +95,13 @@ pub async fn create_market_onchain(
         end_time_u256,
         cfg.gas_limit,
         cfg.max_gas_price
-    ).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    ).await.map_err(|e| {
+        tracing::error!(target: "kmarket_backend", "Failed to create market on chain: {:?}", e);
+        actix_web::error::ErrorInternalServerError(format!("Failed to create market: {:?}", e))
+    })?;
+
+    tracing::info!(target: "kmarket_backend", "Market created on chain! tx_hash={}, market_id={}, block={}, gas_used={}",
+        receipt.tx_hash, receipt.market_id, receipt.block_number, receipt.gas_used);
 
     // 8. 保存到数据库
     let market_id = receipt.market_id as i64;
