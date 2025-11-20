@@ -294,8 +294,11 @@ export default function AdminMarketsPage() {
                 start_time: startSec,
                 end_time: endSec,
               });
-              const predictedId = BigInt(createData?.market_id || '0');
-              const txHash: `0x${string}` = createData?.tx_hash as `0x${string}`;
+              // 🔧 修复: 后端返回格式为 { success, data: { marketId, txHash, ... } }
+              // 字段名是驼峰 marketId, 不是下划线 market_id
+              const responseData = (createData as any)?.data || createData;
+              const predictedId = BigInt(responseData?.marketId || '0');
+              const txHash: `0x${string}` = responseData?.txHash as `0x${string}`;
 
               let marketId: bigint | null = null;
               try {
