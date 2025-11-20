@@ -102,6 +102,26 @@ export async function updateMarketStatusOnchain(
 }
 
 /**
+ * 结算链上市场
+ *
+ * @param marketId - 市场ID
+ * @param data - 结算请求数据 (result: 1=OptionA, 2=OptionB, 3=Draw)
+ * @security 需要JWT认证,后端使用ADMIN_PRIVATE_KEY签名交易
+ */
+export async function settleMarketOnchain(
+  marketId: number,
+  data: { result: number; contract_address: string }
+): Promise<{ success: boolean; tx_hash: string; block_number: number; gas_used: number }> {
+  return client.post(
+    `/admin/onchain/markets/${marketId}/settle`,
+    data,
+    {
+      timeout: API_CONFIG.TIMEOUT.ONCHAIN,
+    }
+  );
+}
+
+/**
  * 取消链上市场
  *
  * @param marketId - 市场ID
@@ -368,6 +388,7 @@ export const adminApi = {
   onchain: {
     createMarket: createMarketOnchain,
     updateMarketStatus: updateMarketStatusOnchain,
+    settleMarket: settleMarketOnchain,
     cancelMarket: cancelMarketOnchain,
     withdrawPlatformFee,
   },

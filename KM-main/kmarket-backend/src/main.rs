@@ -133,6 +133,7 @@ async fn main() -> std::io::Result<()> {
                     // Admin onchain operations
                     .route("/admin/onchain/markets/create", web::post().to(routes::admin_onchain::create_market_onchain))
                     .route("/admin/onchain/markets/{id}/status", web::put().to(routes::admin_onchain::update_market_status_onchain))
+                    .route("/admin/onchain/markets/{id}/settle", web::post().to(routes::admin_onchain::settle_market_onchain))
                     .route("/admin/onchain/markets/{id}/cancel", web::post().to(routes::admin_onchain::cancel_market_onchain))
                     .route("/admin/onchain/markets/{id}/withdraw-fee", web::post().to(routes::admin_onchain::withdraw_platform_fee_onchain))
                     // Admin NBA import

@@ -326,3 +326,94 @@ pub async fn withdraw_platform_fee_onchain(
         "txHash": format!("{:?}", receipt.transaction_hash)
     }))))
 }
+
+// ========== 结算市场 (上链) ==========
+#[derive(Debug, serde::Deserialize)]
+pub struct SettleMarketOnchainPayload {
+    pub result: u8,  // 1=OptionA, 2=OptionB, 3=Draw
+}
+
+pub async fn settle_market_onchain(
+    req: HttpRequest,
+    state: web::Data<AppState>,
+    path: web::Path<i64>,
+    payload: web::Json<SettleMarketOnchainPayload>
+) -> Result<HttpResponse> {
+    let admin_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let market_db_id = path.into_inner();
+
+    // 验证result参数
+    if payload.result < 1 || payload.result > 3 {
+        return Ok(HttpResponse::BadRequest().json(
+            ApiResponse::<()>::error("invalid_result", "result must be 1(OptionA), 2(OptionB), or 3(Draw)")
+        ));
+    }
+
+    // 获取市场信息
+    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+        .bind(market_db_id)
+        .fetch_optional(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    let Some(r) = row else {
+        return Ok(HttpResponse::NotFound().json(
+            ApiResponse::<()>::error("market_not_found", "")
+        ));
+    };
+
+    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let contract_addr: String = r.try_get("market_address").unwrap_or_default();
+
+    // 调用合约
+    let cfg = EthConfig::from_env_for(&contract_addr)
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let svc = EthSettlementService::new(cfg.clone()).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 将result转换为SettlementResult枚举
+    let settlement_result = match payload.result {
+        1 => SettlementResult::OptionA,
+        2 => SettlementResult::OptionB,
+        3 => SettlementResult::Draw,
+        _ => return Ok(HttpResponse::BadRequest().json(
+            ApiResponse::<()>::error("invalid_result", "result must be 1, 2, or 3")
+        )),
+    };
+
+    let receipt = svc.settle(
+        U256::from(market_id as u64),
+        settlement_result,
+        cfg.gas_limit,
+        cfg.max_gas_price
+    ).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 更新数据库
+    let _ = sqlx::query("UPDATE markets SET status = 'settled', winning_option = $1 WHERE id = $2")
+        .bind(payload.result as i32)
+        .bind(market_db_id)
+        .execute(&state.db_pool)
+        .await;
+
+    // 审计日志
+    let _ = sqlx::query(
+        "INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json)
+         VALUES ($1, $2, $3, $4, $5)"
+    )
+    .bind(admin_id)
+    .bind("admin.onchain_settle_market")
+    .bind("markets")
+    .bind(market_db_id)
+    .bind(serde_json::json!({
+        "tx_hash": format!("{:?}", receipt.transaction_hash),
+        "result": payload.result
+    }))
+    .execute(&state.db_pool)
+    .await;
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "txHash": format!("{:?}", receipt.transaction_hash),
+        "status": "settled",
+        "result": payload.result
+    }))))
+}
