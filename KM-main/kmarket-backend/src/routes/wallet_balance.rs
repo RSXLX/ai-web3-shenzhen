@@ -4,6 +4,7 @@ use crate::state::AppState;
 use crate::utils::response::ApiResponse;
 use serde_json::json;
 use sqlx::Row;
+use std::time::Duration;
 
 #[derive(Deserialize, Serialize)]
 pub struct MintBalanceItem {
@@ -81,7 +82,7 @@ pub async fn pull_wallet_balances(
     });
 
     let mut balances: Vec<MintBalanceItem> = Vec::new();
-    if let Ok(client) = reqwest::Client::builder().build() {
+    if let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(8)).build() {
         let resp = client.post(&rpc_url).json(&payload).send().await
             .map_err(|e| actix_web::error::ErrorBadGateway(e))?;
         let value = resp.json::<serde_json::Value>().await
@@ -195,7 +196,7 @@ pub async fn pull_wallet_balances_evm(
     let input = body.into_inner();
     if input.wallet.trim().is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("INVALID_ARGS", "wallet required"))); }
     let rpc_url = std::env::var("EVM_RPC_URL").ok().unwrap_or_else(|| "https://cloudflare-eth.com".to_string());
-    let client = reqwest::Client::builder().build().map_err(|e| actix_web::error::ErrorBadGateway(e))?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(8)).build().map_err(|e| actix_web::error::ErrorBadGateway(e))?;
     let mut balances: Vec<MintBalanceItem> = Vec::new();
     let payload_eth = json!({"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":[input.wallet,"latest"]});
     let resp_eth = client.post(&rpc_url).json(&payload_eth).send().await.map_err(|e| actix_web::error::ErrorBadGateway(e))?;

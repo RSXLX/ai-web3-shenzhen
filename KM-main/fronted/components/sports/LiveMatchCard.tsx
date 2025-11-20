@@ -46,6 +46,7 @@ export type LiveMatch = {
   attendance?: number;
   temperature?: number;
   weather?: string;
+  oddsHistory?: { ts: number; home: number; away: number }[];
 };
 
 export function LiveMatchCard({ match, onOpen }: { match: LiveMatch; onOpen?: (m: LiveMatch) => void }) {

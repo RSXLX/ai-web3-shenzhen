@@ -103,6 +103,7 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
   // Authorization passthrough via env if present
   const token = process.env.NEXT_PUBLIC_API_TOKEN;
   if (token && !headers['authorization']) headers['authorization'] = `Bearer ${token}`;
+  
 
   const controller = new AbortController();
   const timeoutMs = opts.timeoutMs ?? 10000;

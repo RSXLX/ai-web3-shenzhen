@@ -63,6 +63,9 @@ export async function POST(req: NextRequest) {
     if (pos.status !== 2) { // 2 => settled in positions_v
       return NextResponse.json({ ok: false, error: 'POSITION_NOT_SETTLED' }, { status: 400 });
     }
+    if (pos.is_claimed === true) {
+      return NextResponse.json({ ok: false, error: 'ALREADY_CLAIMED' }, { status: 409 });
+    }
 
     const payoutNum = typeof pos.close_price === 'number' ? pos.close_price : Number(pos.close_price || 0);
     const rate = Number(process.env.BSC_PAYOUT_RATE || process.env.NEXT_PUBLIC_PAYOUT_SOL_RATE || '0.01');

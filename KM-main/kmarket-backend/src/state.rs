@@ -16,6 +16,7 @@ pub struct AppState {
     pub db_pool: PgPool,
     pub live_channels: Arc<RwLock<HashMap<String, broadcast::Sender<String>>>>,
     pub sim_handles: Arc<RwLock<HashMap<String, JoinHandle<()>>>>,
+    pub onchain_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl AppState {
@@ -44,6 +45,8 @@ impl AppState {
         // 移除视图依赖：不再在启动时创建 positions_v / sports_fixtures_v 视图
         ensure_default_admin(&pool).await?;
 
+        ensure_rewards_tables(&pool).await?;
+
         // 启动钱包余额同步任务（可通过环境变量开关和周期控制）
         if std::env::var("WALLET_BALANCE_SYNC_ENABLED").ok().map(|v| v == "true").unwrap_or(true) {
             let interval = std::env::var("WALLET_BALANCE_SYNC_INTERVAL_SECS").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(300);
@@ -60,10 +63,10 @@ impl AppState {
             let mut handles = HashMap::new();
             handles.insert("wallet_balance_sync".to_string(), handle);
             let sim_handles = Arc::new(RwLock::new(handles));
-            return Ok(Self { db_pool: pool, live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles });
+            return Ok(Self { db_pool: pool, live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles, onchain_lock: Arc::new(tokio::sync::Mutex::new(())) });
         }
 
-        Ok(Self { db_pool: pool, live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles: Arc::new(RwLock::new(HashMap::new())) })
+        Ok(Self { db_pool: pool, live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles: Arc::new(RwLock::new(HashMap::new())), onchain_lock: Arc::new(tokio::sync::Mutex::new(())) })
     }
 }
 
@@ -263,6 +266,38 @@ async fn ensure_market_columns(pool: &PgPool) -> Result<()> {
     let _ = sqlx::query("UPDATE markets SET close_time = end_time WHERE close_time IS NULL AND end_time IS NOT NULL").execute(pool).await;
     // Ensure index on markets(market_id) for numeric lookups
     let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_markets_market_id ON markets(market_id)").execute(pool).await;
+    Ok(())
+}
+
+async fn ensure_rewards_tables(pool: &PgPool) -> Result<()> {
+    let _ = sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS daily_checkins (
+            id BIGSERIAL PRIMARY KEY,
+            address VARCHAR(128) NOT NULL,
+            date_utc DATE NOT NULL,
+            status VARCHAR(32) NOT NULL DEFAULT 'checked',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE(address, date_utc)
+        )"#
+    ).execute(pool).await;
+
+    let _ = sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS claims (
+            id BIGSERIAL PRIMARY KEY,
+            checkin_id BIGINT,
+            address VARCHAR(128) NOT NULL,
+            amount_wei NUMERIC(78,0) NOT NULL,
+            network VARCHAR(32) NOT NULL,
+            tx_hash VARCHAR(128),
+            status VARCHAR(32) NOT NULL DEFAULT 'pending',
+            error TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ
+        )"#
+    ).execute(pool).await;
+
+    let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_daily_checkins_addr_date ON daily_checkins(address, date_utc)").execute(pool).await;
+    let _ = sqlx::query("CREATE INDEX IF NOT EXISTS idx_claims_addr_created ON claims(address, created_at)").execute(pool).await;
     Ok(())
 }
 

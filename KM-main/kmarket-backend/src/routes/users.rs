@@ -13,7 +13,7 @@ pub struct CreateUserBody {
 
 pub async fn create_user(state: web::Data<AppState>, body: web::Json<CreateUserBody>) -> Result<HttpResponse> {
     let repo = UserRepository::new(state.db_pool.clone());
-    let user = repo.create(CreateUserRequest { address: body.address.clone(), username: body.username.clone(), email: body.email.clone(), password_hash: None, salt: None, status: Some("active".into()) })
+    let user = repo.create(CreateUserRequest { address: body.address.clone(), username: body.username.clone(), email: body.email.clone(), password_hash: None, salt: None, status: Some("active".into()), twitter_username: None, social_connections: None })
         .await
         .map_err(|e| actix_web::error::ErrorBadRequest(e))?;
     Ok(HttpResponse::Ok().json(ApiResponse::success(user)))
@@ -56,7 +56,7 @@ pub async fn delete_user(state: web::Data<AppState>, path: web::Path<UserPath>) 
 pub struct AddressPath { pub address: String }
 
 #[derive(Deserialize)]
-pub struct UpdateProfileBody { pub expected_version: i32, pub username: Option<String>, pub email: Option<String> }
+pub struct UpdateProfileBody { pub expected_version: i32, pub username: Option<String>, pub email: Option<String>, pub twitter_username: Option<String> }
 
 pub async fn get_user_profile(state: web::Data<AppState>, path: web::Path<AddressPath>) -> Result<HttpResponse> {
     let repo = UserRepository::new(state.db_pool.clone());
@@ -77,7 +77,7 @@ pub async fn update_user_profile(state: web::Data<AppState>, path: web::Path<Add
     let existing = repo.find_by_address(&addr).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     if let Some(u) = existing {
         if u.version != expected { return Ok(HttpResponse::Conflict().json(ApiResponse::<()> ::error("VERSION_CONFLICT", "version mismatch"))); }
-        let updated = repo.update_profile_with_version_by_address(&addr, expected, body.username.clone(), body.email.clone())
+        let updated = repo.update_profile_with_version_by_address(&addr, expected, body.username.clone(), body.email.clone(), body.twitter_username.clone())
             .await
             .map_err(|e| actix_web::error::ErrorConflict(e))?;
         return Ok(HttpResponse::Ok().json(ApiResponse::success(updated)));
@@ -85,9 +85,25 @@ pub async fn update_user_profile(state: web::Data<AppState>, path: web::Path<Add
         if expected != 0 {
             return Ok(HttpResponse::NotFound().json(ApiResponse::<()> ::error("NOT_FOUND", "user not found")));
         }
-        let created = repo.create(CreateUserRequest { address: addr, username: body.username.clone(), email: body.email.clone(), password_hash: None, salt: None, status: Some("active".into()) })
+        let created = repo.create(CreateUserRequest { address: addr, username: body.username.clone(), email: body.email.clone(), password_hash: None, salt: None, status: Some("active".into()), twitter_username: body.twitter_username.clone(), social_connections: None })
             .await
             .map_err(|e| actix_web::error::ErrorBadRequest(e))?;
         return Ok(HttpResponse::Ok().json(ApiResponse::success(created)));
+    }
+}
+
+pub async fn disconnect_twitter(state: web::Data<AppState>, path: web::Path<AddressPath>) -> Result<HttpResponse> {
+    let repo = UserRepository::new(state.db_pool.clone());
+    let addr = path.address.clone();
+    
+    // Update user profile with null twitter_username
+    let existing = repo.find_by_address(&addr).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    if let Some(u) = existing {
+        let updated = repo.update_profile_with_version_by_address(&addr, u.version, None, None, None)
+            .await
+            .map_err(|e| actix_web::error::ErrorConflict(e))?;
+        return Ok(HttpResponse::Ok().json(ApiResponse::success(updated)));
+    } else {
+        return Ok(HttpResponse::NotFound().json(ApiResponse::<()> ::error("NOT_FOUND", "user not found")));
     }
 }

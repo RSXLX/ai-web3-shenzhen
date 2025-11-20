@@ -3,7 +3,20 @@ import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
 function getBackendBase() {
-  return process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1'
+  const base = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1'
+  return base.replace(/\/$/, '')
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit & { timeoutMs?: number } = {}) {
+  const { timeoutMs = 8000, ...rest } = init
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const resp = await fetch(url, { ...rest, signal: controller.signal })
+    return resp
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -15,7 +28,7 @@ export async function GET(req: NextRequest) {
     }
 
     const base = getBackendBase()
-    const resp = await fetch(`${base}/leaderboard/${encodeURIComponent(walletAddress)}`, { cache: 'no-store' })
+    const resp = await fetchWithTimeout(`${base}/leaderboard/${encodeURIComponent(walletAddress)}`, { cache: 'no-store', timeoutMs: 8000 })
     const ct = resp.headers.get('content-type') || ''
     let raw: any = null
     try {

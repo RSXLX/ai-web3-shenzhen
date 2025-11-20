@@ -31,7 +31,7 @@ SELECT
     o.gateway AS gateway,
     o.payment_intent_id AS payment_intent_id,
     o.gateway_tx_id AS gateway_tx_id,
-    FALSE AS is_claimed,
+    o.is_claimed AS is_claimed,
     COALESCE(o.close_pnl, 0)::NUMERIC AS pnl,
     0::NUMERIC AS fee_paid,
     o.close_price,

@@ -13,17 +13,19 @@ impl UserRepository {
         if req.address.trim().is_empty() { return Err(DataAccessError::InvalidArgument("address".into())); }
         let rec = sqlx::query_as::<_, User>(
             r#"
-            INSERT INTO users (address, username, email, password_hash, salt, status)
-            VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'active'))
-            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at
+            INSERT INTO users (address, username, email, password_hash, salt, status, twitter_username, social_connections)
+            VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'active'), $7, $8)
+            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
             "#
         )
-        .bind(req.address)
+        .bind(normalize_address(&req.address))
         .bind(req.username)
         .bind(req.email)
         .bind(req.password_hash)
         .bind(req.salt)
         .bind(req.status)
+        .bind(req.twitter_username)
+        .bind(&req.social_connections)
         .fetch_one(&self.db_pool)
         .await
         .map_err(translate_sqlx_error)?;
@@ -34,7 +36,7 @@ impl UserRepository {
         if address.trim().is_empty() { return Err(DataAccessError::InvalidArgument("address".into())); }
         let rec = sqlx::query_as::<_, User>(
             r#"
-            SELECT id, address, username, email, password_hash, salt, status, version, created_at, updated_at
+            SELECT id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
             FROM users WHERE address = $1
             "#
         )
@@ -51,7 +53,7 @@ impl UserRepository {
             r#"
             UPDATE users SET email = $1, version = version + 1
             WHERE id = $2 AND version = $3
-            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at
+            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
             "#
         )
         .bind(new_email)
@@ -70,6 +72,7 @@ impl UserRepository {
         expected_version: i32,
         new_username: Option<String>,
         new_email: Option<String>,
+        twitter_username: Option<String>,
     ) -> Result<User, DataAccessError> {
         if address.trim().is_empty() { return Err(DataAccessError::InvalidArgument("address".into())); }
         let rec = sqlx::query_as::<_, User>(
@@ -77,13 +80,15 @@ impl UserRepository {
             UPDATE users SET
                 username = COALESCE($1, username),
                 email = COALESCE($2, email),
+                twitter_username = COALESCE($3, twitter_username),
                 version = version + 1
-            WHERE address = $3 AND version = $4
-            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at
+            WHERE address = $4 AND version = $5
+            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
             "#
         )
         .bind(new_username)
         .bind(new_email)
+        .bind(twitter_username)
         .bind(address)
         .bind(expected_version)
         .fetch_optional(&self.db_pool)
@@ -115,4 +120,28 @@ pub struct CreateUserRequest {
     pub password_hash: Option<String>,
     pub salt: Option<String>,
     pub status: Option<String>,
+    pub twitter_username: Option<String>,
+    pub social_connections: Option<serde_json::Value>,
 }
+
+impl UserRepository {
+    pub async fn get_or_create_by_address(&self, address: &str) -> Result<User, DataAccessError> {
+        if address.trim().is_empty() { return Err(DataAccessError::InvalidArgument("address".into())); }
+        let addr = normalize_address(address);
+        let rec = sqlx::query_as::<_, User>(
+            r#"
+            INSERT INTO users (address, status)
+            VALUES ($1, 'active')
+            ON CONFLICT (address) DO UPDATE SET updated_at = NOW()
+            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
+            "#
+        )
+        .bind(addr)
+        .fetch_one(&self.db_pool)
+        .await
+        .map_err(translate_sqlx_error)?;
+        Ok(rec)
+    }
+}
+
+fn normalize_address(addr: &str) -> String { addr.trim().to_ascii_lowercase() }

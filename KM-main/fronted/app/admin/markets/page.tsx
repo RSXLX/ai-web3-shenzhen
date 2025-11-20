@@ -11,6 +11,7 @@ import { useSimpleTranslation } from '@/lib/i18n-simple';
 import { getActivePublicClient, getPredictionMarketContract, predictionMarketAbi, getWalletClient } from '@/lib/web3';
 import { getEnvAddresses } from '@/lib/evm';
 import { decodeEventLog, decodeErrorResult } from 'viem';
+import { getNetwork, getExplorerTxUrl } from '@/lib/explorer';
 import {
   Select,
   SelectContent,
@@ -34,6 +35,7 @@ type MarketItem = {
 
 export default function AdminMarketsPage() {
   const { t } = useSimpleTranslation();
+  const adminMode = process.env.NEXT_PUBLIC_ADMIN_ONCHAIN_MODE || 'wallet';
   const [items, setItems] = useState<MarketItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +73,7 @@ export default function AdminMarketsPage() {
     bind_contract_address: ''
   });
   const [chainBusy, setChainBusy] = useState(false);
+  const [lastTx, setLastTx] = useState<{ hash?: string; blockNumber?: string; confirmed?: boolean } | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -160,6 +163,7 @@ export default function AdminMarketsPage() {
       const resp = await fetch('/api/admin/markets/create_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: chainCreateForm.title, optionA: chainCreateForm.optionA, optionB: chainCreateForm.optionB, startTime: startSec, endTime: endSec }) });
       const data = await resp.json();
       if (!resp.ok || !data?.success) throw new Error(data?.error?.message || t('admin.markets.onchain_create_failed'));
+      setLastTx({ hash: data?.data?.txHash, blockNumber: data?.data?.blockNumber, confirmed: Boolean(data?.data?.confirmed) });
       setChainCreateForm({ title: '', optionA: '', optionB: '', start_time: '', end_time: '' });
     } catch (e: any) {
       setError(String(e?.message || e));
@@ -177,6 +181,7 @@ export default function AdminMarketsPage() {
       const resp = await fetch('/api/admin/markets/update_status_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), newStatus: statusMap[chainOps.new_status] }) });
       const data = await resp.json();
       if (!resp.ok || !data?.success) throw new Error(data?.error?.message || t('admin.markets.onchain_update_failed'));
+      setLastTx({ hash: data?.data?.txHash, blockNumber: data?.data?.blockNumber });
     } catch (e: any) {
       setError(String(e?.message || e));
     } finally {
@@ -193,6 +198,7 @@ export default function AdminMarketsPage() {
       const resp = await fetch('/api/admin/markets/settle_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), result: resultMap[chainOps.settle_result] }) });
       const data = await resp.json();
       if (!resp.ok || !data?.success) throw new Error(data?.error?.message || t('admin.markets.onchain_settle_failed'));
+      setLastTx({ hash: data?.data?.txHash, blockNumber: data?.data?.blockNumber });
     } catch (e: any) {
       setError(String(e?.message || e));
     } finally {
@@ -208,6 +214,7 @@ export default function AdminMarketsPage() {
       const resp = await fetch('/api/admin/markets/withdraw_fee_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId) }) });
       const data = await resp.json();
       if (!resp.ok || !data?.success) throw new Error(data?.error?.message || t('admin.markets.withdraw_fee_failed'));
+      setLastTx({ hash: data?.data?.txHash, blockNumber: data?.data?.blockNumber });
     } catch (e: any) {
       setError(String(e?.message || e));
     } finally {
@@ -359,6 +366,7 @@ export default function AdminMarketsPage() {
               setChainBusy(false);
             }
           }}>{t('admin.markets.actions.createAndBind')}</Button>
+          {adminMode === 'wallet' && (
           <Button variant="outline" onClick={async () => {
             setError(null);
             setChainBusy(true);
@@ -471,6 +479,7 @@ export default function AdminMarketsPage() {
               setChainBusy(false);
             }
           }}>{t('admin.markets.actions.createAndBindWithWallet')}</Button>
+          )}
         </div>
       } />
       {error && <div className="mb-3 text-red-500 text-sm">{error}</div>}
@@ -636,6 +645,16 @@ export default function AdminMarketsPage() {
             </div>
           </div>
         </div>
+        {lastTx?.hash && (
+          <div className="mt-4 p-3 rounded border bg-muted text-muted-foreground text-xs">
+            <div className="font-medium mb-1">{t('admin.markets.onchain.lastTx')}</div>
+            <div className="flex flex-wrap gap-3 items-center">
+              <div>hash: <a className="underline" href={getExplorerTxUrl(getNetwork(), lastTx.hash!)} target="_blank" rel="noreferrer">{lastTx.hash}</a></div>
+              {lastTx.blockNumber && <div>block: {lastTx.blockNumber}</div>}
+              {typeof lastTx.confirmed !== 'undefined' && <div>confirmed: {String(lastTx.confirmed)}</div>}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

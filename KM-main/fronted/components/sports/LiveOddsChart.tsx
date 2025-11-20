@@ -5,6 +5,7 @@ import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianG
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { useSimpleTranslation } from '@/lib/i18n-simple';
 import { ChartTooltipContent } from '@/components/ui/chart';
+import { LiveMatchTicker } from '@/components/sports/LiveMatchTicker';
 
 interface LiveOddsChartProps {
   homeCode: string;
@@ -12,9 +13,10 @@ interface LiveOddsChartProps {
   data: { t: number; ts: number; home: number; away: number }[];
   liquidation: number;
   selectedTeam: 'home' | 'away' | null;
+  fixtureId?: string;
 }
 
-export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedTeam }: LiveOddsChartProps) {
+export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedTeam, fixtureId }: LiveOddsChartProps) {
   const { t } = useSimpleTranslation();
   const homeStroke = '#6A4BFF';
   const awayStroke = '#00E0A8';
@@ -55,6 +57,11 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
       <CardHeader>
         <CardTitle className="text-center text-lg">{t('sports.odds_live.title')}</CardTitle>
         <div className="text-xs text-muted-foreground text-center">{t('sports.odds_live.timeHeader', { end: Math.floor(lastX) as any })}</div>
+        {fixtureId ? (
+          <div className="mt-2">
+            <LiveMatchTicker fixtureId={fixtureId} />
+          </div>
+        ) : null}
       </CardHeader>
       <CardContent>
         <div className="h-[360px] min-w-0">
@@ -82,18 +89,40 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
               <ReferenceLine y={liquidation} stroke="#9CA3AF" strokeDasharray="4 4" ifOverflow="extendDomain" label={{ position: 'right', value: t('sports.odds_live.liquidation'), fill: '#9CA3AF', fontSize: 10 }} />
               <Line type="monotone" dataKey="home" name={homeCode} stroke={homeStroke} strokeWidth={homeWidth} strokeOpacity={homeOpacity} dot={false} isAnimationActive={false} />
               <Line type="monotone" dataKey="away" name={awayCode} stroke={awayStroke} strokeWidth={awayWidth} strokeOpacity={awayOpacity} dot={false} isAnimationActive={false} />
-              <Brush dataKey="x" height={24} travellerWidth={8} onChange={(range: any) => {
-                if (!range) return;
-                const start = typeof range.startIndex === 'number' ? chartData[range.startIndex]?.x ?? xDomain[0] : xDomain[0];
-                const end = typeof range.endIndex === 'number' ? chartData[range.endIndex]?.x ?? xDomain[1] : xDomain[1];
-                if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
-                  setXDomain([Number(start.toFixed(2)), Number(end.toFixed(2))]);
-                }
-              }} />
+              <Brush
+                dataKey="x"
+                height={24}
+                travellerWidth={12}
+                stroke={"hsl(var(--ring))"}
+                fill={"hsl(var(--secondary) / 0.35)"}
+                traveller={<TravellerHandle />}
+                onChange={(range: any) => {
+                  if (!range) return;
+                  const start = typeof range.startIndex === 'number' ? chartData[range.startIndex]?.x ?? xDomain[0] : xDomain[0];
+                  const end = typeof range.endIndex === 'number' ? chartData[range.endIndex]?.x ?? xDomain[1] : xDomain[1];
+                  if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+                    setXDomain([Number(start.toFixed(2)), Number(end.toFixed(2))]);
+                  }
+                }}
+              />
             </LineChart>
           </ResponsiveContainer>
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function TravellerHandle(props: any) {
+  const { x, y, width, height } = props;
+  const bars = [ -5, -1, 3 ];
+  const r = 6;
+  return (
+    <g transform={`translate(${x},${y})`} className="recharts-brush-traveller">
+      <rect width={width} height={height} rx={r} fill={'hsl(var(--primary))'} stroke={'hsl(var(--ring))'} />
+      {bars.map((dx, i) => (
+        <rect key={i} x={width / 2 + dx} y={6} width={2} height={height - 12} fill={'hsl(var(--primary-foreground))'} opacity={0.6} />
+      ))}
+    </g>
   );
 }

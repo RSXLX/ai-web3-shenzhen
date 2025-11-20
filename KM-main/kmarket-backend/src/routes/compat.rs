@@ -109,12 +109,9 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
         return Ok(HttpResponse::build(StatusCode::PAYMENT_REQUIRED).json(challenge));
     }
     let user_repo = UserRepository::new(state.db_pool.clone());
-    let user = match user_repo.find_by_address(&req.wallet_address).await {
-        Ok(Some(u)) => u,
-        _ => match user_repo.create(crate::repository::user_repo::CreateUserRequest { address: req.wallet_address.clone(), username: None, email: None, password_hash: None, salt: None, status: None }).await {
-            Ok(u) => u,
-            Err(e) => return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("USER_CREATE_FAILED", &format!("{}", e))))
-        }
+    let user = match user_repo.get_or_create_by_address(&req.wallet_address).await {
+        Ok(u) => u,
+        Err(e) => return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("USER_CREATE_FAILED", &format!("{}", e))))
     };
     // 统一：优先使用业务ID fixture_id (market_id)，其次使用 market_address，再次解析 'market_<id>'
     let market_id: i64 = if let Some(fid) = req.fixture_id {

@@ -17,7 +17,9 @@
     "all": "全部",
     "none": "无",
     "yes": "是",
-    "no": "否"
+    "no": "否",
+    "locale": "zh",
+    "weekdaysShort": "日,一,二,三,四,五,六"
   },
   "navigation": {
     "home": "首页",
@@ -37,6 +39,21 @@
     "personalSpace": "个人空间",
     "auth": {
       "signIn": "登录"
+    }
+  },
+  "social": {
+    "x": {
+      "label": "X",
+      "connectLabel": "连接 X",
+      "disconnectButton": "断开连接",
+      "connectHint": "连接后可分享交易成就并获取社交奖励",
+      "usernamePlaceholder": "输入X用户名",
+      "connectBenefits": "连接 X 账户可以:\n\n• 通过X登录\n• 分享您的交易成就\n• 获取社交奖励\n\n点击“确定”将跳转到X授权页面",
+      "connectRedirecting": "正在跳转到 X 授权页面...",
+      "connectFailed": "连接 X 失败",
+      "disconnectConfirm": "确定要断开 X 账户绑定吗？\n\n断开后您将无法通过X登录或分享内容。",
+      "disconnectSuccess": "X 账户已成功断开绑定",
+      "disconnectFailed": "断开绑定失败"
     }
   },
   "markets": {
@@ -238,6 +255,32 @@
     "description": "获取来自主要来源的最新资讯",
     "readMore": "阅读更多",
     "source": "来源"
+  },
+  "rewards": {
+    "dailyCheckinRewards": "每日签到奖励",
+    "dailyCheckinDescription": "每日签到赚取KMARK代币，连续签到获得更多奖励！",
+    "dailyCheckin": "每日签到",
+    "todayReward": "今日奖励",
+    "streakBonus": "连签奖励: {multiplier}倍",
+    "checkedIn": "已签到",
+    "checkInNow": "立即签到",
+    "processing": "处理中...",
+    "txHash": "交易哈希",
+    "currentStreak": "当前连签",
+    "daysInARow": "天连续签到",
+    "multiplier": "倍数",
+    "baseReward": "基础奖励",
+    "actualReward": "实际奖励",
+    "checkinCalendar": "签到日历",
+    "rewardsTiers": "奖励等级",
+    "days": "天",
+    "bonus": "奖励",
+    "connectEvmWallet": "请连接EVM钱包",
+    "noWalletDetected": "未检测到钱包",
+    "noEvmProvider": "未检测到EVM提供者",
+    "loginFailed": "登录失败",
+    "checkinFailed": "签到失败",
+    "claimFailed": "领取失败"
   }
   ,
   "markets": {

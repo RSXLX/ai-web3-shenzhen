@@ -1,12 +1,14 @@
 'use client';
 
-import { Bell, User, ExternalLink, Copy } from 'lucide-react';
+import { Bell, User, ExternalLink, Copy, Calendar } from 'lucide-react';
 import { useSimpleTranslation } from '@/lib/i18n-simple'
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import UnifiedConnectButton from '@/components/wallet/UnifiedConnectButton';
 import { getExplorerAddressUrl, shortenAddress } from '@/lib/explorer';
+import DailyCheckinDrawer from '@/components/rewards/DailyCheckinDrawer';
+import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
 
 
 interface TopBarProps {
@@ -15,6 +17,7 @@ interface TopBarProps {
 
 export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
   const { t } = useSimpleTranslation()
+  const { activeAddress } = useUnifiedWallet();
   const pmAddr = (process.env.NEXT_PUBLIC_BSC_MARKET_ADDRESS || '0x7F012E07115e0889B271b884eAD0392c3733EF94').trim();
   const tokenAddr = (process.env.NEXT_PUBLIC_BSC_TOKEN_ADDRESS || '0x39b115f027e2A9Bc05f04a051Cc3D80F9C7B6516').trim();
   const pmUrl = getExplorerAddressUrl('bsc-mainnet', pmAddr);
@@ -60,6 +63,16 @@ export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
             <Bell className="w-5 h-5" />
             <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full text-xs"></span>
           </Button>
+
+          {/* Daily Check-in Button - Only show when wallet is connected */}
+          {activeAddress && (
+            <DailyCheckinDrawer>
+              <Button variant="outline" size="sm" className="gap-2">
+                <Calendar className="w-4 h-4" />
+                <span className="text-sm">{t('rewards.dailyCheckin')}</span>
+              </Button>
+            </DailyCheckinDrawer>
+          )}
 
           {/* Language Switcher */}
           <LanguageSwitcher />

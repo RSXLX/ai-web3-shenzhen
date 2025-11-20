@@ -77,8 +77,9 @@ async fn main() -> std::io::Result<()> {
                     .route("/users/{id}", web::get().to(routes::users::get_user))
                     .route("/users/{id}", web::put().to(routes::users::update_user_email))
                     .route("/users/{id}", web::delete().to(routes::users::delete_user))
-                    .route("/users/{address}/profile", web::get().to(routes::users::get_user_profile))
-                    .route("/users/{address}/profile", web::put().to(routes::users::update_user_profile))
+                            .route("/users/{address}/profile", web::get().to(routes::users::get_user_profile))
+        .route("/users/{address}/profile", web::put().to(routes::users::update_user_profile))
+        .route("/users/{address}/social/twitter", web::delete().to(routes::users::disconnect_twitter))
                     // Leaderboard
                     .route("/leaderboard", web::get().to(routes::leaderboard::list))
                     .route("/leaderboard/{address}", web::get().to(routes::leaderboard::get_one))
@@ -95,6 +96,20 @@ async fn main() -> std::io::Result<()> {
                     .route("/odds_ticks/latest", web::get().to(routes::sports_live::get_odds_ticks_latest))
                     .route("/sports/live/sim/start", web::post().to(routes::sports_live::sim_start))
                     .route("/sports/live/sim/stop", web::post().to(routes::sports_live::sim_stop))
+                    .route("/auth/wallet/login", web::post().to(routes::user_auth::wallet_login))
+                    .route("/auth/siwe/nonce", web::get().to(routes::user_auth::siwe_nonce))
+                    .route("/auth/siwe/verify", web::post().to(routes::user_auth::siwe_verify))
+                                        .route("/rewards/config", web::get().to(routes::rewards::get_config))
+
+                    .route("/rewards/checkin", web::post().to(routes::rewards::checkin))
+
+                    .route("/rewards/claim", web::post().to(routes::rewards::claim))
+
+                    .route("/rewards/status", web::get().to(routes::rewards::status))
+
+                    .route("/rewards/history", web::get().to(routes::rewards::history))
+
+                    .route("/rewards/calendar", web::get().to(routes::rewards::calendar))
                     .route("/admin/auth/login", web::post().to(routes::admin_auth::login))
                     // Admin markets
                     .route("/admin/markets", web::get().to(routes::admin_markets::list_markets))
@@ -108,6 +123,9 @@ async fn main() -> std::io::Result<()> {
                     .route("/admin/markets/{id}/bind_onchain", web::post().to(routes::admin_markets::bind_onchain))
                     .route("/admin/markets/binding-suggestions", web::get().to(routes::admin_markets::binding_suggestions))
                     .route("/admin/markets/{id}/onchain-settle-retry", web::post().to(routes::admin_markets::onchain_settle_retry))
+                    .route("/admin/markets/onchain/create", web::post().to(routes::admin_markets::onchain_create))
+                    .route("/admin/markets/onchain/update-status", web::post().to(routes::admin_markets::onchain_update_status))
+                    .route("/admin/markets/onchain/withdraw-fee", web::post().to(routes::admin_markets::onchain_withdraw_fee))
                     // Admin NBA import
                     .route("/admin/nba/teams/import", web::post().to(routes::admin_nba::import_teams))
                     .route("/admin/nba/players/import", web::post().to(routes::admin_nba::import_players))

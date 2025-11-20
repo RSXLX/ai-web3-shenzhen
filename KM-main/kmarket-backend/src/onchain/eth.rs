@@ -11,8 +11,22 @@ use std::sync::Arc;
 abigen!(
     PredictionMarket,
     r"[
+        function createMarket(string title, string description, string optionA, string optionB, uint256 startTime, uint256 endTime) external returns (uint256)
+        function updateMarketStatus(uint256 marketId, uint8 newStatus) external
+        function withdrawPlatformFee(uint256 marketId) external
         function settleMarket(uint256 marketId, uint8 result) external
         function getMarket(uint256 marketId) external view returns (tuple(uint256 id, string title, string description, string optionA, string optionB, uint256 startTime, uint256 endTime, uint8 status, uint8 result, uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders, uint256 platformFeeRate, uint256 platformFeeCollected, uint256 createdAt, uint256 settledAt))
+    ]"
+);
+
+abigen!(
+    KMARKToken,
+    r"[
+        function mint(address to, uint256 amount) external
+        function batchTransfer(address[] calldata recipients, uint256[] calldata amounts) external returns (bool)
+        function decimals() external view returns (uint8)
+        function totalSupply() external view returns (uint256)
+        function MAX_SUPPLY() external view returns (uint256)
     ]"
 );
 
@@ -78,10 +92,53 @@ impl EthSettlementService {
         let receipt = pending.await.context("Transaction failed")?.ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
         Ok(receipt)
     }
+
+    pub async fn create_market(&self, title: String, description: String, option_a: String, option_b: String, start_time: U256, end_time: U256, gas_limit: U256, gas_price: U256) -> Result<TransactionReceipt> {
+        let tx = self.contract.create_market(title, description, option_a, option_b, start_time, end_time).gas(gas_limit).gas_price(gas_price);
+        let pending = tx.send().await.context("Failed to send createMarket tx")?;
+        let receipt = pending.await.context("Transaction failed")?.ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+        Ok(receipt)
+    }
+
+    pub async fn update_status(&self, market_id: U256, new_status: u8, gas_limit: U256, gas_price: U256) -> Result<TransactionReceipt> {
+        let tx = self.contract.update_market_status(market_id, new_status).gas(gas_limit).gas_price(gas_price);
+        let pending = tx.send().await.context("Failed to send updateMarketStatus tx")?;
+        let receipt = pending.await.context("Transaction failed")?.ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+        Ok(receipt)
+    }
+
+    pub async fn withdraw_fee(&self, market_id: U256, gas_limit: U256, gas_price: U256) -> Result<TransactionReceipt> {
+        let tx = self.contract.withdraw_platform_fee(market_id).gas(gas_limit).gas_price(gas_price);
+        let pending = tx.send().await.context("Failed to send withdrawPlatformFee tx")?;
+        let receipt = pending.await.context("Transaction failed")?.ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+        Ok(receipt)
+    }
 }
 
 pub struct MarketInfo { pub status: u8, pub end_time: U256 }
 
 pub fn parse_evm_address(addr: &str) -> Option<Address> {
     if addr.len() == 42 && addr.starts_with("0x") { addr.parse().ok() } else { None }
+}
+
+pub struct KmarkTokenService {
+    contract: KMARKToken<SignerMiddleware<Provider<Http>, LocalWallet>>,
+}
+
+impl KmarkTokenService {
+    pub async fn new(cfg: EthConfig) -> Result<Self> {
+        let provider = Provider::<Http>::try_from(&cfg.rpc_url).context("Failed to create provider")?;
+        let wallet: LocalWallet = cfg.admin_private_key.parse().context("Invalid private key")?;
+        let wallet = wallet.with_chain_id(cfg.chain_id);
+        let client = Arc::new(SignerMiddleware::new(provider, wallet));
+        let contract = KMARKToken::new(cfg.contract_address, client);
+        Ok(Self { contract })
+    }
+
+    pub async fn mint_kmark(&self, to: Address, amount: U256, gas_limit: U256, gas_price: U256) -> Result<TransactionReceipt> {
+        let tx = self.contract.mint(to, amount).gas(gas_limit).gas_price(gas_price);
+        let pending = tx.send().await.context("Failed to send mint tx")?;
+        let receipt = pending.await.context("Transaction failed")?.ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
+        Ok(receipt)
+    }
 }

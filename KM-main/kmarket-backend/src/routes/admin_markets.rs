@@ -619,6 +619,102 @@ pub async fn onchain_settle_retry(req: HttpRequest, state: web::Data<AppState>, 
 }
 
 #[derive(Deserialize)]
+pub struct OnchainCreatePayload { pub title: String, pub description: Option<String>, pub option_a: String, pub option_b: String, pub start_time_secs: i64, pub end_time_secs: i64, pub contract_address: Option<String> }
+
+pub async fn onchain_create(req: HttpRequest, state: web::Data<AppState>, payload: web::Json<OnchainCreatePayload>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if !onchain_enabled { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_disabled", "ONCHAIN_ETH_ENABLED=false"))); }
+    let p = payload.into_inner();
+    let addr = p.contract_address.unwrap_or_else(|| "".to_string());
+    if addr.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("missing_address", "contract_address required"))); }
+    if parse_evm_address(&addr).is_none() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_address", "contract_address not EVM"))); }
+    let cfg = EthConfig::from_env_for(&addr).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let _guard = state.onchain_lock.lock().await;
+    let title = p.title;
+    let desc = p.description.unwrap_or_default();
+    let option_a = p.option_a;
+    let option_b = p.option_b;
+    let start = U256::from(p.start_time_secs as u64);
+    let end = U256::from(p.end_time_secs as u64);
+    match svc.create_market(title, desc, option_a, option_b, start, end, cfg.gas_limit, cfg.max_gas_price).await {
+        Ok(rc) => {
+            let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
+                .bind(actor_id)
+                .bind("admin.onchain_create")
+                .bind("markets")
+                .bind(0i64)
+                .bind(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))
+                .execute(&state.db_pool).await;
+            Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))))
+        }
+        Err(e) => Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("onchain_failed", &e.to_string())))
+    }
+}
+
+#[derive(Deserialize)]
+pub struct OnchainUpdateStatusPayload { pub market_id: i64, pub new_status: i16, pub contract_address: Option<String> }
+
+pub async fn onchain_update_status(req: HttpRequest, state: web::Data<AppState>, payload: web::Json<OnchainUpdateStatusPayload>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if !onchain_enabled { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_disabled", "ONCHAIN_ETH_ENABLED=false"))); }
+    let p = payload.into_inner();
+    let addr = p.contract_address.unwrap_or_else(|| "".to_string());
+    if addr.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("missing_address", "contract_address required"))); }
+    if parse_evm_address(&addr).is_none() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_address", "contract_address not EVM"))); }
+    let cfg = EthConfig::from_env_for(&addr).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let _guard = state.onchain_lock.lock().await;
+    let mid = U256::from(p.market_id as u64);
+    let ns = p.new_status as u8;
+    match svc.update_status(mid, ns, cfg.gas_limit, cfg.max_gas_price).await {
+        Ok(rc) => {
+            let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
+                .bind(actor_id)
+                .bind("admin.onchain_update_status")
+                .bind("markets")
+                .bind(0i64)
+                .bind(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used, "market_id": p.market_id, "new_status": p.new_status}))
+                .execute(&state.db_pool).await;
+            Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))))
+        }
+        Err(e) => Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("onchain_failed", &e.to_string())))
+    }
+}
+
+#[derive(Deserialize)]
+pub struct OnchainWithdrawFeePayload { pub market_id: i64, pub contract_address: Option<String> }
+
+pub async fn onchain_withdraw_fee(req: HttpRequest, state: web::Data<AppState>, payload: web::Json<OnchainWithdrawFeePayload>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if !onchain_enabled { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_disabled", "ONCHAIN_ETH_ENABLED=false"))); }
+    let p = payload.into_inner();
+    let addr = p.contract_address.unwrap_or_else(|| "".to_string());
+    if addr.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("missing_address", "contract_address required"))); }
+    if parse_evm_address(&addr).is_none() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_address", "contract_address not EVM"))); }
+    let cfg = EthConfig::from_env_for(&addr).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let _guard = state.onchain_lock.lock().await;
+    let mid = U256::from(p.market_id as u64);
+    match svc.withdraw_fee(mid, cfg.gas_limit, cfg.max_gas_price).await {
+        Ok(rc) => {
+            let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
+                .bind(actor_id)
+                .bind("admin.onchain_withdraw_fee")
+                .bind("markets")
+                .bind(0i64)
+                .bind(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used, "market_id": p.market_id}))
+                .execute(&state.db_pool).await;
+            Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))))
+        }
+        Err(e) => Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("onchain_failed", &e.to_string())))
+    }
+}
+
+#[derive(Deserialize)]
 pub struct BindOnchainPayload { pub onchain_market_id: i64, pub contract_address: String, pub state: Option<i32> }
 
 pub async fn bind_onchain(req: HttpRequest, state: web::Data<AppState>, path: web::Path<i64>, payload: web::Json<BindOnchainPayload>) -> Result<HttpResponse> {

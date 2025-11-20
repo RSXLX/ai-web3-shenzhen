@@ -17,7 +17,9 @@
     "all": "All",
     "none": "None",
     "yes": "Yes",
-    "no": "No"
+    "no": "No",
+    "locale": "en",
+    "weekdaysShort": "S,M,T,W,T,F,S"
   },
   "navigation": {
     "home": "Home",
@@ -37,6 +39,21 @@
     "personalSpace": "Profile",
     "auth": {
       "signIn": "Sign In"
+    }
+  },
+  "social": {
+    "x": {
+      "label": "X",
+      "connectLabel": "Connect X",
+      "disconnectButton": "Disconnect",
+      "connectHint": "Share achievements and receive social rewards after connecting",
+      "usernamePlaceholder": "Enter X username",
+      "connectBenefits": "Connect X account to:\n\n• Log in via X\n• Share your trading achievements\n• Receive social rewards\n\nClick 'OK' to proceed to X authorization",
+      "connectRedirecting": "Redirecting to X authorization...",
+      "connectFailed": "Failed to connect X",
+      "disconnectConfirm": "Are you sure to disconnect X account?\n\nYou will not be able to log in via X or share content after disconnecting.",
+      "disconnectSuccess": "X account disconnected successfully",
+      "disconnectFailed": "Failed to disconnect"
     }
   },
   "markets": {
@@ -238,6 +255,32 @@
     "description": "Stay updated with the latest news from major sources",
     "readMore": "Read More",
     "source": "Source"
+  },
+  "rewards": {
+    "dailyCheckinRewards": "Daily Check-in Rewards",
+    "dailyCheckinDescription": "Check in daily to earn KMARK tokens and build your streak!",
+    "dailyCheckin": "Daily Check-in",
+    "todayReward": "Today's Reward",
+    "streakBonus": "Streak Bonus: {multiplier}x",
+    "checkedIn": "Checked In",
+    "checkInNow": "Check In Now",
+    "processing": "Processing...",
+    "txHash": "Tx Hash",
+    "currentStreak": "Current Streak",
+    "daysInARow": "days in a row",
+    "multiplier": "Multiplier",
+    "baseReward": "Base Reward",
+    "actualReward": "Actual Reward",
+    "checkinCalendar": "Check-in Calendar",
+    "rewardsTiers": "Rewards Tiers",
+    "days": "days",
+    "bonus": "bonus",
+    "connectEvmWallet": "Please connect EVM wallet",
+    "noWalletDetected": "No wallet detected",
+    "noEvmProvider": "No EVM provider detected",
+    "loginFailed": "Login failed",
+    "checkinFailed": "Check-in failed",
+    "claimFailed": "Claim failed"
   }
   ,
   "markets": {

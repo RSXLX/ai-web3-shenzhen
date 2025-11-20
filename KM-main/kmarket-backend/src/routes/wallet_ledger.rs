@@ -23,7 +23,7 @@ pub async fn store_wallet_ledger(state: web::Data<AppState>, body: web::Json<Wal
         return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_ARGS", "wallet/signature required")));
     }
 
-    // insert ledger
+    let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let _ = sqlx::query(r#"
         INSERT INTO wallet_ledger (wallet_address, signature, direction, delta_lamports, delta_sol, reason, fixture_id, created_at, extra)
         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, NOW()), $9::jsonb)
@@ -38,7 +38,7 @@ pub async fn store_wallet_ledger(state: web::Data<AppState>, body: web::Json<Wal
         .bind(item.fixture_id.as_ref())
         .bind(item.timestamp.as_ref())
         .bind(item.extra.as_ref().unwrap_or(&serde_json::json!({})))
-        .execute(&state.db_pool)
+        .execute(&mut *tx)
         .await;
 
     // Fetch slot via Solana RPC and update orders.block_slot
@@ -62,29 +62,42 @@ pub async fn store_wallet_ledger(state: web::Data<AppState>, body: web::Json<Wal
         let _ = sqlx::query(r#"UPDATE orders SET block_slot = $1, confirmation_status = 'confirmed' WHERE transaction_signature = $2"#)
             .bind(s)
             .bind(&item.signature)
-            .execute(&state.db_pool)
+            .execute(&mut *tx)
             .await;
     } else {
         let _ = sqlx::query(r#"UPDATE orders SET confirmation_status = 'confirmed' WHERE transaction_signature = $1"#)
             .bind(&item.signature)
-            .execute(&state.db_pool)
+            .execute(&mut *tx)
             .await;
     }
 
-    // Bind payout signature to order and mark as claimed if provided
     if let Some(reason) = item.reason.as_ref() {
-        if reason == "payout" {
+        if reason == "payout" || reason == "payout_token" {
             if let Some(extra) = item.extra.as_ref() {
                 if let Some(order_id) = extra.get("order_id").and_then(|v| v.as_i64()) {
-                    let _ = sqlx::query(r#"UPDATE orders SET payout_signature = $1, is_claimed = TRUE WHERE id = $2"#)
+                    let _ = sqlx::query(r#"SELECT id FROM orders WHERE id = $1 FOR UPDATE"#)
+                        .bind(order_id)
+                        .execute(&mut *tx)
+                        .await;
+                    let _ = sqlx::query(r#"UPDATE orders SET payout_signature = COALESCE(payout_signature, $1), is_claimed = TRUE WHERE id = $2"#)
                         .bind(&item.signature)
                         .bind(order_id)
-                        .execute(&state.db_pool)
+                        .execute(&mut *tx)
+                        .await;
+                    let action: String = if reason == "payout_token" { "claim.token_transfer".to_string() } else { "claim.payout".to_string() };
+                    let _ = sqlx::query("INSERT INTO audit_logs (action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4)")
+                        .bind(&action)
+                        .bind("orders")
+                        .bind(order_id)
+                        .bind(serde_json::json!({"wallet_address": item.wallet, "signature": item.signature, "amount": item.delta_sol, "reason": reason }))
+                        .execute(&mut *tx)
                         .await;
                 }
             }
         }
     }
+
+    tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
 
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({ "stored": true }))))
 }

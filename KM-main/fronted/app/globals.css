@@ -131,3 +131,19 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* Recharts Brush theme overrides */
+.recharts-brush > rect,
+.recharts-brush .recharts-brush-rect {
+  fill: hsl(var(--secondary) / 0.35);
+  stroke: hsl(var(--ring));
+}
+
+.recharts-brush .recharts-brush-slide {
+  fill: hsl(var(--accent) / 0.20);
+}
+
+.recharts-brush .recharts-brush-traveller {
+  fill: hsl(var(--primary));
+  stroke: hsl(var(--ring));
+}

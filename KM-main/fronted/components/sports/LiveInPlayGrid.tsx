@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import { LiveMatchCard, LiveMatch } from './LiveMatchCard';
+import { PregameMatchCard } from '@/components/sports/PregameMatchCard';
+import { FinalMatchCard } from '@/components/sports/FinalMatchCard';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { subscribeFixtureStream } from '@/lib/sports/liveClient';
 import { useLiveDataSimulator } from '@/hooks/useLiveDataSimulator';
@@ -182,7 +184,13 @@ export function LiveInPlayGrid({ matches, status = 'live' }: LiveInPlayGridProps
     <>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
         {(mappedItems ?? []).map((m) => (
-          <LiveMatchCard key={m.id} match={m} />
+          status === 'pre' ? (
+            <PregameMatchCard key={m.id} match={m} />
+          ) : status === 'final' ? (
+            <FinalMatchCard key={m.id} match={m} />
+          ) : (
+            <LiveMatchCard key={m.id} match={m} />
+          )
         ))}
       </div>
     </>
