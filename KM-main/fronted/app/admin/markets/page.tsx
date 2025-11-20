@@ -11,6 +11,7 @@ import { useSimpleTranslation } from '@/lib/i18n-simple';
 import { getActivePublicClient, getPredictionMarketContract, predictionMarketAbi, getWalletClient } from '@/lib/web3';
 import { getEnvAddresses } from '@/lib/evm';
 import { decodeEventLog, decodeErrorResult } from 'viem';
+import { adminApi } from '@/lib/api';
 import {
   Select,
   SelectContent,
@@ -76,15 +77,13 @@ export default function AdminMarketsPage() {
     setLoading(true);
     setError(null);
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
-      const params = new URLSearchParams();
-      params.set('page', String(page));
-      params.set('limit', String(pageSize));
-      if (statusFilter) params.set('status', statusFilter);
-      if (qFilter.trim()) params.set('q', qFilter.trim());
-      const resp = await fetch(`/api/admin/markets${params.toString() ? `?${params.toString()}` : ''}`, { headers: token ? { authorization: `Bearer ${token}` } : undefined });
-      const data = await resp.json();
-      const list = (data?.data?.items || []) as any[];
+      const data = await adminApi.markets.list({
+        page,
+        limit: pageSize,
+        status: statusFilter,
+        q: qFilter.trim() || undefined,
+      });
+      const list = (data?.items || []) as any[];
       setItems(list.map((x) => ({
         id: Number(x.id),
         market_id: Number(x.market_id),
@@ -110,7 +109,7 @@ export default function AdminMarketsPage() {
     e.preventDefault();
     setError(null);
     try {
-      const payload = {
+      await adminApi.markets.create({
         market_id: Number(createForm.market_id),
         title: createForm.title,
         option_a: createForm.option_a,
@@ -120,11 +119,7 @@ export default function AdminMarketsPage() {
         status: createForm.status,
         odds_home_bps: createForm.odds_home_bps ? Number(createForm.odds_home_bps) : undefined,
         odds_away_bps: createForm.odds_away_bps ? Number(createForm.odds_away_bps) : undefined,
-      };
-      const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
-      const resp = await fetch('/api/admin/markets', { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(payload) });
-      const data = await resp.json();
-      if (!resp.ok || !data?.success) { throw new Error(data?.error?.message || t('admin.markets.create_failed')); }
+      });
       setShowCreate(false);
       await load();
     } catch (e: any) {
@@ -134,20 +129,22 @@ export default function AdminMarketsPage() {
 
   const onDeactivate = async (id: number) => {
     setError(null);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
-    const resp = await fetch(`/api/admin/markets/${id}/deactivate`, { method: 'POST', headers: token ? { authorization: `Bearer ${token}` } : undefined });
-    const data = await resp.json();
-    if (!resp.ok || !data?.success) { setError(data?.error?.message || t('admin.markets.deactivate_failed')); return; }
-    await load();
+    try {
+      await adminApi.markets.deactivate(id);
+      await load();
+    } catch (e: any) {
+      setError(String(e?.message || e));
+    }
   };
 
   const onSettle = async (id: number, winningOption: number) => {
     setError(null);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
-    const resp = await fetch(`/api/admin/markets/${id}/settle`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ winning_option: winningOption }) });
-    const data = await resp.json();
-    if (!resp.ok || !data?.success) { setError(data?.error?.message || t('admin.markets.settle_failed')); return; }
-    await load();
+    try {
+      await adminApi.markets.settle(id, { result: winningOption });
+      await load();
+    } catch (e: any) {
+      setError(String(e?.message || e));
+    }
   };
 
   const onChainCreate = async (e: React.FormEvent) => {
@@ -157,9 +154,14 @@ export default function AdminMarketsPage() {
     try {
       const startSec = Math.floor(new Date(chainCreateForm.start_time).getTime() / 1000);
       const endSec = Math.floor(new Date(chainCreateForm.end_time).getTime() / 1000);
-      const resp = await fetch('/api/admin/markets/create_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: chainCreateForm.title, optionA: chainCreateForm.optionA, optionB: chainCreateForm.optionB, startTime: startSec, endTime: endSec }) });
-      const data = await resp.json();
-      if (!resp.ok || !data?.success) throw new Error(data?.error?.message || t('admin.markets.onchain_create_failed'));
+      await adminApi.onchain.createMarket({
+        title: chainCreateForm.title,
+        description: '',
+        option_a: chainCreateForm.optionA,
+        option_b: chainCreateForm.optionB,
+        start_time: startSec,
+        end_time: endSec,
+      });
       setChainCreateForm({ title: '', optionA: '', optionB: '', start_time: '', end_time: '' });
     } catch (e: any) {
       setError(String(e?.message || e));
@@ -172,11 +174,11 @@ export default function AdminMarketsPage() {
     setChainBusy(true);
     setError(null);
     try {
-      const marketId = BigInt(chainOps.market_id || '0');
-      const statusMap: Record<string, number> = { pending: 0, active: 1, settled: 2, cancelled: 3 };
-      const resp = await fetch('/api/admin/markets/update_status_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), newStatus: statusMap[chainOps.new_status] }) });
-      const data = await resp.json();
-      if (!resp.ok || !data?.success) throw new Error(data?.error?.message || t('admin.markets.onchain_update_failed'));
+      const marketId = Number(chainOps.market_id || '0');
+      await adminApi.onchain.updateMarketStatus(marketId, {
+        new_status: chainOps.new_status,
+        contract_address: getEnvAddresses().market as string,
+      });
     } catch (e: any) {
       setError(String(e?.message || e));
     } finally {
@@ -188,11 +190,12 @@ export default function AdminMarketsPage() {
     setChainBusy(true);
     setError(null);
     try {
-      const marketId = BigInt(chainOps.market_id || '0');
+      const marketId = Number(chainOps.market_id || '0');
       const resultMap: Record<string, number> = { A: 1, B: 2, draw: 3 };
-      const resp = await fetch('/api/admin/markets/settle_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), result: resultMap[chainOps.settle_result] }) });
-      const data = await resp.json();
-      if (!resp.ok || !data?.success) throw new Error(data?.error?.message || t('admin.markets.onchain_settle_failed'));
+      await adminApi.onchain.settleMarket(marketId, {
+        result: resultMap[chainOps.settle_result],
+        contract_address: getEnvAddresses().market as string,
+      });
     } catch (e: any) {
       setError(String(e?.message || e));
     } finally {
@@ -204,10 +207,10 @@ export default function AdminMarketsPage() {
     setChainBusy(true);
     setError(null);
     try {
-      const marketId = BigInt(chainOps.withdraw_market_id || '0');
-      const resp = await fetch('/api/admin/markets/withdraw_fee_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId) }) });
-      const data = await resp.json();
-      if (!resp.ok || !data?.success) throw new Error(data?.error?.message || t('admin.markets.withdraw_fee_failed'));
+      const marketId = Number(chainOps.withdraw_market_id || '0');
+      await adminApi.onchain.withdrawPlatformFee(marketId, {
+        contract_address: getEnvAddresses().market as string,
+      });
     } catch (e: any) {
       setError(String(e?.message || e));
     } finally {
@@ -223,14 +226,10 @@ export default function AdminMarketsPage() {
       const onchainId = Number(chainOps.bind_onchain_market_id || '0');
       const address = chainOps.bind_contract_address || (getEnvAddresses().market as any);
       if (!localId || !onchainId || !address) throw new Error(t('admin.markets.bind_params_incomplete'));
-      const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
-      const resp = await fetch(`/api/admin/markets/${localId}/bind_onchain`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ onchain_market_id: onchainId, contract_address: address, state: 1 })
+      await adminApi.markets.bindOnchain(localId, {
+        onchain_market_id: onchainId,
+        contract_address: address,
       });
-      const data = await resp.json();
-      if (!resp.ok || !data?.success) throw new Error(data?.error?.message || t('admin.markets.bind_failed'));
       await load();
     } catch (e: any) {
       setError(String(e?.message || e));
