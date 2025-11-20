@@ -83,6 +83,41 @@ export async function createMarketOnchain(
 }
 
 /**
+ * 创建NBA市场并上链绑定 (统一接口)
+ *
+ * @description 三步合一: 1) 创建本地市场 2) 创建链上市场 3) 绑定
+ * @security 需要JWT认证,后端使用ADMIN_PRIVATE_KEY签名交易
+ */
+export async function createNbaMarketAndBindOnchain(
+  data: {
+    home_name?: string;
+    away_name?: string;
+    duration_secs?: number;
+    home_team_id?: number;
+    away_team_id?: number;
+    title?: string;
+  }
+): Promise<{
+  localId: number;
+  marketId: number;
+  txHash: string;
+  blockNumber: number;
+  gasUsed: number;
+  title: string;
+  optionA: string;
+  optionB: string;
+  contractAddress: string;
+}> {
+  return client.post(
+    '/admin/onchain/markets/create-nba-and-bind',
+    data,
+    {
+      timeout: API_CONFIG.TIMEOUT.ONCHAIN * 2, // 三步操作需要更长超时时间
+    }
+  );
+}
+
+/**
  * 更新链上市场状态
  *
  * @param marketId - 市场ID
@@ -388,6 +423,7 @@ export const adminApi = {
   // 链上合约操作
   onchain: {
     createMarket: createMarketOnchain,
+    createNbaMarketAndBind: createNbaMarketAndBindOnchain,
     updateMarketStatus: updateMarketStatusOnchain,
     settleMarket: settleMarketOnchain,
     cancelMarket: cancelMarketOnchain,

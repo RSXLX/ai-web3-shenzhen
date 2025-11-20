@@ -103,26 +103,11 @@ pub async fn create_market_onchain(
     tracing::info!(target: "kmarket_backend", "Market created on chain! tx_hash={}, market_id={}, block={}, gas_used={}",
         receipt.tx_hash, receipt.market_id, receipt.block_number, receipt.gas_used);
 
-    // 8. 保存到数据库
+    // 8. 🔧 修复: 不再直接插入数据库,只返回链上创建结果
+    //    数据库操作由 bind_onchain 接口负责,避免重复插入
     let market_id = receipt.market_id as i64;
-    let _ = sqlx::query(
-        r#"INSERT INTO markets
-           (market_id, title, description, option_a, option_b, start_time, end_time,
-            status, market_address, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())"#
-    )
-    .bind(market_id)
-    .bind(&p.title)
-    .bind(&p.description)
-    .bind(&p.option_a)
-    .bind(&p.option_b)
-    .bind(chrono::DateTime::from_timestamp(p.start_time, 0))
-    .bind(chrono::DateTime::from_timestamp(p.end_time, 0))
-    .bind("pending")
-    .bind(&contract_addr)
-    .execute(&state.db_pool)
-    .await
-    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    tracing::info!(target: "kmarket_backend",
+        "Market created on-chain successfully. Use bind_onchain API to link it to a local market.");
 
     // 9. 审计日志
     let _ = sqlx::query(
@@ -445,5 +430,280 @@ pub async fn settle_market_onchain(
         "txHash": format!("{:?}", receipt.transaction_hash),
         "status": "settled",
         "result": payload.result
+    }))))
+}
+
+// ========== 统一接口: 创建NBA市场并上链绑定 (三步合一) ==========
+#[derive(Deserialize)]
+pub struct CreateNbaMarketAndBindPayload {
+    // NBA市场参数 (from simulate_market)
+    pub home_name: Option<String>,
+    pub away_name: Option<String>,
+    pub duration_secs: Option<i64>,
+    pub home_team_id: Option<i32>,
+    pub away_team_id: Option<i32>,
+    // 可选的自定义标题
+    pub title: Option<String>,
+}
+
+pub async fn create_nba_market_and_bind_onchain(
+    req: HttpRequest,
+    state: web::Data<AppState>,
+    payload: web::Json<CreateNbaMarketAndBindPayload>
+) -> Result<HttpResponse> {
+    tracing::info!(target: "kmarket_backend", "========== CREATE NBA MARKET AND BIND ONCHAIN (UNIFIED) START ==========");
+
+    // 1. 验证管理员身份
+    let admin_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    tracing::info!(target: "kmarket_backend", "Admin ID: {}", admin_id);
+
+    // 2. 检查合约功能是否启用
+    let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED")
+        .ok()
+        .map(|v| v == "true")
+        .unwrap_or(false);
+    if !onchain_enabled {
+        return Ok(HttpResponse::BadRequest().json(
+            ApiResponse::<()>::error("onchain_disabled", "ONCHAIN_ETH_ENABLED is not true")
+        ));
+    }
+
+    let p = payload.into_inner();
+
+    // ========== STEP 1: 创建本地NBA市场 (simulate_market逻辑) ==========
+    tracing::info!(target: "kmarket_backend", "Step 1: Creating local NBA market...");
+
+    let dur = p.duration_secs.unwrap_or(60).max(10);
+
+    // 获取主队信息
+    let (home_id, home_name) = if let Some(name_raw) = p.home_name.as_ref().and_then(|s| {
+        let t = s.trim().chars().filter(|c| !c.is_control()).collect::<String>();
+        if t.is_empty() { None } else { Some(t) }
+    }) {
+        (p.home_team_id.unwrap_or(0), name_raw)
+    } else if let Some(tid) = p.home_team_id {
+        let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id = $1 LIMIT 1")
+            .bind(tid)
+            .fetch_optional(&state.db_pool)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        if let Some(r) = r {
+            (r.try_get::<i32,_>("team_id").unwrap_or(tid),
+             r.try_get::<String,_>("full_name").unwrap_or_else(|_| "HOME".to_string()))
+        } else {
+            (tid, "HOME".to_string())
+        }
+    } else {
+        let r = sqlx::query("SELECT team_id, full_name FROM nba_teams ORDER BY random() LIMIT 1")
+            .fetch_one(&state.db_pool)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        (r.try_get::<i32,_>("team_id").unwrap_or(0),
+         r.try_get::<String,_>("full_name").unwrap_or_else(|_| "HOME".to_string()))
+    };
+
+    // 获取客队信息
+    let mut away_id = home_id;
+    let mut away_name = String::new();
+    if let Some(name_raw) = p.away_name.as_ref().and_then(|s| {
+        let t = s.trim().chars().filter(|c| !c.is_control()).collect::<String>();
+        if t.is_empty() { None } else { Some(t) }
+    }) {
+        away_id = p.away_team_id.unwrap_or(if home_id == 0 { 1 } else { 0 });
+        away_name = name_raw;
+    } else if let Some(tid) = p.away_team_id {
+        let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id = $1 LIMIT 1")
+            .bind(tid)
+            .fetch_optional(&state.db_pool)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        if let Some(r) = r {
+            away_id = r.try_get::<i32,_>("team_id").unwrap_or(tid);
+            away_name = r.try_get::<String,_>("full_name").unwrap_or_else(|_| "AWAY".to_string());
+        } else {
+            away_id = tid;
+            away_name = "AWAY".to_string();
+        }
+    } else {
+        let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id <> $1 ORDER BY random() LIMIT 1")
+            .bind(home_id)
+            .fetch_one(&state.db_pool)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        away_id = r.try_get::<i32,_>("team_id").unwrap_or(0);
+        away_name = r.try_get::<String,_>("full_name").unwrap_or_else(|_| "AWAY".to_string());
+    }
+
+    let now = chrono::Utc::now().timestamp() as i64;
+    let rand_suffix: i64 = (now % 100) as i64;
+    let temp_market_id: i64 = now * 100 + rand_suffix; // 临时market_id,后续会被链上market_id替换
+    let title = p.title.clone().unwrap_or_else(|| format!("NBA: {} vs {}", home_name, away_name));
+
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    let home_bps: i32 = rng.gen_range(8000..=20000);
+    let away_bps: i32 = rng.gen_range(8000..=20000);
+
+    // 插入本地数据库记录 (使用临时market_id)
+    let rec = sqlx::query(
+        r#"INSERT INTO markets (market_id, title, option_a, option_b, start_time, end_time, status, odds_home_bps, odds_away_bps, home_code, away_code, home_name, away_name, sport, league)
+            VALUES (
+                $1,
+                $2,
+                $6,
+                $7,
+                NOW() + ($3 || ' seconds')::INTERVAL,
+                NOW() + ($3 || ' seconds')::INTERVAL + INTERVAL '2 hour',
+                'pending',
+                $8,
+                $9,
+                $4,
+                $5,
+                $6,
+                $7,
+                'nba',
+                'NBA'
+            )
+            RETURNING id, start_time, end_time"#
+    )
+        .bind(temp_market_id)
+        .bind(&title)
+        .bind(dur)
+        .bind(home_id)
+        .bind(away_id)
+        .bind(&home_name)
+        .bind(&away_name)
+        .bind(home_bps)
+        .bind(away_bps)
+        .fetch_one(&state.db_pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "Failed to insert local market: {:?}", e);
+            actix_web::error::ErrorInternalServerError(e)
+        })?;
+
+    let local_id: i64 = rec.try_get("id").unwrap_or(0);
+    let start_time: chrono::DateTime<chrono::Utc> = rec.try_get("start_time").unwrap_or_else(|_| chrono::Utc::now());
+    let end_time: chrono::DateTime<chrono::Utc> = rec.try_get("end_time").unwrap_or_else(|_| chrono::Utc::now());
+
+    tracing::info!(target: "kmarket_backend",
+        "✅ Step 1 Complete: Local market created with id={}, temp_market_id={}, title='{}'",
+        local_id, temp_market_id, title);
+
+    // ========== STEP 2: 创建链上市场 (create_market_onchain逻辑) ==========
+    tracing::info!(target: "kmarket_backend", "Step 2: Creating on-chain market...");
+
+    let contract_addr = std::env::var("CONTRACT_ADDRESS")
+        .map_err(|_| actix_web::error::ErrorInternalServerError("CONTRACT_ADDRESS not found"))?;
+
+    let cfg = EthConfig::from_env_for(&contract_addr)
+        .map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "Failed to load EthConfig: {:?}", e);
+            actix_web::error::ErrorInternalServerError(e)
+        })?;
+
+    let svc = EthSettlementService::new(cfg.clone()).await
+        .map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "Failed to create EthSettlementService: {:?}", e);
+            actix_web::error::ErrorInternalServerError(e)
+        })?;
+
+    let start_time_u256 = U256::from(start_time.timestamp() as u64);
+    let end_time_u256 = U256::from(end_time.timestamp() as u64);
+
+    let receipt = svc.create_market(
+        title.clone(),
+        String::new(), // description
+        home_name.clone(),
+        away_name.clone(),
+        start_time_u256,
+        end_time_u256,
+        cfg.gas_limit,
+        cfg.max_gas_price
+    ).await.map_err(|e| {
+        tracing::error!(target: "kmarket_backend", "Failed to create market on chain: {:?}", e);
+        actix_web::error::ErrorInternalServerError(format!("Failed to create market: {:?}", e))
+    })?;
+
+    let onchain_market_id = receipt.market_id as i64;
+    tracing::info!(target: "kmarket_backend",
+        "✅ Step 2 Complete: On-chain market created with marketId={}, txHash={}",
+        onchain_market_id, receipt.tx_hash);
+
+    // ========== STEP 3: 绑定本地市场与链上市场 (bind_onchain逻辑) ==========
+    tracing::info!(target: "kmarket_backend", "Step 3: Binding local market {} to on-chain marketId {}...", local_id, onchain_market_id);
+
+    // 检查market_id是否已被占用
+    let existing = sqlx::query("SELECT id FROM markets WHERE market_id = $1 AND id != $2")
+        .bind(onchain_market_id)
+        .bind(local_id)
+        .fetch_optional(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    if let Some(existing_rec) = existing {
+        let existing_id: i64 = existing_rec.try_get("id").unwrap_or(0);
+        tracing::error!(target: "kmarket_backend",
+            "⚠️ marketId {} is already bound to another local market (id={})",
+            onchain_market_id, existing_id);
+        return Ok(HttpResponse::Conflict().json(
+            ApiResponse::<()>::error(
+                "market_id_already_bound",
+                &format!("marketId {} is already bound to another local market (id={})", onchain_market_id, existing_id)
+            )
+        ));
+    }
+
+    // 更新本地记录,绑定链上market_id和合约地址
+    sqlx::query("UPDATE markets SET market_id = $1, market_address = $2 WHERE id = $3")
+        .bind(onchain_market_id)
+        .bind(&contract_addr)
+        .bind(local_id)
+        .execute(&state.db_pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "Failed to bind market: {:?}", e);
+            actix_web::error::ErrorInternalServerError(e)
+        })?;
+
+    tracing::info!(target: "kmarket_backend",
+        "✅ Step 3 Complete: Local market {} bound to on-chain marketId {}",
+        local_id, onchain_market_id);
+
+    // ========== 审计日志 ==========
+    let _ = sqlx::query(
+        "INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json)
+         VALUES ($1, $2, $3, $4, $5)"
+    )
+    .bind(admin_id)
+    .bind("admin.create_nba_market_and_bind_onchain")
+    .bind("markets")
+    .bind(local_id)
+    .bind(serde_json::json!({
+        "local_id": local_id,
+        "onchain_market_id": onchain_market_id,
+        "tx_hash": receipt.tx_hash,
+        "block_number": receipt.block_number,
+        "gas_used": receipt.gas_used,
+        "title": title,
+        "home_name": home_name,
+        "away_name": away_name
+    }))
+    .execute(&state.db_pool)
+    .await;
+
+    // ========== 返回统一结果 ==========
+    tracing::info!(target: "kmarket_backend", "========== CREATE NBA MARKET AND BIND ONCHAIN COMPLETE ==========");
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "localId": local_id,
+        "marketId": onchain_market_id,
+        "txHash": receipt.tx_hash,
+        "blockNumber": receipt.block_number,
+        "gasUsed": receipt.gas_used,
+        "title": title,
+        "optionA": home_name,
+        "optionB": away_name,
+        "contractAddress": contract_addr
     }))))
 }

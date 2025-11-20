@@ -265,87 +265,22 @@ export default function AdminMarketsPage() {
             setError(null);
             setChainBusy(true);
             try {
-              const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
-              // 1) 本地生成模拟市场
-              const genResp = await fetch('/api/admin/nba/simulate-market', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-                body: JSON.stringify({ duration_secs: 180, tick_ms: 1000, step_min: 1, step_max: 2, home_name: chainCreateForm.optionA || 'Home', away_name: chainCreateForm.optionB || 'Away' })
-              });
-              const genData = await genResp.json();
-              if (!genResp.ok || !genData?.success) throw new Error(genData?.error?.message || t('admin.markets.generate_failed'));
-              const local = genData?.data || {};
-              const localId = Number(local.id || local.local_id || 0);
-              const title = String(local.title || 'Simulated Market');
-              const optionA = String(local.option_a || 'Home');
-              const optionB = String(local.option_b || 'Away');
-              const startSec = local.start_time ? Math.floor(new Date(local.start_time).getTime() / 1000) : Math.floor(Date.now() / 1000) + 20;
-              const endSec = startSec +7200;
-
-              // 2) 后端代理签名创建（server side）
-              const pc: any = getActivePublicClient();
-              const addr = process.env.NEXT_PUBLIC_BSC_MARKET_ADDR as `0x${string}`;
-              const contract = getPredictionMarketContract(addr);
-              const createData = await adminApi.onchain.createMarket({
-                title,
-                description: '',
-                option_a: optionA,
-                option_b: optionB,
-                start_time: startSec,
-                end_time: endSec,
-              });
-              // 🔧 修复: 后端返回格式为 { success, data: { marketId, txHash, ... } }
-              // 字段名是驼峰 marketId, 不是下划线 market_id
-              const responseData = (createData as any)?.data || createData;
-              const predictedId = BigInt(responseData?.marketId || '0');
-              const txHash: `0x${string}` = responseData?.txHash as `0x${string}`;
-
-              let marketId: bigint | null = null;
-              try {
-                const data: any = await pc.readContract({ ...contract, functionName: 'markets', args: [predictedId] });
-                const idFromChain = BigInt((data as any)[0] || 0);
-                if (idFromChain && idFromChain === predictedId) marketId = predictedId;
-              } catch {}
-              if (!marketId) {
-                try {
-                  const receipt = await pc.getTransactionReceipt({ hash: txHash });
-                  for (const log of receipt.logs || []) {
-                    try {
-                      const ev: any = decodeEventLog({
-                        abi: [
-                          { type: 'event', name: 'MarketCreated', inputs: [
-                            { name: 'marketId', type: 'uint256', indexed: true },
-                            { name: 'title', type: 'string', indexed: false },
-                            { name: 'optionA', type: 'string', indexed: false },
-                            { name: 'optionB', type: 'string', indexed: false },
-                            { name: 'startTime', type: 'uint256', indexed: false },
-                            { name: 'endTime', type: 'uint256', indexed: false }
-                          ] }
-                        ] as any,
-                        data: (log as any).data as any,
-                        topics: (log as any).topics as any
-                      }) as any;
-                      if (ev?.eventName === 'MarketCreated') { marketId = ev.args.marketId as bigint; break; }
-                    } catch {}
-                  }
-                } catch {}
-              }
-              if (!marketId) {
-                try {
-                  const nextId: bigint = await pc.readContract({ ...contract, functionName: 'nextMarketId', args: [] });
-                  if (predictedId && nextId && predictedId < nextId) marketId = predictedId;
-                } catch {}
-              }
-              if (!marketId || marketId <= 0n) throw new Error(t('admin.markets.onchain_create_id_missing'));
-
-              // 3) 绑定本地
-              await adminApi.markets.bindOnchain(localId, {
-                onchain_market_id: Number(marketId),
-                contract_address: addr,
+              // 统一接口: 三步合一 (simulate + create + bind)
+              const result = await adminApi.onchain.createNbaMarketAndBind({
+                home_name: chainCreateForm.optionA || 'Home',
+                away_name: chainCreateForm.optionB || 'Away',
+                duration_secs: 180,
               });
 
-              // 4) 到点自动激活
+              // 结果包含: localId, marketId, txHash, blockNumber, gasUsed, title, optionA, optionB, contractAddress
+              const marketId = BigInt(result.marketId);
+              const addr = result.contractAddress as `0x${string}`;
+
+              // 计算自动激活时间 (根据后端返回的结果推算start_time)
+              const startSec = Math.floor(Date.now() / 1000) + 180; // duration_secs后开始
               const delayMs = startSec * 1000 - Date.now() + 2000;
+
+              // 到点自动激活
               const schedule = async () => {
                 try {
                   await adminApi.onchain.updateMarketStatus(Number(marketId), {

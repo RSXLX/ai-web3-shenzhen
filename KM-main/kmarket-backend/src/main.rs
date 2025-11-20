@@ -132,6 +132,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/admin/markets/{id}/onchain-settle-retry", web::post().to(routes::admin_markets::onchain_settle_retry))
                     // Admin onchain operations
                     .route("/admin/onchain/markets/create", web::post().to(routes::admin_onchain::create_market_onchain))
+                    .route("/admin/onchain/markets/create-nba-and-bind", web::post().to(routes::admin_onchain::create_nba_market_and_bind_onchain))
                     .route("/admin/onchain/markets/{id}/status", web::put().to(routes::admin_onchain::update_market_status_onchain))
                     .route("/admin/onchain/markets/{id}/settle", web::post().to(routes::admin_onchain::settle_market_onchain))
                     .route("/admin/onchain/markets/{id}/cancel", web::post().to(routes::admin_onchain::cancel_market_onchain))
