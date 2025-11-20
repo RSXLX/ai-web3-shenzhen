@@ -21,6 +21,8 @@ export default function UnifiedConnectModal({ open, onClose }: { open: boolean; 
     return base.filter(c => ids.has(c.id)).map(c => ({ label: c.name, value: c.id }))
   }, [chains])
 
+  const evmConnected = uw.activeKind === 'EVM' && !!uw.activeAddress
+
   const items = useMemo(() => ([
     {
       key: 'evm',
@@ -31,11 +33,28 @@ export default function UnifiedConnectModal({ open, onClose }: { open: boolean; 
             <Typography.Text>当前链</Typography.Text>
             <Select style={{ minWidth: 220 }} options={evmOptions} value={chainId} onChange={(v) => switchChain({ chainId: Number(v) })} />
           </Space>
-          <Connector>
-            <ConnectButton />
-          </Connector>
-          <Address />
-          <Button type="primary" disabled={!uw || !uw.kind || uw.kind !== 'EVM'} onClick={() => { uw.setSelectedKind('EVM'); onClose() }}>确认使用 EVM</Button>
+          {evmConnected ? (
+            <>
+              <div style={{ padding: '12px', background: '#f0f9ff', border: '1px solid #bfdbfe', borderRadius: '6px' }}>
+                <Typography.Text strong style={{ color: '#1e40af' }}>✓ 已连接</Typography.Text>
+                <div style={{ marginTop: '8px' }}>
+                  <Typography.Text type="secondary" style={{ fontSize: '12px' }}>钱包: {uw.activeClient}</Typography.Text>
+                </div>
+                <div style={{ marginTop: '4px' }}>
+                  <Typography.Text type="secondary" style={{ fontSize: '12px' }}>地址: {uw.activeAddress}</Typography.Text>
+                </div>
+              </div>
+              <Button danger onClick={async () => { await uw.disconnect(); onClose(); }}>断开连接</Button>
+            </>
+          ) : (
+            <>
+              <Connector>
+                <ConnectButton />
+              </Connector>
+              <Address />
+              <Button type="primary" disabled={!uw || !uw.kind || uw.kind !== 'EVM'} onClick={() => { uw.setSelectedKind('EVM'); onClose() }}>确认使用 EVM</Button>
+            </>
+          )}
         </Space>
       )
     },
@@ -56,13 +75,29 @@ export default function UnifiedConnectModal({ open, onClose }: { open: boolean; 
               onChange={(v) => uw.switchNetwork(v)}
             />
           </Space>
-          <WalletMultiButton />
-          <Typography.Text>{publicKey?.toBase58() || ''}</Typography.Text>
-          <Button type="primary" disabled={!publicKey} onClick={() => { uw.setSelectedKind('Solana'); onClose() }}>确认使用 Solana</Button>
+          {uw.activeKind === 'Solana' && publicKey ? (
+            <>
+              <div style={{ padding: '12px', background: '#f0f9ff', border: '1px solid #bfdbfe', borderRadius: '6px' }}>
+                <Typography.Text strong style={{ color: '#1e40af' }}>✓ 已连接</Typography.Text>
+                <div style={{ marginTop: '8px' }}>
+                  <Typography.Text type="secondary" style={{ fontSize: '12px' }}>钱包: {uw.activeClient}</Typography.Text>
+                </div>
+                <div style={{ marginTop: '4px', wordBreak: 'break-all' }}>
+                  <Typography.Text type="secondary" style={{ fontSize: '12px' }}>地址: {publicKey.toBase58()}</Typography.Text>
+                </div>
+              </div>
+              <Button danger onClick={async () => { await uw.disconnect(); onClose(); }}>断开连接</Button>
+            </>
+          ) : (
+            <>
+              <WalletMultiButton />
+              <Button type="primary" disabled={!publicKey} onClick={() => { uw.setSelectedKind('Solana'); onClose() }}>确认使用 Solana</Button>
+            </>
+          )}
         </Space>
       )
     }
-  ]), [Address, chainId, evmOptions, publicKey, switchChain, uw])
+  ]), [Address, chainId, evmOptions, publicKey, switchChain, uw, evmConnected])
 
   return (
     <Modal open={open} onCancel={onClose} footer={null} title="连接钱包" width={520}>

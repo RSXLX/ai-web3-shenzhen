@@ -64,7 +64,21 @@ export async function ensureApproval(amount: bigint, spender?: `0x${string}`, to
   const wallet = getWalletClient();
   if (!wallet) throw new Error('No EVM wallet available');
   if (!tokenAddr || !contractAddr) throw new Error('Missing token or market address');
-  const account = (await wallet.getAddresses())[0];
+
+  // 获取账户地址并验证
+  let account = (await wallet.getAddresses())[0];
+  if (!account) {
+    try {
+      if (typeof window !== 'undefined' && (window as any).ethereum) {
+        const accounts = await (window as any).ethereum.request({ method: 'eth_requestAccounts' });
+        if (accounts && accounts.length > 0) account = accounts[0];
+      }
+    } catch (e: any) {
+      throw new Error('请在钱包中授权连接账户');
+    }
+  }
+  if (!account) throw new Error('未检测到钱包账户');
+
   const erc20 = getErc20Contract(tokenAddr);
   const pc = (getActivePublicClient() as any) || (fallbackPublic as any);
   const current: bigint = await pc.readContract({ ...erc20, functionName: 'allowance', args: [account, contractAddr] });
@@ -81,9 +95,34 @@ export async function placeBet(params: { marketId: bigint; amount: bigint; optio
   await ensureApproval(params.amount, addr, params.tokenAddress);
   const wallet = getWalletClient();
   if (!wallet) throw new Error('No EVM wallet available');
+
+  // 获取账户地址并验证
+  let account = (await wallet.getAddresses())[0];
+
+  // 如果未获取到账户，尝试主动请求授权
+  if (!account) {
+    try {
+      if (typeof window !== 'undefined' && (window as any).ethereum) {
+        const accounts = await (window as any).ethereum.request({
+          method: 'eth_requestAccounts'
+        });
+        if (accounts && accounts.length > 0) {
+          account = accounts[0];
+        }
+      }
+    } catch (e: any) {
+      console.error('Failed to request accounts:', e);
+      throw new Error('请在钱包中授权连接账户。如果您拒绝了连接请求，请重新点击钱包图标进行连接。');
+    }
+  }
+
+  // 最终验证
+  if (!account) {
+    throw new Error('未检测到钱包账户。请确保：\n1. 已安装 MetaMask 或其他 EVM 钱包\n2. 已在钱包中连接当前网站\n3. 钱包已解锁');
+  }
+
   const contract = getPredictionMarketContract(addr);
   const pc = (getActivePublicClient() as any) || (fallbackPublic as any);
-  const account = (await wallet.getAddresses())[0];
   const hash = await (wallet as any).writeContract({
     ...contract,
     functionName: 'placeBet',

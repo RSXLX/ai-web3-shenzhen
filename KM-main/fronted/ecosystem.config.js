@@ -28,12 +28,14 @@ module.exports = {
       env_production: {
         NODE_ENV: 'production',
         PORT: 3000,
+        NEXT_PUBLIC_API_BASE_URL: 'http://a.kmarket.xyz/api/v1',
       },
 
       // 环境变量 - 开发环境
       env_development: {
         NODE_ENV: 'development',
         PORT: 3000,
+        NEXT_PUBLIC_API_BASE_URL: 'http://localhost:8080/api/v1',
         instances: 1,  // 开发环境只用单实例
         exec_mode: 'fork',
       },

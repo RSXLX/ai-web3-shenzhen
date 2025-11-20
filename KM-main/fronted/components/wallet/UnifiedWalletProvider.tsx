@@ -56,7 +56,9 @@ export function UnifiedWalletProvider({ children }: { children: React.ReactNode 
   const state = useMemo<UnifiedWalletState>(() => {
     const evmAddr = address || ''
     const solAddr = publicKey ? publicKey.toBase58() : ''
-    const evmConnected = !!evmAddr
+    // 使用 wagmi 的 status 精确判断连接状态
+    // status: 'connected' | 'disconnected' | 'connecting' | 'reconnecting'
+    const evmConnected = status === 'connected' && !!evmAddr
     const solConnected = !!solAddr
     const evmClient = (connector?.name as string) || ''
     const solClient = (wallet?.adapter?.name as string) || ''
