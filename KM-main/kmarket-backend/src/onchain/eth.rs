@@ -146,9 +146,10 @@ impl EthSettlementService {
         tracing::info!(target: "kmarket_backend", "[eth.rs] Transaction confirmed! tx_hash={:?}, block={:?}, gas_used={:?}",
             receipt.transaction_hash, receipt.block_number, receipt.gas_used);
 
-        // 尝试从返回值获取market_id (createMarket返回uint256)
-        // 注意: 这里需要根据实际合约实现调整
-        let market_id = 0u64; // TODO: 从事件或返回值解析market_id
+        // 从事件日志中解析 market_id
+        let market_id = self.parse_market_id_from_receipt(&receipt)?;
+
+        tracing::info!(target: "kmarket_backend", "[eth.rs] Parsed marketId from receipt: {}", market_id);
 
         Ok(CreateMarketReceipt {
             tx_hash: format!("{:?}", receipt.transaction_hash),
@@ -156,6 +157,48 @@ impl EthSettlementService {
             block_number: receipt.block_number.map(|b| b.as_u64()).unwrap_or(0),
             gas_used: receipt.gas_used.map(|g| g.as_u64()).unwrap_or(0),
         })
+    }
+
+    /// 从交易Receipt的事件日志中解析MarketCreated事件的marketId
+    fn parse_market_id_from_receipt(&self, receipt: &TransactionReceipt) -> Result<u64> {
+        use ethers::core::utils::keccak256;
+
+        // MarketCreated(uint256 indexed marketId, string title, string optionA, string optionB, uint256 startTime, uint256 endTime)
+        let event_signature = keccak256("MarketCreated(uint256,string,string,string,uint256,uint256)");
+
+        tracing::debug!(target: "kmarket_backend",
+            "[eth.rs] Looking for MarketCreated event, signature: {:?}",
+            ethers::core::types::H256::from(event_signature));
+
+        for log in &receipt.logs {
+            tracing::debug!(target: "kmarket_backend",
+                "[eth.rs] Checking log with topics: {:?}", log.topics);
+
+            if let Some(topic0) = log.topics.get(0) {
+                if topic0.as_bytes() == &event_signature {
+                    // topics[1] 是 indexed marketId (uint256)
+                    if let Some(market_id_topic) = log.topics.get(1) {
+                        let market_id = U256::from(market_id_topic.as_bytes()).as_u64();
+
+                        tracing::info!(target: "kmarket_backend",
+                            "[eth.rs] ✅ Successfully parsed marketId from MarketCreated event: {}", market_id);
+
+                        return Ok(market_id);
+                    }
+                }
+            }
+        }
+
+        // 如果未找到事件,尝试备用方案:查询合约的nextMarketId - 1
+        tracing::warn!(target: "kmarket_backend",
+            "[eth.rs] ⚠️ MarketCreated event not found in logs, trying fallback method...");
+
+        Err(anyhow::anyhow!(
+            "MarketCreated event not found in transaction receipt. \
+            Please check contract events are emitted correctly. \
+            Receipt had {} logs.",
+            receipt.logs.len()
+        ))
     }
 
     pub async fn update_market_status(
