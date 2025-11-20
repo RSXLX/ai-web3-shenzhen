@@ -55,13 +55,27 @@ impl EthConfig {
     pub fn from_env_for(address_str: &str) -> Result<Self> {
         dotenv::dotenv().ok();
         let contract_address: Address = address_str.parse().context("Invalid contract address")?;
+
+        // 解析 Gas 配置: 必须使用 from_dec_str() 来按十进制解析,否则 parse() 会按十六进制解析
+        let max_gas_price_str = std::env::var("MAX_GAS_PRICE").unwrap_or_else(|_| "20000000000".to_string());
+        let gas_limit_str = std::env::var("GAS_LIMIT").unwrap_or_else(|_| "500000".to_string());
+
+        let max_gas_price = U256::from_dec_str(&max_gas_price_str)
+            .context(format!("Invalid MAX_GAS_PRICE: {}", max_gas_price_str))?;
+        let gas_limit = U256::from_dec_str(&gas_limit_str)
+            .context(format!("Invalid GAS_LIMIT: {}", gas_limit_str))?;
+
+        tracing::info!(target: "kmarket_backend",
+            "[EthConfig] Parsed Gas config: max_gas_price={} ({}), gas_limit={} ({})",
+            max_gas_price, max_gas_price_str, gas_limit, gas_limit_str);
+
         Ok(Self {
             rpc_url: std::env::var("RPC_URL").context("RPC_URL not found")?,
             chain_id: std::env::var("CHAIN_ID").context("CHAIN_ID not found")?.parse().context("Invalid CHAIN_ID")?,
             contract_address,
             admin_private_key: std::env::var("ADMIN_PRIVATE_KEY").context("ADMIN_PRIVATE_KEY not found")?,
-            max_gas_price: std::env::var("MAX_GAS_PRICE").unwrap_or_else(|_| "20000000000".to_string()).parse().context("Invalid MAX_GAS_PRICE")?,
-            gas_limit: std::env::var("GAS_LIMIT").unwrap_or_else(|_| "500000".to_string()).parse().context("Invalid GAS_LIMIT")?,
+            max_gas_price,
+            gas_limit,
         })
     }
 }
