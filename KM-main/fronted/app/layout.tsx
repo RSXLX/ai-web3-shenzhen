@@ -6,7 +6,6 @@ import '@fontsource/inter/latin-500.css'
 import '@fontsource/inter/latin-600.css'
 import '@fontsource/inter/latin-700.css'
 import './globals.css'
-import '@solana/wallet-adapter-react-ui/styles.css'
 import { TopBar } from '@/components/layout/TopBar'
 
  

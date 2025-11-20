@@ -4,7 +4,6 @@ import React from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/apiClient';
-import { useWallet } from '@solana/wallet-adapter-react';
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
 import { useSearchParams } from 'next/navigation';
 import { LiveOddsChart } from '@/components/sports/LiveOddsChart';
@@ -31,7 +30,6 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
   const [positions, setPositions] = React.useState<any[]>([]);
   const [claiming, setClaiming] = React.useState<number | null>(null);
   const [history, setHistory] = React.useState<Array<{ t: number; ts: number; home: number; away: number }>>([]);
-  const wallet = useWallet();
   const uw = useUnifiedWallet();
   const searchParams = useSearchParams();
   const paramAddr = searchParams.get('wallet_address') || null;
@@ -69,7 +67,7 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
           setHistory([]);
         }
       } catch {}
-      const addr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58() || '';
+      const addr = paramAddr || uw.activeAddress || '';
       if (addr) {
         const list = await apiClient.get(`/api/v1/compat/users/${encodeURIComponent(addr)}/positions`, {
           query: { fixture_id: String(fixtureId), limit: '100' },
@@ -84,14 +82,14 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
     } finally {
       setLoading(false);
     }
-  }, [fixtureId, wallet.publicKey, uw.activeAddress, paramAddr]);
+  }, [fixtureId, uw.activeAddress, paramAddr]);
 
   React.useEffect(() => { loadAll(); }, [loadAll]);
 
   const settled = positions.filter(p => Number(p.status) === 2);
 
   const claim = async (orderId: number) => {
-    const addr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58();
+    const addr = paramAddr || uw.activeAddress;
     if (!addr) return;
     try {
       setClaiming(orderId);
@@ -177,13 +175,13 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
           <CardTitle className="text-lg">{t('sports.post.mySettlementTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
-          {(!(paramAddr || uw.activeAddress || wallet.publicKey)) && (
+          {(!(paramAddr || uw.activeAddress)) && (
             <div className="text-sm text-muted-foreground">{t('sports.post.connectWalletHint')}</div>
           )}
-          {((paramAddr || uw.activeAddress || wallet.publicKey) && !settled.length) && (
+          {((paramAddr || uw.activeAddress) && !settled.length) && (
             <div className="text-sm text-muted-foreground">{t('sports.post.noSettled')}</div>
           )}
-          {(paramAddr || uw.activeAddress || wallet.publicKey) && settled.length > 0 && (
+          {(paramAddr || uw.activeAddress) && settled.length > 0 && (
             <div className="space-y-3">
               {settled.map((p) => (
                 <div key={p.id} className="flex items-center justify-between border rounded p-3 text-sm">

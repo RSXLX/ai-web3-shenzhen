@@ -189,13 +189,13 @@ export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, 
           <div className={`p-2 rounded-md ${selectedTeam === 'home' ? 'bg-primary/10 border border-primary/30' : 'bg-muted'}`}>
             <div className="flex justify-between items-center">
               <span className="text-sm font-medium">{homeCode}</span>
-              <span className="font-bold">{chartData.length > 0 ? chartData[chartData.length - 1].home.toFixed(2) : odds.home.toFixed(2)}</span>
+              <span className="font-bold">{chartData.length > 0 ? chartData[chartData.length - 1].home.toFixed(2) : Number(0).toFixed(2)}</span>
             </div>
           </div>
           <div className={`p-2 rounded-md ${selectedTeam === 'away' ? 'bg-primary/10 border border-primary/30' : 'bg-muted'}`}>
             <div className="flex justify-between items-center">
               <span className="text-sm font-medium">{awayCode}</span>
-              <span className="font-bold">{chartData.length > 0 ? chartData[chartData.length - 1].away.toFixed(2) : odds.away.toFixed(2)}</span>
+              <span className="font-bold">{chartData.length > 0 ? chartData[chartData.length - 1].away.toFixed(2) : Number(0).toFixed(2)}</span>
             </div>
           </div>
         </div>

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useWallet } from '@solana/wallet-adapter-react';
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
 import { useSearchParams } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -50,7 +49,6 @@ function lamportsToSol(lamports: number): number {
 
 
 export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
-  const wallet = useWallet();
   const uw = useUnifiedWallet();
   const searchParams = useSearchParams();
   const paramAddr = searchParams.get('wallet_address') || null;
@@ -71,17 +69,17 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
     if (!hydrated) return;
     try {
       const r = uw.resolveAddress();
-      const addr = paramAddr || r.address || uw.activeAddress || uw.address || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58() || null;
+      const addr = paramAddr || r.address || uw.activeAddress || uw.address || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || null;
       setResolvedAddress(addr);
     } catch {
       setResolvedAddress(null);
     }
-  }, [hydrated, wallet.publicKey, uw.activeAddress, uw.address, paramAddr]);
+  }, [hydrated, uw.activeAddress, uw.address, paramAddr]);
 
   // 获取用户的投注记录
   const fetchUserBets = async () => {
     const resolved = uw.resolveAddress();
-    const addr = paramAddr || resolved.address || uw.activeAddress || uw.address || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58();
+    const addr = paramAddr || resolved.address || uw.activeAddress || uw.address || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null);
     if (!addr) return;
     
     setLoading(true);
@@ -205,7 +203,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
   useEffect(() => {
     if (!hydrated || !resolvedAddress) return;
     fetchUserBets();
-  }, [hydrated, resolvedAddress, wallet.publicKey, uw.activeAddress, paramAddr, fixtureId, refreshTrigger]);
+  }, [hydrated, resolvedAddress, uw.activeAddress, paramAddr, fixtureId, refreshTrigger]);
 
   const toggleBetExpansion = (betId: string) => {
     const newExpanded = new Set(expandedBets);

@@ -36,7 +36,7 @@ export default function DailyCheckinCard() {
     if (!w) throw new Error('未检测到 EVM 提供者')
     const signature = await w.request({ method: 'personal_sign', params: [message, addr] })
     const body = { address: addr, signature, message, chain_id: chainId || 97 }
-    const resp = await fetch('/api/auth/wallet/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const resp = await fetch('/api/auth/wallet/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'include' })
     const data = await resp.json()
     if (!resp.ok || !data?.success) throw new Error(data?.error?.message || '登录失败')
   }

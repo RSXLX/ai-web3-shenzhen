@@ -58,15 +58,18 @@ export default function Page() {
     <div style={{ maxWidth: 800, margin: "24px auto", padding: 24 }}>
       <Space direction="vertical" size="large" style={{ width: "100%" }}>
         <Typography.Title level={3}>x402 自动闭环测试</Typography.Title>
-        <Form layout="vertical" initialValues={{ amount: 1, currency: "USDC", network: "solana-devnet", selected_team: 1, market_address: "DEV-MKT", wallet_address: process.env.NEXT_PUBLIC_WALLET_ADDRESS || "AyWoecj5WdNCVG4HaCyjK9NS1aiaR7FokpkiTPNDgPoa" }} onFinish={onFinish}>
+        <Form layout="vertical" initialValues={{ amount: 1, currency: "USDC", network: "ethereum-sepolia", selected_team: 1, market_address: "DEV-MKT", wallet_address: process.env.NEXT_PUBLIC_WALLET_ADDRESS || "0x0000000000000000000000000000000000000000" }} onFinish={onFinish}>
           <Form.Item name="amount" label="amount" rules={[{ required: true }]}>
             <InputNumber style={{ width: "100%" }} min={0.000001} step={0.000001} />
           </Form.Item>
           <Form.Item name="currency" label="currency" rules={[{ required: true }]}>
             <Select options={[{ value: "USDC", label: "USDC" }]} />
           </Form.Item>
-          <Form.Item name="network" label="network" rules={[{ required: true }]}>
-            <Select options={[{ value: "solana-devnet", label: "solana-devnet" }]} />
+          <Form.Item name="network" label="network" rules={[{ required: true }]}> 
+            <Select options={[
+              { value: "ethereum-sepolia", label: "ethereum-sepolia" },
+              { value: "bsc-testnet", label: "bsc-testnet" }
+            ]} />
           </Form.Item>
           <Form.Item name="wallet_address" label="wallet_address" rules={[{ required: true }]}>
             <Input />

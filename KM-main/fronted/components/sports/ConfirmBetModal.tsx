@@ -49,6 +49,9 @@ export function ConfirmBetModal({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t('sports.confirm.title')}</DialogTitle>
+          <DialogDescription>
+            {t('sports.confirm.walletNotConnected')}
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between">

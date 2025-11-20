@@ -154,12 +154,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/admin/carousel/{id}", web::delete().to(routes::admin_carousel::delete_item))
                     .route("/payments/x402/intents", web::post().to(routes::payments_x402::create_intent))
                     .route("/payments/x402/status", web::get().to(routes::payments_x402::get_intent_status))
-                    // Wallet ledger persistence
-                    .route("/wallet-ledger", web::post().to(routes::wallet_ledger::store_wallet_ledger))
-                    // Wallet balances snapshot persistence
-                    .route("/wallet/balances", web::post().to(routes::wallet_balance::store_wallet_balances))
-                    // Wallet balances pull from RPC (server-side)
-                    .route("/wallet/balances/pull", web::post().to(routes::wallet_balance::pull_wallet_balances))
+                    // Wallet balances pull from RPC (EVM only)
                     .route("/wallet/balances/pull-evm", web::post().to(routes::wallet_balance::pull_wallet_balances_evm))
                     .route("/wallet/balances/{address}", web::get().to(routes::wallet_balance::get_wallet_balances))
                     // 兼容输出：前端 database.ts 对齐结构

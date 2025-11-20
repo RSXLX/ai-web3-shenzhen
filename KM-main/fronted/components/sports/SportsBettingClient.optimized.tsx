@@ -9,15 +9,10 @@ import { BetPanel } from '@/components/sports/BetPanel';
 import { MatchList } from '@/components/sports/MatchList';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { useWallet } from '@solana/wallet-adapter-react';
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
 import { useSearchParams } from 'next/navigation';
-import { sendWithLedger } from '@/lib/solana-ledger';
-import { sendSplTokenTransferWithLedger } from '@/lib/solana-ledger';
 import { placeBet as placeBetEvm } from '@/lib/evm';
 import { getWalletClient as getEvmWalletClient } from '@/lib/web3';
-import { getSolPriceUsd, usdcToLamportsBySolPrice } from '@/lib/rates';
-import { Transaction, TransactionInstruction, PublicKey } from '@solana/web3.js';
 import UnifiedConnectModal from '@/components/wallet/UnifiedConnectModal';
 import { useSimpleTranslation } from '@/lib/i18n-simple';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -48,7 +43,6 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
     placeBet,
   } = hookData ?? useSportsBetting(fixtureId);
 
-  const wallet = useWallet();
   const uw = useUnifiedWallet();
   const searchParams = useSearchParams();
   const paramAddr = searchParams.get('wallet_address') || null;
@@ -61,7 +55,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
   const [lastBetDetails, setLastBetDetails] = useState<any>(null);
   
   const [paymentMethod, setPaymentMethod] = useState<'usdc_onchain' | 'x402'>('usdc_onchain');
-  const [paymentNetwork, setPaymentNetwork] = useState<'solana-devnet' | 'ethereum-sepolia' | 'bsc-testnet'>('bsc-testnet');
+  const [paymentNetwork, setPaymentNetwork] = useState<'ethereum-sepolia' | 'bsc-testnet'>('bsc-testnet');
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   
   const startTs = liveChartData.length ? liveChartData[0].ts : matchData.kickoffAt || null;
@@ -104,15 +98,12 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
     }
     
     // 检查钱包连接状态
-    const isSolana = paymentNetwork === 'solana-devnet';
     const isEvm = paymentNetwork === 'ethereum-sepolia' || paymentNetwork === 'bsc-testnet';
-    const hasActive = !!(paramAddr || uw.activeAddress || wallet.publicKey?.toBase58());
-    const okSol = isSolana ? !!(paramAddr || wallet.publicKey) : true;
+    const hasActive = !!(paramAddr || uw.activeAddress);
     const okEvm = isEvm ? ((paramAddr && paramAddr.startsWith('0x')) || (uw.activeKind === 'EVM' && (uw.activeAddress || '').startsWith('0x'))) : true;
     
-    if (!hasActive || !okSol || !okEvm) {
-      if (isSolana) uw.setSelectedKind('Solana'); 
-      else if (isEvm) uw.setSelectedKind('EVM');
+    if (!hasActive || !okEvm) {
+      if (isEvm) uw.setSelectedKind('EVM');
       setConnectOpen(true);
       return;
     }
@@ -128,10 +119,9 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
     try {
       const requireWallet = (process.env.NEXT_PUBLIC_REQUIRE_WALLET || 'false') === 'true';
       if (requireWallet && paymentMethod !== 'x402') {
-        const needSol = paymentNetwork === 'solana-devnet' && !wallet.publicKey;
         const needEvm = (paymentNetwork === 'ethereum-sepolia' || paymentNetwork === 'bsc-testnet') && !((paramAddr && paramAddr.startsWith('0x')) || (uw.activeKind === 'EVM' && (uw.activeAddress || '').startsWith('0x')));
-        if (needSol || needEvm) {
-          uw.setSelectedKind(needSol ? 'Solana' : 'EVM');
+        if (needEvm) {
+          uw.setSelectedKind('EVM');
           setConnectOpen(true);
           return;
         }
@@ -213,7 +203,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
         const oddsAwayBps = Math.round(matchData.odds.away * 10000);
         const fixtureNumeric = Number(matchData.matchId);
         const marketAddress = matchData.marketAddress || `market_${String(matchData.matchId).replace(/^market_/i,'').replace(/^0+/,'')}`;
-        const unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58() || null;
+        const unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null);
         const netPref = uw.activeNetwork || (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
         
         const json = await apiClient.post('/api/v1/compat/positions', {
@@ -251,73 +241,6 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
             setLastBetDetails(null);
           }, 3000);
         }
-      } else {
-        const disableLedger = (process.env.NEXT_PUBLIC_DISABLE_LEDGER || 'false') === 'true';
-        let signature = `dev_${Date.now()}`;
-        let walletAddr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`;
-        
-        if (!disableLedger && wallet.publicKey) {
-          const platform = new PublicKey(String(process.env.NEXT_PUBLIC_PLATFORM_SOL_ADDRESS));
-          const usdcMintStr = String(process.env.NEXT_PUBLIC_USDC_MINT || '');
-          if (!usdcMintStr) throw new Error('USDC mint not configured');
-          const usdcMint = new PublicKey(usdcMintStr);
-          
-          // 若使用 SOL 价格折算 USDC
-          const useSolPrice = (process.env.NEXT_PUBLIC_BET_USE_SOL_PRICE || 'false') === 'true';
-          let usdcTokens = matchData.wager.amount;
-          if (useSolPrice) {
-            const usd = await getSolPriceUsd();
-            usdcTokens = matchData.wager.amount * usd;
-          }
-          
-          const memo = { type: 'bet', matchId: matchData.matchId, team: matchData.wager.selectedTeam, amount_usdc: usdcTokens, ts: Date.now() };
-          const res = await sendSplTokenTransferWithLedger(
-            { publicKey: wallet.publicKey!, sendTransaction: wallet.sendTransaction },
-            usdcMint,
-            platform,
-            usdcTokens,
-            undefined,
-            memo,
-            { reason: 'bet', fixtureId: matchData.matchId }
-          );
-          signature = res.signature;
-          walletAddr = wallet.publicKey!.toBase58();
-        }
-
-        // 调用后端开仓，写入数据库
-        const selectedTeamNum = matchData.wager.selectedTeam === 'home' ? 1 : 2;
-        const multiplierBps = Math.round(matchData.wager.multiplier * 10000);
-        const oddsHomeBps = Math.round(matchData.odds.home * 10000);
-        const oddsAwayBps = Math.round(matchData.odds.away * 10000);
-        const fixtureNumeric = Number(matchData.matchId);
-        const marketAddress = matchData.marketAddress || `market_${String(matchData.matchId).replace(/^market_/i,'').replace(/^0+/,'')}`;
-        const { apiClient } = await import('@/lib/apiClient');
-        
-        const json = await apiClient.post('/api/v1/compat/positions', {
-          wallet_address: walletAddr,
-          fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
-          market_address: marketAddress,
-          selected_team: selectedTeamNum,
-          amount: matchData.wager.amount,
-          multiplier_bps: multiplierBps,
-          odds_home_bps: oddsHomeBps,
-          odds_away_bps: oddsAwayBps,
-          transaction_signature: signature,
-          idempotency_key: idempotencyKey,
-        }, { timeoutMs: 10000 });
-        
-        if (json?.ok === false) {
-          const { toUserMessage } = await import('@/lib/errors');
-          throw new Error(toUserMessage(json?.code, json?.error));
-        }
-        
-        betResult = {
-          transactionSignature: signature,
-          amount: matchData.wager.amount,
-          selectedTeam: matchData.wager.selectedTeam === 'home' ? matchData.teams.home.name : matchData.teams.away.name,
-          payout: matchData.wager.payout,
-          network: process.env.NEXT_PUBLIC_SOLANA_NETWORK || 'devnet'
-        };
       }
 
       // 本地 UI 记录（用于即时反馈）

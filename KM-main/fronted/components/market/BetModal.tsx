@@ -10,12 +10,8 @@ import { formatCurrency, formatTimeLeft, formatPercentage, formatDateTime } from
 import { motion, AnimatePresence } from 'framer-motion';
 import { ConfirmBetModal } from '@/components/sports/ConfirmBetModal';
 import { PaymentSuccessModal } from '@/components/ui/PaymentSuccessModal';
-import { useWallet } from '@solana/wallet-adapter-react';
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
 import { useSearchParams } from 'next/navigation';
-import { PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
-import { sendSplTokenTransferWithLedger, sendSolTransferWithLedger } from '@/lib/solana-ledger';
-import { getSolPriceUsd, usdcToLamportsBySolPrice } from '@/lib/rates';
 import { placeBet as placeBetEvm } from '@/lib/evm';
 import { getWalletClient as getEvmWalletClient } from '@/lib/web3';
 
@@ -29,7 +25,6 @@ interface BetModalProps {
 
 export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: BetModalProps) {
   const { t } = useSimpleTranslation();
-  const wallet = useWallet();
   const uw = useUnifiedWallet();
   const searchParams = useSearchParams();
   const paramAddr = searchParams.get('wallet_address') || null;
@@ -47,11 +42,8 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
     network?: string;
   }>({});
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
-  const [usdcBalance, setUsdcBalance] = useState<number | null>(null);
-  const [checkingBalance, setCheckingBalance] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'usdc_onchain' | 'x402'>('usdc_onchain');
-  const [paymentToken, setPaymentToken] = useState<'USDC' | 'SOL'>('USDC');
-  const [paymentNetwork, setPaymentNetwork] = useState<'solana-devnet' | 'ethereum-sepolia' | 'bsc-testnet'>('solana-devnet');
+  const [paymentNetwork, setPaymentNetwork] = useState<'ethereum-sepolia' | 'bsc-testnet'>('ethereum-sepolia');
 
   const successGuardRef = useRef<string | null>(null);
 
@@ -81,34 +73,7 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
     setAmountError(err);
   }, [betAmount]);
 
-  useEffect(() => {
-    // 查询 USDC 余额（若配置了 USDC_MINT 且钱包已连接）
-    (async () => {
-      try {
-        if (!isOpen || !wallet.publicKey || !usdcMint) {
-          setUsdcBalance(null);
-          return;
-        }
-        setCheckingBalance(true);
-        const { apiClient } = await import('@/lib/apiClient');
-        const json = await apiClient.get('/api/wallet/balance', {
-          query: { address: wallet.publicKey.toBase58(), mints: usdcMint },
-          timeoutMs: 5000,
-        });
-        const mintInfo = (json?.balances || []).find((b: any) => b.mint === usdcMint);
-        if (mintInfo) {
-          const n = Number(mintInfo.amount) / Math.pow(10, Number(mintInfo.decimals || 6));
-          setUsdcBalance(n);
-        } else {
-          setUsdcBalance(0);
-        }
-      } catch (e) {
-        setUsdcBalance(null);
-      } finally {
-        setCheckingBalance(false);
-      }
-    })();
-  }, [isOpen, wallet.publicKey, usdcMint]);
+  
 
   const handleBet = async () => {
     const err = validateAmount(betAmount);
@@ -116,15 +81,7 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
       setAmountError(err);
       return;
     }
-    if (requireWallet && paymentNetwork === 'solana-devnet' && !wallet.publicKey) {
-      alert('请先连接钱包');
-      return;
-    }
     const amt = Number(betAmount);
-    if (paymentNetwork === 'solana-devnet' && usdcBalance != null && usdcBalance < amt) {
-      alert('USDC 余额不足');
-      return;
-    }
     setShowConfirm(true);
     if (!idempotencyKey) {
       const { generateId } = await import('@/lib/utils');
@@ -271,12 +228,7 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                   {amountError && (
                     <p className="text-xs text-red-600 mt-1">{amountError}</p>
                   )}
-                  {checkingBalance && (
-                    <p className="text-xs text-muted-foreground mt-1">正在检查余额...</p>
-                  )}
-                  {usdcBalance != null && (
-                    <p className="text-xs text-muted-foreground mt-1">可用余额：{formatCurrency(usdcBalance)}</p>
-                  )}
+                  
                 </div>
 
                 {/* Quick Amount Buttons */}
@@ -301,20 +253,11 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                   <div className="mt-2">
                     <h4 className="text-sm text-muted-foreground">网络</h4>
                     <div className="flex gap-2">
-                      <Button variant={paymentNetwork === 'solana-devnet' ? 'default' : 'outline'} size="sm" onClick={() => setPaymentNetwork('solana-devnet')}>Solana Devnet</Button>
                       <Button variant={paymentNetwork === 'ethereum-sepolia' ? 'default' : 'outline'} size="sm" onClick={() => setPaymentNetwork('ethereum-sepolia')}>Ethereum Sepolia</Button>
                       <Button variant={paymentNetwork === 'bsc-testnet' ? 'default' : 'outline'} size="sm" onClick={() => setPaymentNetwork('bsc-testnet')}>BSC Testnet</Button>
                     </div>
                   </div>
-                  {paymentMethod === 'usdc_onchain' && (
-                    <div className="mt-2">
-                      <h4 className="text-sm text-muted-foreground">支付币种</h4>
-                      <div className="flex gap-2">
-                        <Button variant={paymentToken === 'USDC' ? 'default' : 'outline'} size="sm" onClick={() => setPaymentToken('USDC')}>USDC</Button>
-                        <Button variant={paymentToken === 'SOL' ? 'default' : 'outline'} size="sm" onClick={() => setPaymentToken('SOL')}>SOL</Button>
-                      </div>
-                    </div>
-                  )}
+                  
                 </div>
               </div>
             </div>
@@ -399,7 +342,7 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
               onConfirm={async () => {
                 setIsLoading(true);
                 try {
-                  if (paymentNetwork !== 'solana-devnet' && paymentMethod === 'usdc_onchain') {
+                  if (paymentMethod === 'usdc_onchain') {
                     try { if (typeof window !== 'undefined') localStorage.setItem('unified_network', paymentNetwork); } catch {}
                     const wc = getEvmWalletClient();
                     if (!wc) throw new Error('请安装或打开 EVM 钱包');
@@ -450,26 +393,26 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                       network: paymentNetwork
                     });
                     setShowSuccessModal(true);
-              } else if (paymentMethod === 'x402') {
-                const { apiClient } = await import('@/lib/apiClient');
-                const selectedTeamNum = selectedOutcome === 'yes' ? 1 : 2;
-                const multiplierBps = Math.round(1 * 10000);
-                const fixtureNumeric = Number(market.id);
-                const marketAddress = Number.isFinite(fixtureNumeric) ? `market_${fixtureNumeric}` : `market_${market.id}`;
-                const unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null) || wallet.publicKey?.toBase58() || null;
-                const netPref = uw.activeNetwork || (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
-                const json = await apiClient.post('/api/v1/compat/positions', {
-                  wallet_address: unifiedAddr || wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`,
-                  fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
-                  market_address: marketAddress,
-                  selected_team: selectedTeamNum,
-                  amount: Number(betAmount),
-                  multiplier_bps: multiplierBps,
-                  currency: 'USDC',
-                  idempotency_key: idempotencyKey,
-                  gateway: 'x402',
-                  network: netPref,
-                }, { timeoutMs: 10000 });
+                  } else if (paymentMethod === 'x402') {
+                    const { apiClient } = await import('@/lib/apiClient');
+                    const selectedTeamNum = selectedOutcome === 'yes' ? 1 : 2;
+                    const multiplierBps = Math.round(1 * 10000);
+                    const fixtureNumeric = Number(market.id);
+                    const marketAddress = Number.isFinite(fixtureNumeric) ? `market_${fixtureNumeric}` : `market_${market.id}`;
+                    const unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null);
+                    const netPref = uw.activeNetwork || (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
+                    const json = await apiClient.post('/api/v1/compat/positions', {
+                      wallet_address: unifiedAddr || `dev_wallet_${Date.now()}`,
+                      fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
+                      market_address: marketAddress,
+                      selected_team: selectedTeamNum,
+                      amount: Number(betAmount),
+                      multiplier_bps: multiplierBps,
+                      currency: 'USDC',
+                      idempotency_key: idempotencyKey,
+                      gateway: 'x402',
+                      network: netPref,
+                    }, { timeoutMs: 10000 });
                     if (json?.ok === false) {
                       const { toUserMessage } = await import('@/lib/errors');
                       throw new Error(toUserMessage(json?.code, json?.error));
@@ -484,71 +427,6 @@ export function BetModal({ isOpen, onClose, market, selectedOutcome, onBet }: Be
                         onClose();
                       }, 1500);
                     }
-                } else {
-                  let signature = `dev_${Date.now()}`;
-                  let walletAddr = (paramAddr || uw.activeAddress || wallet.publicKey?.toBase58() || `dev_wallet_${Date.now()}`);
-                    if (!disableLedger && wallet.publicKey) {
-                      const platform = new PublicKey(String(process.env.NEXT_PUBLIC_PLATFORM_SOL_ADDRESS));
-                      const usdcMintStr = String(process.env.NEXT_PUBLIC_USDC_MINT || '');
-                      if (!usdcMintStr) throw new Error('USDC mint not configured');
-                      const usdcMint = new PublicKey(usdcMintStr);
-                      if (paymentToken === 'USDC') {
-                        const usdcTokens = Number(betAmount);
-                        const memo = { type: 'bet', marketId: market.id, outcome: selectedOutcome, amount_usdc: usdcTokens, ts: Date.now() };
-                        const res = await sendSplTokenTransferWithLedger(
-                          { publicKey: wallet.publicKey!, sendTransaction: wallet.sendTransaction },
-                          usdcMint,
-                          platform,
-                          usdcTokens,
-                          undefined,
-                          memo,
-                          { reason: 'bet' }
-                        );
-                        signature = res.signature;
-                      } else {
-                        const usd = await getSolPriceUsd();
-                        const lamports = usdcToLamportsBySolPrice(Number(betAmount), usd);
-                        const memoPayload = { type: 'bet', marketId: market.id, outcome: selectedOutcome, amount_usdc: Number(betAmount), ts: Date.now() };
-                        const res = await sendSolTransferWithLedger(
-                          { publicKey: wallet.publicKey!, sendTransaction: wallet.sendTransaction },
-                          platform,
-                          lamports,
-                          memoPayload,
-                          { reason: 'bet' }
-                        );
-                        signature = res.signature;
-                      }
-                      walletAddr = wallet.publicKey!.toBase58();
-                    }
-
-                    const selectedTeamNum = selectedOutcome === 'yes' ? 1 : 2;
-                    const multiplierBps = Math.round(1 * 10000);
-                    const fixtureNumeric = Number(market.id);
-                    const marketAddress = Number.isFinite(fixtureNumeric) ? `market_${fixtureNumeric}` : `market_${market.id}`;
-                    const { apiClient } = await import('@/lib/apiClient');
-                    const json = await apiClient.post('/api/v1/compat/positions', {
-                      wallet_address: walletAddr,
-                      fixture_id: Number.isFinite(fixtureNumeric) ? fixtureNumeric : undefined,
-                      market_address: marketAddress,
-                      selected_team: selectedTeamNum,
-                      amount: Number(betAmount),
-                      multiplier_bps: multiplierBps,
-                      transaction_signature: signature,
-                      idempotency_key: idempotencyKey,
-                    }, { timeoutMs: 10000 });
-                    if (json?.ok === false) {
-                      const { toUserMessage } = await import('@/lib/errors');
-                      throw new Error(toUserMessage(json?.code, json?.error));
-                    }
-                    try { await onBet?.({ marketId: market.id, outcome: selectedOutcome, amount: betAmount }); } catch {}
-                    setSuccessModalData({
-                      transactionSignature: signature,
-                      amount: Number(betAmount),
-                      selectedTeam: selectedOutcome.toUpperCase(),
-                      payout: potentialReturn,
-                      network: process.env.NEXT_PUBLIC_SOLANA_NETWORK || 'devnet'
-                    });
-                    setShowSuccessModal(true);
                   }
                 } catch (e: any) {
                   console.error('Place market bet failed:', e);

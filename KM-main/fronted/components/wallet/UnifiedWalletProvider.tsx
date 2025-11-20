@@ -2,9 +2,8 @@
 
 import React, { createContext, useContext, useMemo, useState, useCallback, useEffect } from 'react'
 import { useAccount, useDisconnect, useSwitchChain, useChainId } from 'wagmi'
-import { useWallet } from '@solana/wallet-adapter-react'
 
-type Kind = 'EVM' | 'Solana' | null
+type Kind = 'EVM' | null
 
 type UnifiedWalletState = {
   address: string
@@ -19,7 +18,7 @@ type UnifiedWalletState = {
   activeClient: string
   activeNetwork: string
   resolveAddress: () => { address: string | null; source: 'param' | 'active' | 'unified' | 'solana' | 'none' }
-  ensureConnect: (kind?: 'EVM' | 'Solana') => void
+  ensureConnect: (kind?: 'EVM') => void
   open: () => void
   close: () => void
   disconnect: () => Promise<void>
@@ -33,15 +32,14 @@ export function UnifiedWalletProvider({ children }: { children: React.ReactNode 
   const { disconnectAsync } = useDisconnect()
   const { switchChainAsync } = useSwitchChain()
   const chainId = useChainId()
-  const { publicKey, wallet, disconnect: solDisconnect } = useWallet()
   const [modalOpen, setModalOpen] = useState(false)
   const [persistedNetwork, setPersistedNetwork] = useState('')
   const [selectedKind, setSelectedKindState] = useState<Kind>(null)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       setPersistedNetwork(localStorage.getItem('unified_network') || '')
-      const sk = localStorage.getItem('unified_selected_kind') as Kind | null
-      setSelectedKindState(sk === 'EVM' || sk === 'Solana' ? sk : null)
+      const sk = localStorage.getItem('unified_selected_kind') as any
+      setSelectedKindState(sk === 'EVM' ? 'EVM' : null)
     }
   }, [])
 
@@ -55,13 +53,10 @@ export function UnifiedWalletProvider({ children }: { children: React.ReactNode 
 
   const state = useMemo<UnifiedWalletState>(() => {
     const evmAddr = address || ''
-    const solAddr = publicKey ? publicKey.toBase58() : ''
     // 使用 wagmi 的 status 精确判断连接状态
     // status: 'connected' | 'disconnected' | 'connecting' | 'reconnecting'
     const evmConnected = status === 'connected' && !!evmAddr
-    const solConnected = !!solAddr
     const evmClient = (connector?.name as string) || ''
-    const solClient = (wallet?.adapter?.name as string) || ''
     const evmNet = (() => {
       if (!evmConnected) return ''
       if (chainId === 1) return 'ethereum-mainnet'
@@ -70,12 +65,12 @@ export function UnifiedWalletProvider({ children }: { children: React.ReactNode 
       if (chainId === 97) return 'bsc-testnet'
       return chainId ? `evm-${chainId}` : ''
     })()
-    const solNet = persistedNetwork
+    const solNet = ''
 
-    const anyAddr = evmConnected ? evmAddr : (solConnected ? solAddr : '')
-    const anyKind: Kind = evmConnected ? 'EVM' : (solConnected ? 'Solana' : null)
-    const anyClient = evmConnected ? evmClient : (solConnected ? solClient : '')
-    const anyNet = evmConnected ? evmNet : (solConnected ? solNet : '')
+    const anyAddr = evmConnected ? evmAddr : ''
+    const anyKind: Kind = evmConnected ? 'EVM' : null
+    const anyClient = evmConnected ? evmClient : ''
+    const anyNet = evmConnected ? evmNet : ''
 
     let activeKind: Kind = null
     let activeAddress = ''
@@ -89,24 +84,12 @@ export function UnifiedWalletProvider({ children }: { children: React.ReactNode 
         activeClient = evmClient
         activeNetwork = evmNet
       }
-    } else if (selectedKind === 'Solana') {
-      if (solConnected) {
-        activeKind = 'Solana'
-        activeAddress = solAddr
-        activeClient = solClient
-        activeNetwork = solNet
-      }
     } else {
-      if (evmConnected && !solConnected) {
+      if (evmConnected) {
         activeKind = 'EVM'
         activeAddress = evmAddr
         activeClient = evmClient
         activeNetwork = evmNet
-      } else if (solConnected && !evmConnected) {
-        activeKind = 'Solana'
-        activeAddress = solAddr
-        activeClient = solClient
-        activeNetwork = solNet
       }
     }
 
@@ -134,24 +117,16 @@ export function UnifiedWalletProvider({ children }: { children: React.ReactNode 
         } catch {}
         if (activeAddress) return { address: activeAddress, source: 'active' }
         if (anyAddr) return { address: anyAddr, source: 'unified' }
-        if (solConnected) return { address: solAddr, source: 'solana' }
         return { address: null, source: 'none' }
       },
-      ensureConnect: (k?: 'EVM' | 'Solana') => {
+      ensureConnect: (k?: 'EVM') => {
         if (k) setSelectedKind(k)
         setModalOpen(true)
       },
       open: () => setModalOpen(true),
       close: () => setModalOpen(false),
       disconnect: async () => {
-        if (activeKind === 'EVM') {
-          if (evmConnected) await disconnectAsync()
-        } else if (activeKind === 'Solana') {
-          if (solConnected) await solDisconnect()
-        } else {
-          if (evmConnected && !solConnected) await disconnectAsync()
-          else if (solConnected && !evmConnected) await solDisconnect()
-        }
+        if (evmConnected) await disconnectAsync()
       },
       switchNetwork: async (target: string | number) => {
         if (typeof target === 'number') {
@@ -161,7 +136,7 @@ export function UnifiedWalletProvider({ children }: { children: React.ReactNode 
         }
       },
     }
-  }, [address, connector, status, chainId, publicKey, wallet, disconnectAsync, solDisconnect, switchChainAsync, persistedNetwork, selectedKind, setSelectedKind])
+  }, [address, connector, status, chainId, disconnectAsync, switchChainAsync, persistedNetwork, selectedKind, setSelectedKind])
 
   if (!state) return null
 

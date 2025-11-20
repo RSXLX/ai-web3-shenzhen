@@ -2,7 +2,6 @@
 export const dynamic = 'force-dynamic';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useWallet } from '@solana/wallet-adapter-react';
 import { useAccount } from 'wagmi';
 import { useSearchParams } from 'next/navigation';
 import { ResponsiveLayout } from '@/components/layout/ResponsiveLayout';
@@ -34,19 +33,17 @@ interface ProfileDTO {
 interface MintBalanceItem { mint: string; amount: string; decimals: number }
 
 export default function ProfilePage() {
-  const solana = useWallet();
   const evm = useAccount();
   const unified = useUnifiedWallet();
   const searchParams = useSearchParams();
   const paramAddr = searchParams.get('wallet_address') || '';
-  const solAddr = solana.publicKey ? solana.publicKey.toBase58() : '';
   const evmAddr = evm.address || '';
 
   const candidates = useMemo(() => {
-    const arr = [paramAddr, unified.activeAddress, unified.address, solAddr, evmAddr].filter((s) => !!s);
+    const arr = [paramAddr, unified.activeAddress, unified.address, evmAddr].filter((s) => !!s);
     const uniq = Array.from(new Set(arr));
     return uniq;
-  }, [paramAddr, unified.activeAddress, unified.address, solAddr, evmAddr]);
+  }, [paramAddr, unified.activeAddress, unified.address, evmAddr]);
 
   const [activeAddress, setActiveAddress] = useState<string>('');
   const [profile, setProfile] = useState<ProfileDTO | null>(null);
@@ -343,7 +340,6 @@ export default function ProfilePage() {
                             const { apiClient } = await import('@/lib/apiClient');
                             const result = await apiClient.delete(
                               '/api/user/social/twitter',
-                              {},
                               { query: { wallet_address: activeAddress } }
                             );
                             if (result && result.ok !== false) {

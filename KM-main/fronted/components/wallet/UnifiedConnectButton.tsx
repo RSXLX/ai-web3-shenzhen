@@ -20,7 +20,6 @@ export default function UnifiedConnectButton() {
     const a = uw.activeAddress || ''
     if (!a) {
       if (uw.selectedKind === 'EVM') return '连接 EVM'
-      if (uw.selectedKind === 'Solana') return '连接 Solana'
       return '连接钱包'
     }
     return `${a.slice(0,6)}…${a.slice(-4)}`
@@ -50,7 +49,6 @@ export default function UnifiedConnectButton() {
     const network = uw.activeNetwork || ''
     if (network === 'bsc-testnet') return `https://testnet.bscscan.com/address/${uw.activeAddress}`
     if (network === 'ethereum-sepolia') return `https://sepolia.etherscan.io/address/${uw.activeAddress}`
-    if (network.startsWith('solana-')) return `https://explorer.solana.com/address/${uw.activeAddress}?cluster=${network.replace('solana-', '')}`
     return ''
   }
 

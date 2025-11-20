@@ -27,6 +27,10 @@
       {
         "name": "next"
       }
+    ],
+    "types": [
+      "vitest/globals",
+      "node"
     ]
   },
   "include": [

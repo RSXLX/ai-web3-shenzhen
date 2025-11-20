@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useWallet } from '@solana/wallet-adapter-react';
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -76,7 +75,6 @@ export function ClosePositionModal({
   trigger,
   onPositionClosed 
 }: ClosePositionModalProps) {
-  const wallet = useWallet();
   const uw = useUnifiedWallet();
   const searchParams = useSearchParams();
   const { t } = useSimpleTranslation();
@@ -91,7 +89,7 @@ export function ClosePositionModal({
   // 获取钱包地址（无钱包时使用开发地址）
   const getWalletAddr = (): string => {
     const disableLedger = (process.env.NEXT_PUBLIC_DISABLE_LEDGER || 'false') === 'true';
-    const addr = paramAddr || uw.activeAddress || wallet.publicKey?.toBase58();
+    const addr = paramAddr || uw.activeAddress;
     if (addr) return addr;
     if (disableLedger) {
       try {
@@ -140,7 +138,7 @@ export function ClosePositionModal({
 
   useEffect(() => {
     fetchOpenPositions();
-  }, [wallet.publicKey, uw.activeAddress, paramAddr, open, marketAddress]);
+  }, [uw.activeAddress, paramAddr, open, marketAddress]);
 
   // 处理平仓
   const handleClosePosition = async (positionId: number) => {
@@ -290,6 +288,9 @@ export function ClosePositionModal({
             <DollarSign className="w-5 h-5 mr-2" />
             {t('sports.close.title')}
           </DialogTitle>
+          <DialogDescription>
+            {t('sports.close.noPositionUser')}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
