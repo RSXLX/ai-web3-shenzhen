@@ -285,15 +285,16 @@ export default function AdminMarketsPage() {
               const pc: any = getActivePublicClient();
               const addr = process.env.NEXT_PUBLIC_BSC_MARKET_ADDR as `0x${string}`;
               const contract = getPredictionMarketContract(addr);
-              const createResp = await fetch('/api/admin/markets/create_onchain', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ title, optionA, optionB, startTime: startSec, endTime: endSec })
+              const createData = await adminApi.onchain.createMarket({
+                title,
+                description: '',
+                option_a: optionA,
+                option_b: optionB,
+                start_time: startSec,
+                end_time: endSec,
               });
-              const createData = await createResp.json();
-              if (!createResp.ok || !createData?.success) throw new Error(createData?.error?.message || t('admin.markets.onchain_create_failed'));
-              const predictedId = BigInt(createData?.data?.predictedId || '0');
-              const txHash: `0x${string}` = createData?.data?.txHash;
+              const predictedId = BigInt(createData?.marketId || '0');
+              const txHash: `0x${string}` = createData?.txHash as `0x${string}`;
 
               let marketId: bigint | null = null;
               try {
@@ -334,19 +335,19 @@ export default function AdminMarketsPage() {
               if (!marketId || marketId <= 0n) throw new Error(t('admin.markets.onchain_create_id_missing'));
 
               // 3) 绑定本地
-              const bindResp = await fetch(`/api/admin/markets/${localId}/bind_onchain`, {
-                method: 'POST',
-                headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-                body: JSON.stringify({ onchain_market_id: Number(marketId), contract_address: addr, state: 1 })
+              await adminApi.markets.bindOnchain(localId, {
+                onchain_market_id: Number(marketId),
+                contract_address: addr,
               });
-              const bindData = await bindResp.json();
-              if (!bindResp.ok || !bindData?.success) throw new Error(bindData?.error?.message || t('admin.markets.bind_failed'));
 
               // 4) 到点自动激活
               const delayMs = startSec * 1000 - Date.now() + 2000;
               const schedule = async () => {
                 try {
-                  await fetch('/api/admin/markets/update_status_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), newStatus: 1 }) })
+                  await adminApi.onchain.updateMarketStatus(Number(marketId), {
+                    new_status: 'active',
+                    contract_address: addr,
+                  });
                 } catch {}
               };
               if (delayMs > 0) setTimeout(schedule, delayMs); else await schedule();
@@ -461,18 +462,18 @@ export default function AdminMarketsPage() {
               }
               if (!marketId || marketId <= 0n) throw new Error(t('admin.markets.onchain_create_id_missing'));
 
-              const bindResp = await fetch(`/api/admin/markets/${localId}/bind_onchain`, {
-                method: 'POST',
-                headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-                body: JSON.stringify({ onchain_market_id: Number(marketId), contract_address: addr, state: 1 })
+              await adminApi.markets.bindOnchain(localId, {
+                onchain_market_id: Number(marketId),
+                contract_address: addr,
               });
-              const bindData = await bindResp.json();
-              if (!bindResp.ok || !bindData?.success) throw new Error(bindData?.error?.message || t('admin.markets.bind_failed'));
 
               const delayMs = startSec * 1000 - Date.now() + 2000;
               const schedule = async () => {
                 try {
-                  await fetch('/api/admin/markets/update_status_onchain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ marketId: Number(marketId), newStatus: 1 }) })
+                  await adminApi.onchain.updateMarketStatus(Number(marketId), {
+                    new_status: 'active',
+                    contract_address: addr,
+                  });
                 } catch {}
               };
               if (delayMs > 0) setTimeout(schedule, delayMs); else await schedule();
