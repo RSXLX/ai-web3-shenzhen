@@ -366,11 +366,24 @@ WALLPAPER_DIR=../fronted/lib/wallpapaer
 # 是否启用链上结算
 ONCHAIN_ETH_ENABLED=true
 
-# BSC Testnet RPC URL
+# BSC Testnet RPC URL (用于 PredictionMarket 合约交互)
 RPC_URL=https://bsc-testnet.nodereal.io/v1/your_api_key
 
 # BSC Testnet Chain ID
 CHAIN_ID=97
+
+# EVM RPC for wallet balance queries (应与合约部署链保持一致)
+EVM_RPC_URL=https://bsc-testnet.nodereal.io/v1/your_api_key
+
+# ==================== 合约地址配置 (BSC Testnet) ====================
+
+# PredictionMarket 合约地址 (管理端创建市场、结算等操作)
+CONTRACT_ADDRESS=0x7b2557bAb8d699916F44ceE1F7366a5481E5570b
+
+# KMARKToken 合约地址 (用于查询钱包余额)
+TOKEN_ADDRESS=0x39b115f027e2A9Bc05f04a051Cc3D80F9C7B6516
+
+# ==================== 管理员私钥配置 ====================
 
 # 管理员私钥（用于后端签名链上交易）
 # ⚠️ 重要: 此私钥仅在后端使用,绝不暴露给前端
