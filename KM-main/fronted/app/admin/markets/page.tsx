@@ -384,7 +384,21 @@ export default function AdminMarketsPage() {
               const contract = getPredictionMarketContract(addr);
               const wallet = getWalletClient() as any;
               if (!wallet) throw new Error(t('admin.markets.metamask_connect_required'));
-              const account = (await wallet.getAddresses())[0];
+
+              // 获取账户地址并验证
+              let account = (await wallet.getAddresses())[0];
+              if (!account) {
+                try {
+                  if (typeof window !== 'undefined' && (window as any).ethereum) {
+                    const accounts = await (window as any).ethereum.request({ method: 'eth_requestAccounts' });
+                    if (accounts && accounts.length > 0) account = accounts[0];
+                  }
+                } catch (e: any) {
+                  throw new Error('请在钱包中授权连接账户');
+                }
+              }
+              if (!account) throw new Error('未检测到钱包账户，请确保已连接 MetaMask');
+
               const ownerOnChain: `0x${string}` = await pc.readContract({ ...contract, functionName: 'owner', args: [] });
               const paused: boolean = await pc.readContract({ ...contract, functionName: 'paused', args: [] });
               if (paused) throw new Error(t('admin.markets.contract_paused'));
