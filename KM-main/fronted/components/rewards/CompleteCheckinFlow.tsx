@@ -50,7 +50,7 @@ export default function CompleteCheckinFlow({
   const { t } = useI18n()
   const unified = useUnifiedWallet()
   const chainId = useChainId()
-  const { latestClaim } = useCheckin(unified?.activeAddress, chainId)
+  const { latestClaim, checkinFlow } = useCheckin(unified?.activeAddress, chainId)
   const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState<CheckinStatus | null>(null)
   const [showProcessingModal, setShowProcessingModal] = useState(false)
