@@ -2,13 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider'
-import { 
-  getRewardsConfig, 
-  getRewardsStatus, 
-  getRewardsCalendar,
-  postRewardsCheckin, 
-  postRewardsClaim 
-} from '@/lib/api/rewards'
+import { getRewardsConfig, getRewardsStatus, getRewardsCalendar } from '@/lib/api/rewards'
+import { useCheckin } from '@/lib/hooks/useCheckin'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Drawer, DrawerContent, DrawerTrigger } from '@/components/ui/drawer'
@@ -24,24 +19,25 @@ interface DailyCheckinDrawerProps {
 }
 
 export default function DailyCheckinDrawer({ children }: DailyCheckinDrawerProps) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const unified = useUnifiedWallet()
   const chainId = useChainId()
   const [cfg, setCfg] = useState<Cfg | null>(null)
   const [status, setStatus] = useState<any>(null)
   const [calendar, setCalendar] = useState<any>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [txHash, setTxHash] = useState<string | null>(null)
+  const { latestClaim, loading, error, checkinFlow } = useCheckin(unified?.activeAddress, chainId)
   const [currentDate, setCurrentDate] = useState(new Date())
   const [open, setOpen] = useState(false)
   const [authRequired, setAuthRequired] = useState(false)
+  const requiredNetwork = Number(cfg?.network ?? 97)
+  const networkMismatch = false
 
   useEffect(() => {
-    if (open && unified.activeAddress && !authRequired) {
+    if (open && !authRequired) {
       loadRewardsData()
     }
-  }, [open, unified.activeAddress, authRequired])
+  }, [open, authRequired])
 
   const loadRewardsData = async () => {
     try {
@@ -65,51 +61,24 @@ export default function DailyCheckinDrawer({ children }: DailyCheckinDrawerProps
   }
 
   const doLogin = async () => {
-    if (unified.activeKind !== 'EVM') { 
-      unified.ensureConnect('EVM'); 
-      throw new Error(t('rewards.connectEvmWallet')) 
-    }
     const addr = unified.activeAddress
-    if (!addr) throw new Error(t('rewards.noWalletDetected'))
-    const w = (globalThis as any).ethereum
-    if (!w) throw new Error(t('rewards.noEvmProvider'))
-    const nonceResp = await fetch('/api/auth/siwe/nonce')
-    const nonceData = await nonceResp.json()
-    const nonce = nonceData?.nonce
-    const chain = chainId || 97
-    const domain = typeof window !== 'undefined' ? window.location.host : 'localhost:3000'
-    const uri = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'
-    const siwe = {
-      domain,
-      address: addr,
-      statement: 'Sign-In With Ethereum',
-      uri,
-      version: '1',
-      chainId: chain,
-      nonce,
-      expirationTime: new Date(Date.now() + 5 * 60 * 1000).toISOString()
-    }
-    const signature = await w.request({ method: 'personal_sign', params: [JSON.stringify(siwe), addr] })
-    const res = await signIn('credentials', { message: JSON.stringify(siwe), signature, redirect: false })
-    if (!res || (res as any).error) throw new Error(t('rewards.loginFailed'))
+    const ok = await ensureAuth(addr || '', chainId || 97)
+    if (!ok) throw new Error(t('rewards.loginFailed'))
   }
 
   const onCheckinAndClaim = async () => {
-    setLoading(true)
-    setError(null)
     setTxHash(null)
-    try {
-      await doLogin()
-      const r1 = await postRewardsCheckin()
-      if (!r1?.success) throw new Error(r1?.error?.message || t('rewards.checkinFailed'))
-      const r2 = await postRewardsClaim({})
-      if (!r2?.success) throw new Error(r2?.error?.message || t('rewards.claimFailed'))
-      setTxHash(r2?.data?.txHash || null)
+    const res = await checkinFlow()
+    if (res?.ok) {
+      // 关闭抽屉
+      setOpen(false)
+      // 乐观更新今日日历
+      const todayStr = new Date().toISOString().split('T')[0]
+      setCalendar((prev: any) => prev ? { ...prev, checkins: { ...(prev.checkins || {}), [todayStr]: true } } : prev)
       await loadRewardsData()
-    } catch (e: any) {
-      setError(String(e?.message || e))
-    } finally {
-      setLoading(false)
+      if (latestClaim?.txHash) setTxHash(latestClaim.txHash)
+    } else {
+      // 保持界面不动
     }
   }
 
@@ -203,12 +172,7 @@ export default function DailyCheckinDrawer({ children }: DailyCheckinDrawerProps
                     </div>
                   )}
                 </div>
-                {authRequired ? (
-                  <div className="flex gap-2">
-                    <Button onClick={async () => { try { await doLogin(); await loadRewardsData(); } catch (e: any) { setError(String(e?.message || e)) } }}>连接并登录</Button>
-                    <Button variant="secondary" onClick={() => unified.switchNetwork(97)}>切到 BSC 测试网</Button>
-                  </div>
-                ) : (
+                {(
                 <Button 
                   className="bg-white text-primary hover:bg-gray-100 font-bold py-6 px-8 text-lg rounded-full shadow-lg hover:shadow-xl transition-all duration-300"
                   disabled={loading || cfg?.paused || checked}
@@ -283,7 +247,7 @@ export default function DailyCheckinDrawer({ children }: DailyCheckinDrawerProps
                     {t('rewards.checkinCalendar')}
                   </div>
                   <div className="text-sm text-muted-foreground" suppressHydrationWarning>
-                    {currentDate.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' })}
+                    {new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'long' }).format(currentDate)}
                   </div>
                 </CardTitle>
               </CardHeader>
@@ -354,3 +318,4 @@ export default function DailyCheckinDrawer({ children }: DailyCheckinDrawerProps
     </Drawer>
   )
 }
+import { ensureAuth } from '@/lib/siwe'

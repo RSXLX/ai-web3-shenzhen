@@ -12,8 +12,8 @@ export async function postRewardsCheckin() {
   return apiClient.post('/api/rewards/checkin', {})
 }
 
-export async function postRewardsClaim(body: any = {}) {
-  return apiClient.post('/api/rewards/claim', body)
+export async function getClaimStatus() {
+  return apiClient.get('/api/rewards/claim/status')
 }
 
 export async function getRewardsCalendar() {

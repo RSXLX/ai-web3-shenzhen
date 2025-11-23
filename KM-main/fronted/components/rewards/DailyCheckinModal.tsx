@@ -1,139 +1,113 @@
-'use client'
+"use client"
 
 import { useEffect, useState } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { useI18n } from '@/lib/i18n/client'
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider'
-import UnifiedConnectModal from '@/components/wallet/UnifiedConnectModal'
-import { getRewardsConfig, getRewardsStatus, postRewardsCheckin, postRewardsClaim } from '@/lib/api/rewards'
 import { useChainId } from 'wagmi'
-import { signIn } from 'next-auth/react'
+import { getRewardsStatus, getRewardsConfig } from '@/lib/api/rewards'
+import { useCheckin } from '@/lib/hooks/useCheckin'
+import { getKmarkBalance } from '@/lib/api/wallet'
+ 
 
-export default function DailyCheckinModal() {
+type Props = { open: boolean; onOpenChange: (v: boolean) => void; onViewCalendar?: () => void }
+
+export default function DailyCheckinModal({ open, onOpenChange, onViewCalendar }: Props) {
+  const { t } = useI18n()
   const unified = useUnifiedWallet()
   const chainId = useChainId()
-  const [open, setOpen] = useState(false)
-  const [cfg, setCfg] = useState<any>(null)
   const [status, setStatus] = useState<any>(null)
-  const [step, setStep] = useState<'idle'|'loggingIn'|'checkingIn'|'claiming'|'success'|'error'>('idle')
-  const [error, setError] = useState<string | null>(null)
+  const [cfg, setCfg] = useState<any>(null)
+  const { latestClaim, loading, error, checkinFlow } = useCheckin(unified?.activeAddress, chainId)
+  const [claiming, setClaiming] = useState(false)
   const [txHash, setTxHash] = useState<string | null>(null)
-  const [connectOpen, setConnectOpen] = useState(false)
+  const requiredNetwork = Number(cfg?.network ?? 97)
+  const networkMismatch = false
 
   useEffect(() => {
-    if (!open) return
-    ;(async () => {
-      const c = await getRewardsConfig()
-      const s = await getRewardsStatus()
-      setCfg(c?.data)
-      setStatus(s?.data)
-    })()
+    if (open) load()
+    async function load() {
+      try {
+        const [stRes, cfgRes] = await Promise.all([getRewardsStatus(), getRewardsConfig()])
+        setStatus(stRes?.data)
+        setCfg(cfgRes?.data)
+      } catch {}
+    }
   }, [open])
 
-  const doLogin = async () => {
-    setStep('loggingIn')
-    setError(null)
-    const k = unified.activeKind
-    if (k !== 'EVM') { unified.ensureConnect('EVM'); throw new Error('请连接 EVM 钱包') }
-    const addr = unified.activeAddress
-    if (!addr) throw new Error('未检测到钱包地址')
-    const w = (globalThis as any).ethereum
-    if (!w) throw new Error('未检测到 EVM 提供者')
-    const nonceResp = await fetch('/api/auth/siwe/nonce')
-    const nonceData = await nonceResp.json()
-    const nonce = nonceData?.nonce
-    const chain = chainId || 97
-    const domain = typeof window !== 'undefined' ? window.location.host : 'localhost:3000'
-    const uri = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'
-    const siwe = { domain, address: addr, statement: 'Sign-In With Ethereum', uri, version: '1', chainId: chain, nonce, expirationTime: new Date(Date.now() + 5 * 60 * 1000).toISOString() }
-    const signature = await w.request({ method: 'personal_sign', params: [JSON.stringify(siwe), addr] })
-    const res = await signIn('credentials', { message: JSON.stringify(siwe), signature, redirect: false })
-    if (!res || (res as any).error) throw new Error('登录失败')
-  }
+  const checkedToday = !!status?.checkedToday
+  const streak = status?.streak ?? 0
+  const actualAmount = status?.actualAmount ?? 0
+  // 使用 Hook 提供的 latestClaim
+  const claimStatus = latestClaim?.status || null
 
-  const onAction = async () => {
-    try {
-      await doLogin()
-      setStep('checkingIn')
-      const r1 = await postRewardsCheckin()
-      if (!r1?.success) throw new Error(r1?.error?.message || '签到失败')
-      setStep('claiming')
-      const r2 = await postRewardsClaim({})
-      if (!r2?.success) throw new Error(r2?.error?.message || '领取失败')
-      setTxHash(r2?.data?.txHash || null)
-      const s = await getRewardsStatus()
-      setStatus(s?.data)
-      setStep('success')
-    } catch (e: any) {
-      setError(String(e?.message || e))
-      setStep('error')
+  const onCheckin = async () => {
+    setTxHash(null)
+    const res = await checkinFlow()
+    if (res?.ok) {
+      onOpenChange(false)
+      // 乐观更新状态，无需等待接口
+      setStatus((prev: any) => ({ ...(prev || {}), checkedToday: true }))
+      if (latestClaim?.txHash) setTxHash(latestClaim.txHash)
+    } else {
+      // 保持界面不动
     }
   }
 
-  const networkOk = unified.activeKind === 'EVM' && (chainId === 56 || chainId === 97)
-  const checked = !!status?.checkedToday
-  const amt = cfg?.dailyAmount ?? 0
+  const explorerBase = (chain?: number) => {
+    const c = Number(chain ?? Number(cfg?.network ?? 97))
+    if (c === 56) return 'https://bscscan.com/tx/'
+    if (c === 97) return 'https://testnet.bscscan.com/tx/'
+    if (c === 1) return 'https://etherscan.io/tx/'
+    return 'https://etherscan.io/tx/'
+  }
+
+  // claim 已整合进 checkin，不再单独调用
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="default">每日签到领取</Button>
-      </DialogTrigger>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="bg-[#0f1420] border-[#1d2535]">
         <DialogHeader>
-          <DialogTitle>每日签到领取 KMARK</DialogTitle>
-          <DialogDescription>
-            每日额度 {amt} KMARK，当前网络 {networkOk ? (chainId === 97 ? 'BSC 测试网' : 'BSC 主网') : '未连接或错误网络'}
+          <DialogTitle className="text-white">{t('rewards.dailyCheckin')}</DialogTitle>
+          <DialogDescription className="text-[#a3b1c6]">
+            {checkedToday ? t('rewards.checkedIn') : t('rewards.todayReward') + ': ' + actualAmount + ' KMARK'}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
-          <div className="text-xs text-muted-foreground">
-            步骤：1) 连接钱包 2) 钱包签名登录 3) 签到并领取
+
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <div className="text-xs text-[#a3b1c6] mb-1">{t('rewards.streak')}</div>
+              <div className="text-xl font-bold text-white">{streak}</div>
+            </div>
+            <div>
+              <div className="text-xs text-[#a3b1c6] mb-1">{t('rewards.multiplier')}</div>
+              <div className="text-xl font-bold text-white">{Number(status?.multiplier ?? 1)}x</div>
+            </div>
           </div>
-          {!networkOk && (
-            <div className="text-sm text-destructive">请连接 EVM 钱包并切换到 BSC 主/测试网</div>
-          )}
-          {step === 'idle' && (
+          {error && <div className="text-sm text-destructive bg-destructive/10 rounded p-2">{error}</div>}
+
+          {!checkedToday ? (
+            networkMismatch ? (
+              <div className="flex gap-2">
+                <Button variant="secondary" onClick={() => unified.switchNetwork(requiredNetwork)}>{t('rewards.switchNetwork')}</Button>
+                <Button disabled>{t('rewards.checkInNow')}</Button>
+              </div>
+            ) : (
+              <Button className="w-full bg-orange-500 hover:bg-orange-600" onClick={onCheckin} disabled={loading || cfg?.paused}>{t('rewards.checkInNow')}</Button>
+            )
+          ) : (
             <div className="space-y-2">
-              <div className="text-sm">今日状态：{checked ? '已签到' : '未签到'}</div>
-              {(!networkOk || !unified.connected) ? (
-                <div className="flex gap-2">
-                  <Button onClick={() => setConnectOpen(true)}>连接钱包</Button>
-                  <Button variant="outline" onClick={() => unified.switchNetwork(97)}>切换到 BSC 测试网</Button>
-                </div>
-              ) : (
-                <Button disabled={cfg?.paused} onClick={onAction}>{checked ? '已签到' : '签到并领取'}</Button>
+              <Button className="w-full" variant="secondary" onClick={() => onViewCalendar?.()}>{t('rewards.viewCalendar')}</Button>
+              {(txHash || latestClaim?.txHash) && (
+                <a className="text-xs text-primary underline" href={`${explorerBase(Number(cfg?.network))}${(txHash || latestClaim?.txHash)}`} target="_blank" rel="noreferrer">{t('rewards.viewOnExplorer')}</a>
               )}
             </div>
           )}
-          {step === 'loggingIn' && <div className="text-sm">正在登录...</div>}
-          {step === 'checkingIn' && <div className="text-sm">正在签到...</div>}
-          {step === 'claiming' && <div className="text-sm">正在领取并等待交易确认...</div>}
-          {step === 'success' && (
-            <div className="space-y-2">
-              <div className="text-sm">领取成功</div>
-              {txHash && <div className="text-xs break-all">交易哈希：{txHash}</div>}
-              <Button onClick={() => setOpen(false)}>关闭</Button>
-            </div>
-          )}
-          {step === 'error' && (
-            <div className="space-y-2">
-              {error && <div className="text-sm text-destructive">{error}</div>}
-              <div className="flex gap-2">
-                <Button variant="secondary" onClick={() => { setStep('idle'); setError(null); setTxHash(null) }}>返回</Button>
-                <Button onClick={onAction}>重试</Button>
-              </div>
-            </div>
-          )}
         </div>
-        <DialogFooter>
-          <div className="flex items-center justify-between w-full">
-            <div className="text-xs text-muted-foreground">请先在测试网验证，确保 Gas 充足</div>
-            <Button variant="outline" onClick={() => unified.switchNetwork(97)}>切换到 BSC 测试网</Button>
-          </div>
-        </DialogFooter>
       </DialogContent>
-      <UnifiedConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
     </Dialog>
   )
 }
+import { ensureAuth } from '@/lib/siwe'

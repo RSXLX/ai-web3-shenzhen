@@ -9,6 +9,7 @@ mod repository;
 mod models;
 mod utils;
 mod risk_daemon;
+mod claims_worker;
 mod onchain;
 
 #[actix_web::main]
@@ -38,6 +39,7 @@ async fn main() -> std::io::Result<()> {
         .unwrap_or_else(|_| "../fronted/lib/wallpapaer".to_string());
 
     let _risk = risk_daemon::spawn_risk_daemon(app_state.clone());
+    let _claims = claims_worker::spawn_claims_worker(std::sync::Arc::new(app_state.clone()));
 
     // CORS配置: 支持通过FRONTEND_URL环境变量指定前端域名
     // 开发环境可以不设置FRONTEND_URL,默认允许所有源
@@ -93,6 +95,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/orders/{id}", web::get().to(routes::orders::get_order))
                     .route("/orders/{id}", web::put().to(routes::orders::update_order_status))
                     .route("/orders/{id}", web::delete().to(routes::orders::delete_order))
+                    .route("/orders/{id}/claim", web::post().to(routes::orders::claim_order))
                     .route("/users/{address}/orders", web::get().to(routes::orders::get_user_orders))
                     .route("/users/{address}/stats", web::get().to(routes::orders::get_user_stats))
                     .route("/users", web::post().to(routes::users::create_user))
@@ -121,17 +124,20 @@ async fn main() -> std::io::Result<()> {
                     .route("/auth/wallet/login", web::post().to(routes::user_auth::wallet_login))
                     .route("/auth/siwe/nonce", web::get().to(routes::user_auth::siwe_nonce))
                     .route("/auth/siwe/verify", web::post().to(routes::user_auth::siwe_verify))
+                    .route("/auth/logout", web::post().to(routes::user_auth::logout))
                                         .route("/rewards/config", web::get().to(routes::rewards::get_config))
 
-                    .route("/rewards/checkin", web::post().to(routes::rewards::checkin))
+                    .route("/rewards/checkin", web::post().to(routes::rewards::checkin_write))
 
                     .route("/rewards/claim", web::post().to(routes::rewards::claim))
+                    .route("/rewards/claim/status", web::get().to(routes::rewards::claim_status))
 
                     .route("/rewards/status", web::get().to(routes::rewards::status))
 
                     .route("/rewards/history", web::get().to(routes::rewards::history))
 
                     .route("/rewards/calendar", web::get().to(routes::rewards::calendar))
+                    .route("/wallets/{address}/kmark_balance", web::get().to(routes::wallet::kmark_balance))
                     .route("/auth/session/exchange", web::post().to(routes::session_exchange::exchange))
                     .route("/admin/auth/login", web::post().to(routes::admin_auth::login))
                     // Admin markets

@@ -2,13 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider'
-import { 
-  getRewardsConfig, 
-  getRewardsStatus, 
-  getRewardsCalendar,
-  postRewardsCheckin, 
-  postRewardsClaim 
-} from '@/lib/api/rewards'
+import { getRewardsCalendar } from '@/lib/api/rewards'
+import { useCheckin } from '@/lib/hooks/useCheckin'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useChainId } from 'wagmi'
@@ -18,80 +13,40 @@ import { useI18n } from '@/lib/i18n/client'
 type Cfg = { dailyAmount: number; paused: boolean; network: string }
 
 export default function ModernDailyCheckin() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const unified = useUnifiedWallet()
   const chainId = useChainId()
   const [cfg, setCfg] = useState<Cfg | null>(null)
   const [status, setStatus] = useState<any>(null)
   const [calendar, setCalendar] = useState<any>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [txHash, setTxHash] = useState<string | null>(null)
+  const { config: cfgState, status: statusState, latestClaim, loading, error, refresh, checkinFlow } = useCheckin(unified?.activeAddress, chainId)
   const [currentDate, setCurrentDate] = useState(new Date())
 
   useEffect(() => {
-    loadRewardsData()
-  }, [unified.activeAddress])
+    setCfg(cfgState as any)
+    setStatus(statusState as any)
+  }, [cfgState, statusState])
 
   const loadRewardsData = async () => {
-    if (!unified.activeAddress) return
-    
     try {
-      const [configRes, statusRes, calendarRes] = await Promise.all([
-        getRewardsConfig(),
-        getRewardsStatus(),
-        getRewardsCalendar()
-      ])
-      
-      setCfg(configRes?.data)
-      setStatus(statusRes?.data)
+      const calendarRes = await getRewardsCalendar()
+      setCfg(cfgState as any)
+      setStatus(statusState as any)
       setCalendar(calendarRes?.data)
-    } catch (err) {
-      console.error('Error loading rewards data:', err)
-    }
+    } catch (err) { console.error('Error loading rewards data:', err) }
   }
 
-  const doLogin = async () => {
-    if (unified.activeKind !== 'EVM') { 
-      unified.ensureConnect('EVM'); 
-      throw new Error(t('rewards.connectEvmWallet')) 
-    }
-    const addr = unified.activeAddress
-    if (!addr) throw new Error(t('rewards.noWalletDetected'))
-    const w = (globalThis as any).ethereum
-    if (!w) throw new Error(t('rewards.noEvmProvider'))
-    const nonceResp = await fetch(`/api/auth/siwe/nonce?address=${encodeURIComponent(addr)}&chain_id=${encodeURIComponent(chainId || 97)}`)
-    const nonceData = await nonceResp.json()
-    if (!nonceResp.ok || !nonceData?.success) throw new Error(nonceData?.error?.message || t('rewards.loginFailed'))
-    const message = nonceData?.data?.message
-    const challengeId = nonceData?.data?.challenge_id
-    if (!message || !challengeId) throw new Error(t('rewards.loginFailed'))
-    const signature = await w.request({ method: 'personal_sign', params: [message, addr] })
-    const verifyResp = await fetch('/api/auth/siwe/verify', { 
-      method: 'POST', 
-      headers: { 'content-type': 'application/json' }, 
-      body: JSON.stringify({ challenge_id: challengeId, address: addr, signature }) 
-    })
-    const verifyData = await verifyResp.json()
-    if (!verifyResp.ok || !verifyData?.success) throw new Error(verifyData?.error?.message || t('rewards.loginFailed'))
-  }
+  const doLogin = async () => { return }
 
   const onCheckinAndClaim = async () => {
-    setLoading(true)
-    setError(null)
     setTxHash(null)
-    try {
-      await doLogin()
-      const r1 = await postRewardsCheckin()
-      if (!r1?.success) throw new Error(r1?.error?.message || t('rewards.checkinFailed'))
-      const r2 = await postRewardsClaim({})
-      if (!r2?.success) throw new Error(r2?.error?.message || t('rewards.claimFailed'))
-      setTxHash(r2?.data?.txHash || null)
+    const res = await checkinFlow()
+    if (res?.ok) {
+      const todayStr = new Date().toISOString().split('T')[0]
+      setCalendar((prev: any) => prev ? { ...prev, checkins: { ...(prev.checkins || {}), [todayStr]: true } } : prev)
       await loadRewardsData()
-    } catch (e: any) {
-      setError(String(e?.message || e))
-    } finally {
-      setLoading(false)
+      if (latestClaim?.txHash) setTxHash(latestClaim.txHash)
     }
   }
 
@@ -248,7 +203,7 @@ export default function ModernDailyCheckin() {
                   {t('rewards.checkinCalendar')}
                 </div>
                 <div className="text-sm text-gray-500" suppressHydrationWarning>
-                  {currentDate.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' })}
+                  {new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'long' }).format(currentDate)}
                 </div>
               </CardTitle>
             </CardHeader>

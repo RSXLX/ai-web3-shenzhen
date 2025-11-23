@@ -25,6 +25,7 @@ abigen!(
     r"[
         function mint(address to, uint256 amount) external
         function batchTransfer(address[] calldata recipients, uint256[] calldata amounts) external returns (bool)
+        function balanceOf(address account) external view returns (uint256)
         function decimals() external view returns (uint8)
         function totalSupply() external view returns (uint256)
         function MAX_SUPPLY() external view returns (uint256)
@@ -293,5 +294,15 @@ impl KmarkTokenService {
         let pending = tx.send().await.context("Failed to send mint tx")?;
         let receipt = pending.await.context("Transaction failed")?.ok_or_else(|| anyhow::anyhow!("Transaction receipt not found"))?;
         Ok(receipt)
+    }
+
+    pub async fn balance_of(&self, addr: Address) -> Result<U256> {
+        let bal = self.contract.balance_of(addr).call().await.context("Failed to call balanceOf")?;
+        Ok(bal)
+    }
+
+    pub async fn token_decimals(&self) -> Result<u8> {
+        let d = self.contract.decimals().call().await.context("Failed to call decimals")?;
+        Ok(d)
     }
 }
