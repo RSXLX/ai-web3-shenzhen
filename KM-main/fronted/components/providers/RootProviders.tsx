@@ -1,6 +1,7 @@
 'use client'
 
 import React from 'react'
+import { Toaster } from 'react-hot-toast'
 import AntWeb3Provider from '@/components/providers/AntWeb3Provider'
 import WalletStateSync from '@/components/providers/WalletStateSync'
 import { UnifiedWalletProvider } from '@/components/wallet/UnifiedWalletProvider'
@@ -11,7 +12,10 @@ export default function RootProviders({ children, locale }: { children: React.Re
     <AntWeb3Provider>
       <UnifiedWalletProvider>
         <WalletStateSync />
-        <I18nProvider initialLocale={locale as any}>{children}</I18nProvider>
+        <I18nProvider initialLocale={locale as any}>
+          {children}
+          <Toaster position="top-center" />
+        </I18nProvider>
       </UnifiedWalletProvider>
     </AntWeb3Provider>
   )

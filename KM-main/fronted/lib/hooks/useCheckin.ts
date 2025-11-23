@@ -87,7 +87,7 @@ export function useCheckin(activeAddress?: string, chainId?: number) {
         const msg = (e?.raw && e?.raw?.error) ? String(e.raw.error) : String(e?.message || e)
         if ((e?.status === 401) || msg.toLowerCase().includes('unauthorized')) {
           if (activeAddress && chainId) {
-            const ok = await ensureAuth(activeAddress, chainId)
+            const ok = await ensureAuth(activeAddress, chainId, { force: true })
             if (!ok) throw new Error('Auth required')
             const r2 = await postRewardsCheckin(); if (!r2?.success) throw new Error(r2?.error?.message || 'Check-in failed')
           } else { throw new Error('Auth required') }

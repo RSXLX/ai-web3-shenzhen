@@ -75,21 +75,7 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
       }
     } catch {}
   };
-  const auto = (process.env.NEXT_PUBLIC_API_AUTO_WALLET ?? 'true') === 'true'
-  const wl = ['/api/positions', '/api/users/stats', '/api/user/profile', '/api/user/balance', '/api/leaderboard/user', '/api/positions/close', '/api/positions/claim']
-  const shouldAuto = auto && wl.some(p => path.startsWith(p))
-  if (shouldAuto) {
-    const q = { ...(opts.query ?? {}) }
-    if (!q['wallet_address']) {
-      try {
-        const sp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : undefined
-        const param = sp ? sp.get('wallet_address') : null
-        const cached = typeof window !== 'undefined' ? (localStorage.getItem('unified_wallet_address') || null) : null
-        q['wallet_address'] = param || cached || undefined
-        opts.query = q
-      } catch {}
-    }
-  }
+  // 地址来源统一为后端 SIWE 解析：移除钱包地址的自动拼接与 localStorage 引用
   const url = buildUrl(path, opts.query, opts.baseUrl);
   const headersSrc: Record<string, string> = { ...(opts.headers ?? {}) };
   const headers: Record<string, string> = {};
@@ -146,10 +132,9 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
             const amount = typeof raw === 'object' ? (Number(raw?.amount) || Number(opts.body?.amount)) : Number(opts.body?.amount);
             const currency = (typeof raw === 'object' && raw?.currency) ? String(raw?.currency) : (opts.body?.currency ?? 'KMARK');
             const network = typeof raw === 'object' ? (raw?.network as string) : (opts.body?.network as string);
-            const wallet_address = typeof raw === 'object' ? (raw?.wallet_address as string) : (opts.body?.wallet_address as string);
             const trustHeaders = Object.fromEntries(Object.entries(headers).filter(([k]) => k.startsWith('x-trustline-')));
-            emit('create-intent', { amount, currency, network, wallet_address });
-            const intent = await request('POST', '/api/payments/x402/intents', { body: { amount, currency, network, wallet_address }, headers: trustHeaders, timeoutMs: 10000 });
+            emit('create-intent', { amount, currency, network });
+            const intent = await request('POST', '/api/payments/x402/intents', { body: { amount, currency, network }, headers: trustHeaders, timeoutMs: 10000 });
             const intentId = intent?.intent_id || intent?.data?.intent_id;
             const started = Date.now();
             let succeeded = false;

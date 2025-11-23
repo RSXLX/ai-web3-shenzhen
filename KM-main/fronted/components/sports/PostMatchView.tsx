@@ -93,14 +93,15 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
     if (!addr) return;
     try {
       setClaiming(orderId);
-      console.debug('claim:start', { orderId, wallet: addr });
-      const t0 = Date.now();
-      await apiClient.post('/api/v1/compat/positions/claim', { order_id: orderId, wallet_address: addr }, { timeoutMs: 60000 });
-      console.debug('claim:done', { ms: Date.now() - t0, orderId });
+      const resp = await apiClient.post(`/api/v1/orders/${encodeURIComponent(String(orderId))}/claim`, { wallet_address: addr }, { timeoutMs: 60000 });
       await loadAll();
-      alert(t('sports.claim.success'));
+      const txh = (resp as any)?.data?.txHash || (resp as any)?.txHash;
+      if (txh) {
+        alert(`${t('sports.claim.success')}: ${txh}`);
+      } else {
+        alert(t('sports.claim.success'));
+      }
     } catch (e: any) {
-      console.debug('claim:error', { message: e?.message, raw: (e as any)?.raw, status: (e as any)?.status });
       alert(e?.message || t('sports.claim.failed'));
     } finally {
       setClaiming(null);

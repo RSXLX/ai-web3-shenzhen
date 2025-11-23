@@ -41,8 +41,8 @@ impl AppState {
 
     // Ensure positions view exists (defensive against migration cache)
         ensure_market_columns(&pool).await?;
-        // 移除视图依赖：不再在启动时创建 positions_v / sports_fixtures_v 视图
         ensure_default_admin(&pool).await?;
+        ensure_rewards_tables(&pool).await?;
 
         Ok(Self { db_pool: pool, live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles: Arc::new(RwLock::new(HashMap::new())), onchain_lock: Arc::new(tokio::sync::Mutex::new(())) })
     }
@@ -255,9 +255,12 @@ async fn ensure_rewards_tables(pool: &PgPool) -> Result<()> {
             date_utc DATE NOT NULL,
             status VARCHAR(32) NOT NULL DEFAULT 'checked',
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ,
             UNIQUE(address, date_utc)
         )"#
     ).execute(pool).await;
+
+    let _ = sqlx::query("ALTER TABLE daily_checkins ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ").execute(pool).await;
 
     let _ = sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS claims (

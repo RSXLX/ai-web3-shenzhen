@@ -5,7 +5,7 @@ use sqlx::Row;
 use crate::state::AppState;
 use crate::utils::response::ApiResponse;
 use bigdecimal::ToPrimitive;
-use crate::onchain::eth::{EthConfig, EthSettlementService, SettlementResult, parse_evm_address};
+use crate::onchain::eth::{EthConfig, EthSettlementService, SettlementResult, MarketStatus, parse_evm_address};
 use ethers::types::U256;
 
 #[derive(Deserialize)]
@@ -645,9 +645,9 @@ pub async fn onchain_create(req: HttpRequest, state: web::Data<AppState>, payloa
                 .bind("admin.onchain_create")
                 .bind("markets")
                 .bind(0i64)
-                .bind(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))
+                .bind(serde_json::json!({"tx_hash": rc.tx_hash, "block": rc.block_number, "gas_used": rc.gas_used}))
                 .execute(&state.db_pool).await;
-            Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))))
+            Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"tx_hash": rc.tx_hash, "block": rc.block_number, "gas_used": rc.gas_used}))))
         }
         Err(e) => Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("onchain_failed", &e.to_string())))
     }
@@ -668,8 +668,14 @@ pub async fn onchain_update_status(req: HttpRequest, state: web::Data<AppState>,
     let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let _guard = state.onchain_lock.lock().await;
     let mid = U256::from(p.market_id as u64);
-    let ns = p.new_status as u8;
-    match svc.update_status(mid, ns, cfg.gas_limit, cfg.max_gas_price).await {
+    let ms = match p.new_status {
+        0 => MarketStatus::Pending,
+        1 => MarketStatus::Active,
+        2 => MarketStatus::Cancelled,
+        3 => MarketStatus::Settled,
+        _ => { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_status", "new_status must be 0..3"))); }
+    };
+    match svc.update_market_status(mid, ms, cfg.gas_limit, cfg.max_gas_price).await {
         Ok(rc) => {
             let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
                 .bind(actor_id)
@@ -699,7 +705,7 @@ pub async fn onchain_withdraw_fee(req: HttpRequest, state: web::Data<AppState>, 
     let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let _guard = state.onchain_lock.lock().await;
     let mid = U256::from(p.market_id as u64);
-    match svc.withdraw_fee(mid, cfg.gas_limit, cfg.max_gas_price).await {
+    match svc.withdraw_platform_fee(mid, cfg.gas_limit, cfg.max_gas_price).await {
         Ok(rc) => {
             let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
                 .bind(actor_id)
