@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server';
+import { getAuthHeaders } from '@/app/api/_utils/auth-headers';
 
 export const runtime = 'nodejs';
 
@@ -21,10 +22,11 @@ export async function GET(req: NextRequest) {
       redirectUrl: `https://twitter.com/oauth/authorize?redirect_uri=${encodeURIComponent(backend + '/api/v1/users/' + addr + '/social/twitter/callback')}` 
     }), { status: 200, headers: { 'content-type': 'application/json' } });
   } else if (action === 'disconnect') {
-    // Disconnect Twitter from user profile
-    const resp = await fetch(`${backend}/api/v1/users/${addr}/social/twitter`, {
-      method: 'DELETE'
-    });
+    const auth = await getAuthHeaders();
+    // if (!auth || Object.keys(auth).length === 0) {
+    //   return new Response(JSON.stringify({ ok: false, error: 'unauthenticated' }), { status: 401, headers: { 'content-type': 'application/json' } });
+    // }
+    const resp = await fetch(`${backend}/api/v1/users/${addr}/social/twitter`, { method: 'DELETE', headers: { ...auth } });
     const ct = resp.headers.get('content-type') || '';
     const data = ct.includes('application/json') ? await resp.json() : { error: await resp.text() };
     return new Response(JSON.stringify(data), { status: resp.status, headers: { 'content-type': 'application/json' } });
@@ -40,10 +42,11 @@ export async function DELETE(req: NextRequest) {
   
   if (!addr) return new Response(JSON.stringify({ error: 'wallet_address required' }), { status: 400, headers: { 'content-type': 'application/json' } });
   
-  // Disconnect Twitter from user profile
-  const resp = await fetch(`${backend}/api/v1/users/${addr}/social/twitter`, {
-    method: 'DELETE'
-  });
+  const auth = await getAuthHeaders();
+  // if (!auth || Object.keys(auth).length === 0) {
+  //   return new Response(JSON.stringify({ ok: false, error: 'unauthenticated' }), { status: 401, headers: { 'content-type': 'application/json' } });
+  // }
+  const resp = await fetch(`${backend}/api/v1/users/${addr}/social/twitter`, { method: 'DELETE', headers: { ...auth } });
   const ct = resp.headers.get('content-type') || '';
   const data = ct.includes('application/json') ? await resp.json() : { error: await resp.text() };
   return new Response(JSON.stringify(data), { status: resp.status, headers: { 'content-type': 'application/json' } });

@@ -24,8 +24,14 @@ export async function siweLogin(address: string, chainId: number): Promise<boole
     }
   } catch {}
   try {
-    await signIn('credentials', { message: msg, signature, redirect: false })
-    await fetch('/api/auth/session?update=1', { cache: 'no-store' })
+    const res = await signIn('credentials', { message: msg, signature, challenge_id: cid, address, chain_id: chainId, redirect: false })
+    if ((res as any)?.error) return false
+    await fetch('/api/auth/session', { cache: 'no-store' })
+    for (let i = 0; i < 3; i++) {
+      const r = await fetch('/api/auth/session/exchange', { method: 'GET', cache: 'no-store' })
+      if (r.ok) break
+      await new Promise((res) => setTimeout(res, 300))
+    }
   } catch {}
   return true
 }

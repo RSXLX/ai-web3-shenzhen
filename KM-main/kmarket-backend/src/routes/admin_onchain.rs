@@ -2,6 +2,7 @@ use actix_web::{web, HttpRequest, HttpResponse, Result};
 use serde::Deserialize;
 use ethers::types::U256;
 use sqlx::Row;
+use bigdecimal::ToPrimitive;
 
 use crate::state::AppState;
 use crate::utils::response::ApiResponse;
@@ -163,8 +164,8 @@ pub async fn update_market_status_onchain(
         ))
     };
 
-    // 获取市场的market_id和contract_address
-    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+    // 获取市场的market_id、contract_address、winning_option
+    let row = sqlx::query("SELECT market_id, market_address, winning_option FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -178,6 +179,7 @@ pub async fn update_market_status_onchain(
 
     let market_id: i64 = r.try_get("market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
+    let winning_opt: Option<i16> = r.try_get::<Option<i16>, _>("winning_option").ok().flatten();
 
     // 调用合约
     let cfg = EthConfig::from_env_for(&contract_addr)
@@ -214,6 +216,87 @@ pub async fn update_market_status_onchain(
     }))
     .execute(&state.db_pool)
     .await;
+
+    // 若更新为 settled，则自动结算订单并在链上执行结算
+    if p.new_status == "settled" {
+        // 需要已有 winning_option
+        let Some(winning) = winning_opt else {
+            return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("winning_option_required", "winning_option not set for market")));
+        };
+
+        // 订单批量结算（事务）
+        let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        let resolved_at = chrono::Utc::now();
+        let ords = sqlx::query("SELECT id, user_id, amount, odds, option FROM orders WHERE market_id = $1 AND status = 'placed'")
+            .bind(market_db_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        let mut settled_count: i64 = 0;
+        let mut total_pnl: f64 = 0.0;
+        for r in ords {
+            let oid: i64 = r.try_get("id").unwrap_or_default();
+            let uid: i64 = r.try_get("user_id").unwrap_or_default();
+            let amount_dec: bigdecimal::BigDecimal = r.try_get("amount").unwrap_or_else(|_| bigdecimal::BigDecimal::from(0));
+            let amount = amount_dec.to_f64().unwrap_or(0.0);
+            let odds_dec: bigdecimal::BigDecimal = r.try_get("odds").unwrap_or_else(|_| bigdecimal::BigDecimal::from(1));
+            let odds = odds_dec.to_f64().unwrap_or(1.0);
+            let option: i16 = r.try_get("option").unwrap_or(0);
+            let is_draw = !(winning == 0 || winning == 1);
+            let is_win = !is_draw && (winning == option);
+            let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
+            let close_pnl = if is_draw { 0.0 } else { close_price - amount };
+            let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
+                .bind(resolved_at)
+                .bind(close_price)
+                .bind(close_pnl)
+                .bind(oid)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            let _ = sqlx::query("UPDATE users SET total_pnl = COALESCE(total_pnl, 0) + $1 WHERE id = $2")
+                .bind(close_pnl)
+                .bind(uid)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+                .bind(admin_id)
+                .bind("admin.order_settle_batch")
+                .bind("orders")
+                .bind(oid)
+                .bind(serde_json::json!({"close_price": close_price, "close_pnl": close_pnl, "winning_option": winning, "option": option }))
+                .execute(&mut *tx)
+                .await;
+            settled_count += 1;
+            total_pnl += close_pnl;
+        }
+        tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+        // 链上结算（与 winning_option 同步）
+        let res_code = match winning { 0 => SettlementResult::OptionA, 1 => SettlementResult::OptionB, _ => SettlementResult::Draw };
+        let settle_rc = svc.settle(U256::from(market_id as u64), res_code, cfg.gas_limit, cfg.max_gas_price).await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+        let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+            .bind(admin_id)
+            .bind("admin.onchain_settle")
+            .bind("markets")
+            .bind(market_db_id)
+            .bind(serde_json::json!({"tx_hash": settle_rc.transaction_hash, "block": settle_rc.block_number, "gas_used": settle_rc.gas_used}))
+            .execute(&state.db_pool)
+            .await;
+
+        return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+            "txHash": format!("{:?}", receipt.transaction_hash),
+            "status": p.new_status,
+            "settled_orders": settled_count,
+            "total_pnl": total_pnl,
+            "settleTx": settle_rc.transaction_hash,
+            "settleBlock": settle_rc.block_number,
+            "settleGasUsed": settle_rc.gas_used
+        }))));
+    }
 
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
         "txHash": format!("{:?}", receipt.transaction_hash),

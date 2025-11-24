@@ -1,41 +1,41 @@
 import type { NextRequest } from 'next/server'
-import { createPublicClient, createWalletClient, http } from 'viem'
-import { bscTestnet } from 'viem/chains'
-import { privateKeyToAccount } from 'viem/accounts'
-import { predictionMarketAbi } from '@/lib/web3'
+import { cookies } from 'next/headers'
+import { apiClient } from '@/lib/apiClient'
 
 export const runtime = 'nodejs'
 
+function getBackendBase(): string {
+  const raw = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1'
+  const trimmed = raw.replace(/\/+$/, '')
+  return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`
+}
+
+function buildAdminHeaders(req: NextRequest): Record<string, string> {
+  const ck = cookies().get('admin_token')?.value
+  const hdr = req.headers.get('authorization') || ''
+  const out: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json' }
+  if (ck) out['authorization'] = `Bearer ${ck}`
+  else if (hdr) out['authorization'] = hdr
+  return out
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
-    const marketIdRaw = body?.marketId
-    const marketId = BigInt(marketIdRaw)
+    const body = await req.json().catch(() => ({} as any))
+    const marketId = Number(body?.marketId)
     if (!marketId) {
-      return Response.json({ success: false, error: { message: '参数不完整' } }, { status: 400 })
+      return new Response(JSON.stringify({ success: false, error: { message: '参数不完整' } }), { status: 400, headers: { 'content-type': 'application/json' } })
     }
-
-    const pk = process.env.MARKET_OWNER_PRIVATE_KEY || process.env.OWNER_PRIVATE_KEY || ''
-    const rpc = process.env.BSC_TESTNET_RPC || process.env.EVM_RPC_URL || ''
-    const marketAddr = process.env.NEXT_PUBLIC_BSC_MARKET_ADDR as `0x${string}` | undefined
-    if (!pk) return Response.json({ success: false, error: { message: '缺少 MARKET_OWNER_PRIVATE_KEY' } }, { status: 500 })
-    if (!marketAddr) return Response.json({ success: false, error: { message: '缺少 NEXT_PUBLIC_BSC_MARKET_ADDR' } }, { status: 500 })
-
-    const account = privateKeyToAccount(('0x' + pk.replace(/^0x/, '')) as `0x${string}`)
-    const transport = rpc ? http(rpc) : http()
-    const publicClient = createPublicClient({ chain: bscTestnet, transport })
-    const walletClient = createWalletClient({ chain: bscTestnet, transport, account })
-
-    const hash = await walletClient.writeContract({
-      address: marketAddr,
-      abi: predictionMarketAbi as any,
-      functionName: 'withdrawPlatformFee',
-      args: [marketId]
-    })
-    const receipt = await publicClient.waitForTransactionReceipt({ hash })
-    return Response.json({ success: true, data: { txHash: hash, blockNumber: receipt.blockNumber.toString() } })
+    const base = getBackendBase()
+    const headers = buildAdminHeaders(req)
+    const resp = await apiClient.post(`${base}/admin/onchain/markets/${marketId}/withdraw-fee`, {}, { headers, timeoutMs: 60000, dedup: false })
+    const data = resp?.data ?? resp
+    return new Response(JSON.stringify({ success: true, data }), { status: 200, headers: { 'content-type': 'application/json' } })
   } catch (e: any) {
     const message = e?.message || '提取平台费用失败'
-    return Response.json({ success: false, error: { message } }, { status: 500 })
+    const status = (e as any)?.status || 500
+    const raw = (e as any)?.raw
+    const errMsg = typeof raw === 'string' ? raw : raw?.error || message
+    return new Response(JSON.stringify({ success: false, error: { message: errMsg } }), { status, headers: { 'content-type': 'application/json' } })
   }
 }

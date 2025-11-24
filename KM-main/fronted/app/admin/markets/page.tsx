@@ -144,7 +144,7 @@ export default function AdminMarketsPage() {
   const onSettle = async (id: number, winningOption: number) => {
     setError(null);
     try {
-      await adminApi.markets.settle(id, { result: winningOption });
+      await adminApi.markets.settle(id, { winning_option: winningOption });
       await load();
     } catch (e: any) {
       setError(String(e?.message || e));

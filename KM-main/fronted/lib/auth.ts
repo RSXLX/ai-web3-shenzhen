@@ -1,24 +1,27 @@
 import Credentials from "next-auth/providers/credentials"
 import type { NextAuthOptions } from "next-auth"
-import { SiweMessage } from "siwe"
 
 export const authOptions: NextAuthOptions = {
   providers: [
     Credentials({
       name: "siwe",
-      credentials: { message: {}, signature: {} },
+      credentials: { message: {}, signature: {}, challenge_id: {}, address: {}, chain_id: {} },
       authorize: async (credentials, req) => {
         if (!credentials) return null
-        const message = (credentials as any).message
-        const signature = (credentials as any).signature
-        if (!message || !signature) return null
-        const siwe = new SiweMessage(message)
-        const cookieStore = (req as any).cookies
-        const nonce = cookieStore?.get?.("siwe_nonce")?.value
-        const domain = process.env.SIWE_DOMAIN || new URL(process.env.NEXTAUTH_URL || "http://localhost:3000").host
-        const result = await siwe.verify({ signature, domain, nonce })
-        if (!result.success) return null
-        return { id: siwe.address, address: siwe.address, chainId: String((siwe as any).chainId || "") }
+        const msg = (credentials as any).message
+        const sig = (credentials as any).signature
+        const cidRaw = (credentials as any).challenge_id
+        const addr = String((credentials as any).address || "")
+        const chainIdRaw = (credentials as any).chain_id
+        if (!msg || !sig) return null
+        const cid = Number(cidRaw || 0)
+        if (!cid || !addr) return null
+        const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1"
+        const base = apiBase.replace(/\/+$/, "").endsWith("/api/v1") ? apiBase.replace(/\/+$/, "") : `${apiBase.replace(/\/+$/, "")}/api/v1`
+        const resp = await fetch(`${base}/auth/siwe/verify`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ challenge_id: cid, address: addr, signature: sig }) })
+        if (!resp.ok) return null
+        const chainId = chainIdRaw ? String(chainIdRaw) : ""
+        return { id: addr, address: addr, chainId }
       },
     }),
   ],
@@ -35,6 +38,7 @@ export const authOptions: NextAuthOptions = {
       ;(session as any).user = (session as any).user || {}
       ;(session as any).user.address = (token as any).address
       ;(session as any).user.chainId = (token as any).chainId
+      ;(session as any).exchangeReady = !!(token as any).address
       return session
     },
   },

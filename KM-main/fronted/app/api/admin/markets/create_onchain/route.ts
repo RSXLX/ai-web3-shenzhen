@@ -1,14 +1,27 @@
 import type { NextRequest } from 'next/server'
-import { createPublicClient, createWalletClient, http, decodeErrorResult } from 'viem'
-import { bscTestnet } from 'viem/chains'
-import { privateKeyToAccount } from 'viem/accounts'
-import { predictionMarketAbi } from '@/lib/web3'
+import { cookies } from 'next/headers'
+import { apiClient } from '@/lib/apiClient'
 
 export const runtime = 'nodejs'
 
+function getBackendBase(): string {
+  const raw = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1'
+  const trimmed = raw.replace(/\/+$/, '')
+  return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`
+}
+
+function buildAdminHeaders(req: NextRequest): Record<string, string> {
+  const ck = cookies().get('admin_token')?.value
+  const hdr = req.headers.get('authorization') || ''
+  const out: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json' }
+  if (ck) out['authorization'] = `Bearer ${ck}`
+  else if (hdr) out['authorization'] = hdr
+  return out
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
+    const body = await req.json().catch(() => ({} as any))
     const title: string = body?.title || ''
     const optionA: string = body?.optionA || ''
     const optionB: string = body?.optionB || ''
@@ -18,49 +31,20 @@ export async function POST(req: NextRequest) {
     const nowSec = Math.floor(Date.now() / 1000)
     const startTime: number = Math.max(startTimeRaw, nowSec + 60)
     const endTime: number = Math.max(endTimeRaw, startTime + minDur)
-
-    if (!title || !optionA || !optionB || !startTime) {
-      return Response.json({ success: false, error: { message: '参数不完整' } }, { status: 400 })
+    if (!title || !optionA || !optionB || !startTime || !endTime) {
+      return new Response(JSON.stringify({ success: false, error: { message: '参数不完整' } }), { status: 400, headers: { 'content-type': 'application/json' } })
     }
 
-    const pk = process.env.MARKET_OWNER_PRIVATE_KEY || process.env.OWNER_PRIVATE_KEY || ''
-    const rpc = process.env.BSC_TESTNET_RPC || process.env.EVM_RPC_URL || ''
-    const marketAddr = process.env.NEXT_PUBLIC_BSC_MARKET_ADDR as `0x${string}` | undefined
-    if (!pk) return Response.json({ success: false, error: { message: '缺少 MARKET_OWNER_PRIVATE_KEY' } }, { status: 500 })
-    if (!marketAddr) return Response.json({ success: false, error: { message: '缺少 NEXT_PUBLIC_BSC_MARKET_ADDR' } }, { status: 500 })
-
-    const account = privateKeyToAccount(('0x' + pk.replace(/^0x/, '')) as `0x${string}`)
-    const transport = rpc ? http(rpc) : http()
-    const publicClient = createPublicClient({ chain: bscTestnet, transport })
-    const walletClient = createWalletClient({ chain: bscTestnet, transport, account })
-
-    const sim = await publicClient.simulateContract({
-      address: marketAddr,
-      abi: predictionMarketAbi as any,
-      functionName: 'createMarket',
-      args: [title, '', optionA, optionB, BigInt(startTime), BigInt(endTime)],
-      account: account.address
-    })
-    const predictedId: bigint = sim.result as bigint
-    const hash = await walletClient.writeContract(sim.request)
-    const receipt = await publicClient.waitForTransactionReceipt({ hash })
-
-    let confirmed = false
-    try {
-      const data: any = await publicClient.readContract({ address: marketAddr, abi: predictionMarketAbi as any, functionName: 'markets', args: [predictedId] })
-      const idFromChain = BigInt((data as any)[0] || 0n)
-      confirmed = idFromChain === predictedId
-    } catch {}
-
-    return Response.json({ success: true, data: { txHash: hash, predictedId: predictedId.toString(), confirmed, blockNumber: receipt.blockNumber.toString() } })
+    const base = getBackendBase()
+    const headers = buildAdminHeaders(req)
+    const payload = { title, option_a: optionA, option_b: optionB, start_time: startTime, end_time: endTime }
+    const resp = await apiClient.post(`${base}/admin/onchain/markets/create`, payload, { headers, timeoutMs: 60000, dedup: false })
+    const data = resp?.data ?? resp
+    return new Response(JSON.stringify({ success: true, data }), { status: 200, headers: { 'content-type': 'application/json' } })
   } catch (e: any) {
-    let message = e?.message || '创建失败'
-    try {
-      const decoded = decodeErrorResult({ abi: predictionMarketAbi as any, data: e?.data || e?.cause?.data }) as any
-      message = decoded?.errorName ? String(decoded.errorName) : message
-    } catch {}
-    if (/too short/i.test(message)) message = '结束时间过短，请设置至少晚于开始时间300秒'
-    if (/start time in past/i.test(message)) message = '开始时间必须晚于当前时间'
-    return Response.json({ success: false, error: { message } }, { status: 500 })
+    const status = (e as any)?.status || 500
+    const raw = (e as any)?.raw
+    const message = typeof raw === 'string' ? raw : raw?.error || (e?.message || '创建失败')
+    return new Response(JSON.stringify({ success: false, error: { message } }), { status, headers: { 'content-type': 'application/json' } })
   }
 }

@@ -407,7 +407,8 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
                                 .bind(id)
                                 .bind(serde_json::json!({"error": e.to_string()}))
                                 .execute(&state.db_pool).await;
-                            return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_validation_failed", &e.to_string())))
+                            // 不再中断请求，返回数据库结算结果（不进行链上结算）
+                            return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "status": "settled", "settled_orders": settled_count, "total_pnl": total_pnl, "onchain": {"status": "validation_failed", "error": e.to_string()} }))));
                         }
                     }
                     let res_code = match p.winning_option { 0 => SettlementResult::OptionA, 1 => SettlementResult::OptionB, _ => SettlementResult::Draw };
@@ -798,4 +799,34 @@ pub async fn binding_suggestions(req: HttpRequest, state: web::Data<AppState>, q
         "end_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("end_time").ok()
     })).collect();
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"items": items, "count": items.len()}))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SettleAdminMarket, SettleAndOrdersPayload};
+    #[test]
+    fn settle_admin_market_winning_option_ok() {
+        let p = serde_json::from_str::<SettleAdminMarket>(r#"{"winning_option":0}"#).unwrap();
+        assert_eq!(p.winning_option, 0);
+    }
+    #[test]
+    fn settle_admin_market_result_err() {
+        let e = serde_json::from_str::<SettleAdminMarket>(r#"{"result":1}"#).err().unwrap();
+        assert!(e.to_string().contains("missing field `winning_option`"));
+    }
+    #[test]
+    fn settle_and_orders_optional_ok() {
+        let p = serde_json::from_str::<SettleAndOrdersPayload>(r#"{}"#).unwrap();
+        assert!(p.winning_option.is_none());
+    }
+    #[test]
+    fn settle_and_orders_with_winning_option_ok() {
+        let p = serde_json::from_str::<SettleAndOrdersPayload>(r#"{"winning_option":3}"#).unwrap();
+        assert_eq!(p.winning_option, Some(3));
+    }
+    #[test]
+    fn settle_and_orders_result_ignored() {
+        let p = serde_json::from_str::<SettleAndOrdersPayload>(r#"{"result":1}"#).unwrap();
+        assert!(p.winning_option.is_none());
+    }
 }

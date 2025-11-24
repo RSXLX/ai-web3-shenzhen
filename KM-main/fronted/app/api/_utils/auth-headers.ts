@@ -1,10 +1,22 @@
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { cookies } from "next/headers"
+
+const tokenCache = new Map<string, { token: string; expires: number }>()
 
 export async function getAuthHeaders(): Promise<Record<string, string>> {
   const session = await getServerSession(authOptions as any)
   const address = (session as any)?.user?.address
   if (!address) return {}
+
+  const ck = cookies().get("user_token")?.value
+  if (ck) return { Authorization: `Bearer ${ck}` }
+
+  const cached = tokenCache.get(address)
+  if (cached && cached.expires > Date.now()) {
+    return { Authorization: `Bearer ${cached.token}` }
+  }
+
   const backend = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8080"
   const resp = await fetch(`${backend}/api/v1/auth/session/exchange`, {
     method: "POST",
@@ -14,5 +26,9 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
   const ct = resp.headers.get("content-type") || ""
   const data = ct.includes("application/json") ? await resp.json() : { token: await resp.text() }
   const token = (data as any)?.data?.token || (data as any)?.token
-  return token ? { Authorization: `Bearer ${token}` } : {}
+  if (token) {
+    tokenCache.set(address, { token, expires: Date.now() + 5 * 60 * 1000 })
+    return { Authorization: `Bearer ${token}` }
+  }
+  return {}
 }
