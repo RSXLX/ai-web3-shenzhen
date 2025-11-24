@@ -13,76 +13,20 @@ export async function siweLogin(address: string, chainId: number): Promise<boole
   if (!address) return false
   const w = (globalThis as any).ethereum
   if (!w) return false
-
+  const { apiClient } = await import('./apiClient')
   const ts = Date.now()
-  const nonceResp = await fetch(
-    `/api/auth/siwe/nonce?address=${encodeURIComponent(address)}&chain_id=${encodeURIComponent(String(chainId))}&ts=${ts}`,
-    { cache: 'no-store', credentials: 'include' }
-  )
-  if (!nonceResp.ok) return false
-
-  const nd = await nonceResp.json()
-  const msg = (nd as any)?.data?.message || (nd as any)?.message
-  const cid = (nd as any)?.data?.challenge_id || (nd as any)?.challenge_id
+  const nonce = await apiClient.get('/auth/siwe/nonce', { query: { address, chain_id: chainId, ts } })
+  const msg = (nonce as any)?.data?.message || (nonce as any)?.message
+  const cid = (nonce as any)?.data?.challenge_id || (nonce as any)?.challenge_id
   if (!msg || !cid) return false
-
   const signature = await w.request({ method: 'personal_sign', params: [msg, address] })
-  const v = await fetch('/api/auth/siwe/verify', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ challenge_id: cid, address, signature }),
-    cache: 'no-store',
-    credentials: 'include'  // 确保浏览器处理 Set-Cookie 响应头
-  })
-
-  // 调试：检查响应头中的 Set-Cookie
-  const setCookieHeader = v.headers.get('set-cookie')
-  console.log('[SIWE client] verify response:', {
-    ok: v.ok,
-    status: v.status,
-    setCookie: setCookieHeader ? 'present (but hidden from JS)' : 'NOT PRESENT',
-    allHeaders: Object.fromEntries(v.headers.entries())
-  })
-
-  if (!v.ok) return false
-
-  // 验证 Cookie 是否真正被设置
-  // HttpOnly Cookie 无法通过 JS 读取，所以 document.cookie 不会显示 user_token
-  console.log('[SIWE client] document.cookie after verify:', document.cookie)
-
-  // 关键：立即发送一个测试请求来验证 Cookie 是否被浏览器发送
-  try {
-    const testResp = await fetch('/api/auth/check', {
-      method: 'GET',
-      credentials: 'include',
-      cache: 'no-store'
-    })
-    const testData = await testResp.json().catch(() => ({}))
-    console.log('[SIWE client] Cookie verification test:', {
-      status: testResp.status,
-      authenticated: testData?.authenticated,
-      data: testData
-    })
-  } catch (e) {
-    console.log('[SIWE client] Cookie verification test failed:', e)
-  }
-
-  // Cache auth state in localStorage for UI state management
+  const verifyResp = await apiClient.post('/auth/siwe/verify', { challenge_id: cid, address, signature })
+  if (!verifyResp) return false
   try {
     if (typeof window !== 'undefined') {
       localStorage.setItem('siwe_authed_address', address)
       localStorage.setItem('siwe_authed_chain', String(chainId))
       localStorage.setItem('siwe_authed_at', String(Date.now()))
-    }
-  } catch {}
-  try {
-    const res = await signIn('credentials', { message: msg, signature, challenge_id: cid, address, chain_id: chainId, redirect: false })
-    if ((res as any)?.error) return false
-    await fetch('/api/auth/session', { cache: 'no-store' })
-    for (let i = 0; i < 3; i++) {
-      const r = await fetch('/api/auth/session/exchange', { method: 'GET', cache: 'no-store' })
-      if (r.ok) break
-      await new Promise((res) => setTimeout(res, 300))
     }
   } catch {}
   return true

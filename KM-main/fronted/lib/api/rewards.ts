@@ -9,7 +9,7 @@ export async function getRewardsStatus() {
 }
 
 export async function postRewardsCheckin() {
-  return apiClient.post('/api/rewards/checkin', {})
+  return apiClient.post('/api/rewards/checkin', {}, { headers: { 'x-no-401-auto': 'true' } })
 }
 
 export async function getClaimStatus() {

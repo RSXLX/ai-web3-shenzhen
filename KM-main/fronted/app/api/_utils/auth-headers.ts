@@ -9,12 +9,12 @@ const tokenCache = new Map<string, { token: string; expires: number }>()
  * 从 HttpOnly cookie 中读取 user_token（由 SIWE verify 设置）
  */
 export async function getAuthHeaders(): Promise<Record<string, string>> {
+  const ck = cookies().get("user_token")?.value
+  if (ck) return { Authorization: `Bearer ${ck}` }
+
   const session = await getServerSession(authOptions as any)
   const address = (session as any)?.user?.address
   if (!address) return {}
-
-  const ck = cookies().get("user_token")?.value
-  if (ck) return { Authorization: `Bearer ${ck}` }
 
   const cached = tokenCache.get(address)
   if (cached && cached.expires > Date.now()) {

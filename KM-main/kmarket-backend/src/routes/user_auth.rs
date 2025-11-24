@@ -171,10 +171,11 @@ pub async fn siwe_verify(http_req: HttpRequest, state: web::Data<AppState>, payl
         });
 
     // 构建 Cookie
+    let same_site = if cookie_domain.is_some() { SameSite::None } else { SameSite::Lax };
     let mut cookie = Cookie::build("user_token", token.clone())
         .path("/")
         .max_age(actix_web::cookie::time::Duration::hours(24))
-        .same_site(SameSite::Lax)
+        .same_site(same_site)
         .http_only(true)
         .secure(is_secure)
         .finish();

@@ -87,16 +87,22 @@ async function attemptReLogin(): Promise<boolean> {
 }
 
 function buildUrl(path: string, query?: RequestOptions['query'], base?: string): string {
-  const baseUrl = base ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
-  const isAbsolute = path.startsWith('http');
-  const isBackendV1Path = path.startsWith('/api/v1/');
+  const baseUrl = (base ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? '').replace(/\/+$/, '');
+  const isAbsolute = /^https?:\/\//.test(path);
+  const backendOrigin = baseUrl ? baseUrl.replace(/\/api\/v1\/?$/, '') : '';
   let full = path;
   if (!isAbsolute) {
-    if (isBackendV1Path) {
-      const backendOrigin = baseUrl ? baseUrl.replace(/\/api\/v1\/?$/, '') : '';
+    if (path.startsWith('/api/v1/')) {
       full = `${backendOrigin}${path}`;
+    } else if (path.startsWith('/api/wallpaper')) {
+      full = `${backendOrigin}${path}`;
+    } else if (path.startsWith('/api/rewards')) {
+      full = path;
+    } else if (path.startsWith('/api/')) {
+      const rest = path.slice(5);
+      full = `${backendOrigin}/api/v1/${rest}`;
     } else {
-      full = `${baseUrl}${path}`;
+      full = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     }
   }
   const url = new URL(full, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
