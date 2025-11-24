@@ -1,94 +1,70 @@
 "use client"
 
-import { SiweMessage } from 'siwe'
-import { getWalletClient } from '@/lib/web3'
+import { SiweMessage } from "siwe"
+import { signIn } from "next-auth/react"
 
 /**
- * SIWE (Sign-In with Ethereum) utility functions
- * Provides authentication flow for wallet-based login
+ * SIWE Login - Sign in with Ethereum
+ * Uses challenge-based authentication flow
  */
+export async function siweLogin(address: string, chainId: number): Promise<boolean> {
+  if (!address) return false
+  const w = (globalThis as any).ethereum
+  if (!w) return false
 
-/**
- * Get nonce from backend for SIWE message
- */
-async function getNonce(): Promise<string> {
-  const res = await fetch('/api/auth/siwe/nonce', { credentials: 'include' })
-  if (!res.ok) throw new Error('Failed to get nonce')
-  const data = await res.json()
-  return data.nonce
-}
+  const ts = Date.now()
+  const nonceResp = await fetch(
+    `/api/auth/siwe/nonce?address=${encodeURIComponent(address)}&chain_id=${encodeURIComponent(String(chainId))}&ts=${ts}`,
+    { cache: 'no-store' }
+  )
+  if (!nonceResp.ok) return false
 
-/**
- * Verify SIWE signature with backend
- */
-async function verifySiwe(message: string, signature: string): Promise<boolean> {
-  const res = await fetch('/api/auth/siwe/verify', {
+  const nd = await nonceResp.json()
+  const msg = (nd as any)?.data?.message || (nd as any)?.message
+  const cid = (nd as any)?.data?.challenge_id || (nd as any)?.challenge_id
+  const nonce = (nd as any)?.data?.nonce || (nd as any)?.nonce
+  if (!msg || !cid) return false
+
+  const signature = await w.request({ method: 'personal_sign', params: [msg, address] })
+  const v = await fetch('/api/auth/siwe/verify', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify({ message, signature }),
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ challenge_id: cid, address, signature }),
+    cache: 'no-store'
   })
-  if (!res.ok) return false
-  const data = await res.json()
-  return data.ok === true
-}
+  if (!v.ok) return false
 
-/**
- * Create SIWE message for signing
- */
-function createSiweMessage(address: string, chainId: number, nonce: string): SiweMessage {
-  const domain = typeof window !== 'undefined' ? window.location.host : 'localhost'
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'
+  // Cache auth state in localStorage
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('siwe_authed_address', address)
+      localStorage.setItem('siwe_authed_chain', String(chainId))
+      localStorage.setItem('siwe_authed_at', String(Date.now()))
+    }
+  } catch {}
 
-  return new SiweMessage({
-    domain,
-    address,
-    statement: 'Sign in with Ethereum to KMarket',
-    uri: origin,
-    version: '1',
-    chainId,
-    nonce,
-  })
+  // Update NextAuth session
+  try {
+    await signIn('credentials', { message: msg, signature, redirect: false })
+    await fetch('/api/auth/session?update=1', { cache: 'no-store' })
+  } catch {}
+
+  return true
 }
 
 /**
  * Ensure user is authenticated with SIWE
- * If not authenticated, prompts wallet signature and verifies
- *
- * @param address - User's wallet address
- * @param chainId - Current chain ID
- * @returns true if authenticated successfully, false otherwise
+ * Checks cached auth state first, then performs login if needed
  */
-export async function ensureAuth(address: string, chainId: number): Promise<boolean> {
+export async function ensureAuth(address: string, chainId: number, opts?: { force?: boolean }): Promise<boolean> {
   try {
-    // Get wallet client for signing
-    const walletClient = getWalletClient()
-    if (!walletClient) {
-      console.error('[SIWE] No wallet client available')
-      return false
+    if (typeof window !== 'undefined') {
+      const a = localStorage.getItem('siwe_authed_address') || ''
+      const c = Number(localStorage.getItem('siwe_authed_chain') || '') || 0
+      if (!opts?.force && a && a.toLowerCase() === address.toLowerCase() && c === chainId) return true
     }
-
-    // Get fresh nonce from backend
-    const nonce = await getNonce()
-
-    // Create SIWE message
-    const siweMessage = createSiweMessage(address, chainId, nonce)
-    const message = siweMessage.prepareMessage()
-
-    // Sign message with wallet using viem
-    const signature = await walletClient.signMessage({
-      account: address as `0x${string}`,
-      message,
-    })
-
-    // Verify with backend
-    const verified = await verifySiwe(message, signature)
-
-    return verified
-  } catch (error) {
-    console.error('[SIWE] Authentication failed:', error)
-    return false
-  }
+  } catch {}
+  return siweLogin(address, chainId)
 }
 
 /**

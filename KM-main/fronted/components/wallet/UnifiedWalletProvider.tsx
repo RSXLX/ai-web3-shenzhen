@@ -1,7 +1,9 @@
 'use client'
 
-import React, { createContext, useContext, useMemo, useState, useCallback, useEffect } from 'react'
+import React, { createContext, useContext, useMemo, useState, useCallback, useEffect, useRef } from 'react'
 import { useAccount, useDisconnect, useSwitchChain, useChainId } from 'wagmi'
+import { ensureAuth } from '@/lib/siwe'
+ 
 
 type Kind = 'EVM' | null
 
@@ -142,6 +144,7 @@ export function UnifiedWalletProvider({ children }: { children: React.ReactNode 
 
   return (
     <Ctx.Provider value={state}>
+      <UnifiedWalletAuthEffect />
       {children}
     </Ctx.Provider>
   )
@@ -151,4 +154,69 @@ export function useUnifiedWallet() {
   const v = useContext(Ctx)
   if (!v) throw new Error('useUnifiedWallet must be used within UnifiedWalletProvider')
   return v
+}
+ 
+export function UnifiedWalletAuthEffect() {
+  const { address, status } = useAccount()
+  const chainId = useChainId()
+  const prevAddrRef = useRef<string>('')
+  const prevChainRef = useRef<number>(0)
+  const authAttemptRef = useRef<number>(0)
+  const logoutServer = useCallback(async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, cache: 'no-store' })
+    } catch {}
+  }, [])
+  useEffect(() => {
+    const addr = address || ''
+    if (status === 'connected' && addr) {
+      try {
+        if (typeof window !== 'undefined') {
+          const a = localStorage.getItem('siwe_authed_address') || ''
+          const c = Number(localStorage.getItem('siwe_authed_chain') || '') || 0
+          if (a && a.toLowerCase() !== addr.toLowerCase()) {
+            localStorage.removeItem('siwe_authed_address')
+            localStorage.removeItem('siwe_authed_chain')
+            localStorage.removeItem('siwe_authed_at')
+            logoutServer()
+          } else if (c && c !== chainId) {
+            localStorage.removeItem('siwe_authed_address')
+            localStorage.removeItem('siwe_authed_chain')
+            localStorage.removeItem('siwe_authed_at')
+            logoutServer()
+          }
+        }
+      } catch {}
+    }
+  }, [address, status, chainId])
+  useEffect(() => {
+    if (status === 'disconnected') {
+      try {
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('siwe_authed_address')
+          localStorage.removeItem('siwe_authed_chain')
+          localStorage.removeItem('siwe_authed_at')
+        }
+      } catch {}
+      logoutServer()
+    }
+  }, [status])
+  useEffect(() => {
+    const addr = address || ''
+    if (status === 'connected' && addr && chainId) {
+      const attempt = async () => {
+        try {
+          const r = await fetch('/api/debug/auth', { cache: 'no-store' })
+          const j = await r.json()
+          const has = !!(j?.data?.user_token_present ?? j?.user_token_present)
+          if (!has && authAttemptRef.current < 1) {
+            authAttemptRef.current += 1
+            await ensureAuth(addr, chainId, { force: true })
+          }
+        } catch {}
+      }
+      attempt()
+    }
+  }, [address, status, chainId])
+  return null
 }

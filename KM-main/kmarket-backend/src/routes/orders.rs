@@ -3,6 +3,9 @@ use serde::Deserialize;
 use crate::state::AppState;
 use crate::repository::order_repo::{OrderRepository, CreateOrderRequest};
 use crate::utils::response::ApiResponse;
+use ethers::core::types::U256;
+use crate::onchain::eth::{EthConfig, KmarkTokenService, parse_evm_address};
+use sqlx::Row;
 
 #[derive(Deserialize)]
 pub struct CreateOrderBody {
@@ -89,4 +92,73 @@ pub async fn delete_order(state: web::Data<AppState>, path: web::Path<OrderPath>
     repo.delete_by_id(id).await
         .map_err(|e| actix_web::error::ErrorNotFound(e))?;
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"deleted": true, "id": id}))))
+}
+
+#[derive(Deserialize)]
+pub struct ClaimOrderBody { pub wallet_address: String }
+
+pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>, body: web::Json<ClaimOrderBody>) -> Result<HttpResponse> {
+    let id = path.id;
+    let wallet = body.wallet_address.trim().to_string();
+    if wallet.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_ARGS", "wallet_address required"))); }
+    let row = sqlx::query(r#"SELECT id, status, close_price::DOUBLE PRECISION AS close_price, is_claimed FROM orders WHERE id = $1"#)
+        .bind(id)
+        .fetch_optional(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    if row.is_none() { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("NOT_FOUND", "order not found"))); }
+    let r = row.unwrap();
+    let status: String = r.try_get("status").unwrap_or_else(|_| "placed".to_string());
+    let claimed: Option<bool> = r.try_get("is_claimed").ok();
+    let close_price: f64 = r.try_get("close_price").unwrap_or(0.0);
+    if status.to_lowercase() != "settled" { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("NOT_SETTLED", "order not settled"))); }
+    if claimed.unwrap_or(false) { return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "claimed": true })))); }
+    if close_price <= 0.0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("NO_PAYOUT", "no payout"))); }
+
+    let token_addr_env = std::env::var("TOKEN_ADDRESS")
+        .or_else(|_| std::env::var("KMARK_TOKEN_ADDRESS"))
+        .or_else(|_| std::env::var("NEXT_PUBLIC_KMARK_ADDR"))
+        .or_else(|_| std::env::var("NEXT_PUBLIC_BSC_TOKEN_ADDRESS"))
+        .map_err(|_| actix_web::error::ErrorInternalServerError("missing token address"))?;
+    let to_addr = parse_evm_address(&wallet).ok_or_else(|| actix_web::error::ErrorBadRequest("bad wallet address"))?;
+    let cfg = EthConfig::from_env_for(&token_addr_env).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let svc = KmarkTokenService::new(cfg).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let gas_limit = std::env::var("GAS_LIMIT").ok().and_then(|s| s.parse::<u64>().ok()).map(U256::from).unwrap_or(U256::from(200_000u64));
+    let gas_price = std::env::var("MAX_GAS_PRICE").ok().and_then(|s| s.parse::<u64>().ok()).map(U256::from).unwrap_or(U256::from(20_000_000_000u64));
+
+    let amount_wei = U256::from((close_price * 1e18f64) as u128);
+    let receipt = svc.mint_kmark(to_addr, amount_wei, gas_limit, gas_price).await;
+    match receipt {
+        Ok(rcpt) => {
+            let tx_hash = format!("0x{:x}", rcpt.transaction_hash);
+            let gas_used = rcpt.gas_used.map(|g| g.as_u64());
+            let block_number = rcpt.block_number.map(|b| b.as_u64());
+            let block_time = rcpt.block_number.map(|_| chrono::Utc::now());
+            let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            let _ = sqlx::query(r#"UPDATE orders SET is_claimed = TRUE, payout_signature = $1 WHERE id = $2"#)
+                .bind(&tx_hash)
+                .bind(id)
+                .execute(&mut *tx)
+                .await;
+            let _ = sqlx::query("INSERT INTO audit_logs (action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4)")
+                .bind("orders.claim.onchain")
+                .bind("orders")
+                .bind(id)
+                .bind(serde_json::json!({ "wallet_address": wallet, "tx_hash": tx_hash, "gas_used": gas_used, "block_number": block_number, "block_time": block_time }))
+                .execute(&mut *tx)
+                .await;
+            tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({ "id": id, "txHash": tx_hash }))))
+        }
+        Err(e) => {
+            let _ = sqlx::query("INSERT INTO audit_logs (action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4)")
+                .bind("orders.claim.failed")
+                .bind("orders")
+                .bind(id)
+                .bind(serde_json::json!({ "wallet_address": wallet, "error": format!("{}", e) }))
+                .execute(&state.db_pool)
+                .await;
+            Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("CLAIM_FAILED", "mint failed")))
+        }
+    }
 }

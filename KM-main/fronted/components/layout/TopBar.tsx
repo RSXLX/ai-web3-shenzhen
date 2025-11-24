@@ -7,8 +7,12 @@ import { Button } from '@/components/ui/button';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import UnifiedConnectButton from '@/components/wallet/UnifiedConnectButton';
 import { getExplorerAddressUrl, shortenAddress } from '@/lib/explorer';
-import DailyCheckinDrawer from '@/components/rewards/DailyCheckinDrawer';
+import DirectCheckinButton from '@/components/rewards/DirectCheckinButton';
+import CalendarDrawer from '@/components/rewards/CalendarDrawer';
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
+import { useEffect, useMemo, useState } from 'react';
+import { apiClient } from '@/lib/apiClient';
+import { formatKMARK } from '@/lib/utils';
 
 
 interface TopBarProps {
@@ -23,6 +27,44 @@ export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
   const pmUrl = getExplorerAddressUrl('bsc-mainnet', pmAddr);
   const tokenUrl = getExplorerAddressUrl('bsc-mainnet', tokenAddr);
 
+  const [kamrkAmount, setKamrkAmount] = useState<string>('');
+  const [kamrkLoading, setKamrkLoading] = useState<boolean>(false);
+  const [kamrkError, setKamrkError] = useState<string | null>(null);
+
+  const displayKmark = useMemo(() => {
+    if (kamrkLoading) return '—';
+    if (kamrkError) return '—';
+    const num = Number.parseFloat(kamrkAmount || '0');
+    if (!Number.isFinite(num)) return '—';
+    return formatKMARK(num);
+  }, [kamrkAmount, kamrkLoading, kamrkError]);
+
+  useEffect(() => {
+    let interval: any;
+    const fetchBalance = async (addr: string) => {
+      try {
+        setKamrkLoading(true);
+        setKamrkError(null);
+        const res = await apiClient.get(`/api/v1/wallets/${addr}/kmark_balance`, { dedupKey: `kmark:${addr}` });
+        const data = (res && (res.data ?? res)) || null;
+        const amountStr = data?.amount as string | undefined;
+        setKamrkAmount(amountStr ?? '0');
+      } catch (e) {
+        setKamrkError('error');
+      } finally {
+        setKamrkLoading(false);
+      }
+    };
+    if (activeAddress) {
+      fetchBalance(activeAddress);
+      interval = setInterval(() => fetchBalance(activeAddress), 45000);
+    } else {
+      setKamrkAmount('');
+      setKamrkError(null);
+    }
+    return () => { if (interval) clearInterval(interval); };
+  }, [activeAddress]);
+
   const copyToClipboard = async (text: string) => {
     try { await navigator.clipboard.writeText(text); } catch {}
   };
@@ -35,6 +77,13 @@ export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
       <div className="flex items-center justify-end h-full px-6">
         {/* Right side actions */}
         <div className="flex items-center space-x-4">
+          {/* KMARK Balance - Only show when wallet is connected */}
+          {activeAddress && (
+            <div className="hidden md:flex items-center gap-2 rounded-full border px-3 py-1 text-xs">
+              <span className="font-medium">KMARK</span>
+              <span className="text-muted-foreground">{displayKmark}</span>
+            </div>
+          )}
           {/* BSC Contracts */}
           <div className="hidden md:flex items-center space-x-2">
             <div className="flex items-center gap-2 rounded-full border px-3 py-1 text-xs">
@@ -66,12 +115,23 @@ export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
 
           {/* Daily Check-in Button - Only show when wallet is connected */}
           {activeAddress && (
-            <DailyCheckinDrawer>
+            <DirectCheckinButton 
+              variant="outline" 
+              size="sm" 
+              showIcon={true}
+              showText={true}
+              className="gap-2"
+            />
+          )}
+
+          {/* Calendar Button - Only show when wallet is connected */}
+          {activeAddress && (
+            <CalendarDrawer>
               <Button variant="outline" size="sm" className="gap-2">
                 <Calendar className="w-4 h-4" />
-                <span className="text-sm">{t('rewards.dailyCheckin')}</span>
+                <span className="hidden sm:inline">{t('rewards.checkinCalendar')}</span>
               </Button>
-            </DailyCheckinDrawer>
+            </CalendarDrawer>
           )}
 
           {/* Language Switcher */}

@@ -264,6 +264,7 @@
     "streakBonus": "Streak Bonus: {multiplier}x",
     "checkedIn": "Checked In",
     "checkInNow": "Check In Now",
+    "checkingIn": "Checking In...",
     "processing": "Processing...",
     "txHash": "Tx Hash",
     "currentStreak": "Current Streak",
@@ -280,7 +281,29 @@
     "noEvmProvider": "No EVM provider detected",
     "loginFailed": "Login failed",
     "checkinFailed": "Check-in failed",
-    "claimFailed": "Claim failed"
+    "claimFailed": "Claim failed",
+    "viewCalendar": "View Calendar",
+    "viewOnExplorer": "View on Explorer",
+    "switchNetwork": "Switch Network",
+    "currentHolding": "Current Holding",
+    "calendarTitle": "Check-in Calendar",
+    "tiers": "Rewards Tiers"
+    ,
+    "todayCheckedInStatus": "Checked In Today",
+    "todayNotCheckedInStatus": "Not Checked In Today",
+    "keepStreakHint": "Keep the streak going!",
+    "rememberToCheckinHint": "Don't forget to check in today",
+    "checkedTooltip": "Checked in: {date}",
+    "networkMismatch": "Wallet network mismatch, please switch to {network}",
+    "waitForSwitch": "Wait to claim after switching",
+    "connectAndLogin": "Connect & Sign In",
+    "switchToBscTestnet": "Switch to BSC Testnet",
+    "processingModalTitle": "Processing check-in...",
+    "processingModalDesc": "Please wait, verifying your check-in status",
+    "successTitle": "Check-in Successful!",
+    "alreadyCheckedTitle": "Already checked in today",
+    "failTitle": "Check-in Failed",
+    "ok": "OK"
   }
   ,
   "markets": {

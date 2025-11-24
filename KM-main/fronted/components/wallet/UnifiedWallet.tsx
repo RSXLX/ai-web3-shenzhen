@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Card, Space, Typography, Button, Segmented } from 'antd'
 import { ConnectButton, Address } from '@ant-design/web3'
-import { placeBet, claimReward } from '@/lib/evm'
+import { placeBet } from '@/lib/evm'
+import { apiClient } from '@/lib/apiClient'
 import AntWeb3Provider from '@/components/providers/AntWeb3Provider'
 import { http } from 'wagmi'
 import { bscTestnet } from 'wagmi/chains'
@@ -98,7 +99,12 @@ export default function UnifiedWallet() {
                       const hash = await placeBet({ marketId: 1 as unknown as bigint, amount: 1000000000000000000 as unknown as bigint, option: 0, currentOdds: 200 as unknown as bigint, maxSlippage: 5 as unknown as bigint })
                       setEvmOrderId(hash)
                     }}>Place Bet</Button>
-                    <Button onClick={async () => { await claimReward(1 as unknown as bigint) }}>Claim</Button>
+                    <Button onClick={async () => {
+                      const addr = evmAddress || ''
+                      if (!addr) return
+                      const resp = await apiClient.post('/api/positions/claim', { order_id: 1, wallet_address: addr })
+                      setEvmOrderId(String(resp?.data?.txHash || resp?.data?.tx_hash || resp?.txHash || ''))
+                    }}>Claim</Button>
                   </Space>
                   <Typography.Text>{evmOrderId}</Typography.Text>
                 </Space>

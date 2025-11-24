@@ -150,3 +150,7 @@ fn is_allowed_chain(c: u64) -> bool {
     }
     c == 56 || c == 97
 }
+
+pub async fn logout(_state: web::Data<AppState>) -> Result<HttpResponse> {
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"message": "logged_out"}))))
+}

@@ -21,3 +21,4 @@ pub mod admin_nba;
 pub mod user_auth;
 pub mod rewards;
 pub mod session_exchange;
+pub mod wallet;

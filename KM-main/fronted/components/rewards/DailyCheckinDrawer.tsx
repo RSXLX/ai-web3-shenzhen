@@ -62,7 +62,7 @@ export default function DailyCheckinDrawer({ children }: DailyCheckinDrawerProps
 
   const doLogin = async () => {
     const addr = unified.activeAddress
-    const ok = await ensureAuth(addr || '', chainId || 97)
+    const ok = await ensureAuth(addr || '', chainId || 97, { force: true })
     if (!ok) throw new Error(t('rewards.loginFailed'))
   }
 
