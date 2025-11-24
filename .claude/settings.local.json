@@ -29,7 +29,13 @@
       "Bash(then echo \"✅ .env exists\")",
       "Bash(else echo \"⚠️ .env file not found, needs creation\")",
       "Bash(fi:*)",
-      "Bash(psql:*)"
+      "Bash(psql:*)",
+      "Bash(dir /s /b f:pythonweb3KMarketKM-main*.go 2)",
+      "Bash(findstr:*)",
+      "Bash(git fetch:*)",
+      "Bash(git merge:*)",
+      "Bash(npm install:*)",
+      "Bash(dir:*)"
     ],
     "deny": [],
     "ask": []
