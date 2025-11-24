@@ -34,7 +34,38 @@ export async function siweLogin(address: string, chainId: number): Promise<boole
     cache: 'no-store',
     credentials: 'include'  // 确保浏览器处理 Set-Cookie 响应头
   })
+
+  // 调试：检查响应头中的 Set-Cookie
+  const setCookieHeader = v.headers.get('set-cookie')
+  console.log('[SIWE client] verify response:', {
+    ok: v.ok,
+    status: v.status,
+    setCookie: setCookieHeader ? 'present (but hidden from JS)' : 'NOT PRESENT',
+    allHeaders: Object.fromEntries(v.headers.entries())
+  })
+
   if (!v.ok) return false
+
+  // 验证 Cookie 是否真正被设置
+  // HttpOnly Cookie 无法通过 JS 读取，所以 document.cookie 不会显示 user_token
+  console.log('[SIWE client] document.cookie after verify:', document.cookie)
+
+  // 关键：立即发送一个测试请求来验证 Cookie 是否被浏览器发送
+  try {
+    const testResp = await fetch('/api/auth/check', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store'
+    })
+    const testData = await testResp.json().catch(() => ({}))
+    console.log('[SIWE client] Cookie verification test:', {
+      status: testResp.status,
+      authenticated: testData?.authenticated,
+      data: testData
+    })
+  } catch (e) {
+    console.log('[SIWE client] Cookie verification test failed:', e)
+  }
 
   // Cache auth state in localStorage for UI state management
   try {

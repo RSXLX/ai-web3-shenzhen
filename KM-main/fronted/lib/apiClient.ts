@@ -265,9 +265,14 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
         if (res.status === 401 && !headers['x-no-401-auto'] && typeof window !== 'undefined') {
           try {
             logDebug('401-detected', { url, attempting: 'auto-relogin' });
+            console.log('[api] 401 detected, document.cookie BEFORE re-login:', document.cookie);
             const reLoginSuccess = await attemptReLogin();
+            console.log('[api] Re-login result:', reLoginSuccess, 'document.cookie AFTER:', document.cookie);
             if (reLoginSuccess) {
               logDebug('401-relogin-success', { url, retrying: true });
+              // 小延迟确保 Cookie 已被浏览器处理
+              await new Promise(resolve => setTimeout(resolve, 100));
+              console.log('[api] After 100ms delay, document.cookie:', document.cookie);
               // Retry the original request after successful re-login
               // The new JWT cookie will be automatically included by browser
               const retryRes = await fetch(url, {

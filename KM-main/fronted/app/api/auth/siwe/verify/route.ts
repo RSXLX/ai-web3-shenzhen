@@ -19,9 +19,22 @@ export async function POST(req: NextRequest) {
     const token = (data as any)?.data?.token
     if (token) {
       // 根据请求协议判断是否需要 Secure 标记
-      // 这比依赖 NODE_ENV 更可靠
-      const isSecure = req.url.startsWith('https://') || req.headers.get('x-forwarded-proto') === 'https'
-      console.log('[SIWE verify] Setting cookie, isSecure:', isSecure, 'url:', req.url)
+      // 优先检查 x-forwarded-proto 头（反向代理设置）
+      // 然后检查 host 头是否包含生产域名
+      // 最后检查 req.url
+      const forwardedProto = req.headers.get('x-forwarded-proto')
+      const host = req.headers.get('host') || ''
+      const isProductionDomain = host.includes('kmarket.xyz') || host.includes('kmarket.io')
+      const isSecure = forwardedProto === 'https' || isProductionDomain || req.url.startsWith('https://')
+
+      console.log('[SIWE verify] Cookie config:', {
+        isSecure,
+        forwardedProto,
+        host,
+        isProductionDomain,
+        reqUrl: req.url,
+        tokenLength: token.length
+      })
 
       const response = NextResponse.json(data, { status: 200 })
       response.cookies.set('user_token', token, {

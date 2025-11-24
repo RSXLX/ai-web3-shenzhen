@@ -7,10 +7,14 @@ export const runtime = 'nodejs'
 export async function GET(req: NextRequest) {
   const backend = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8080'
 
-  // 调试：打印所有 cookies
+  // 调试：打印请求中的 Cookie 头
+  const cookieHeader = req.headers.get('cookie')
+  console.log('[rewards/status] Request cookie header:', cookieHeader)
+
+  // 调试：打印所有 cookies（Next.js cookies() API）
   const cookieStore = await cookies()
   const allCookies = cookieStore.getAll()
-  console.log('[rewards/status] All cookies:', allCookies.map(c => c.name))
+  console.log('[rewards/status] All cookies (from cookies()):', allCookies.map(c => ({ name: c.name, valueLength: c.value?.length })))
   console.log('[rewards/status] user_token exists:', !!cookieStore.get('user_token')?.value)
 
   const auth = await getAuthHeaders()
