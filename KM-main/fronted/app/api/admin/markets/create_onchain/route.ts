@@ -41,13 +41,13 @@ export async function POST(req: NextRequest) {
       args: [title, '', optionA, optionB, BigInt(startTime), BigInt(endTime)],
       account: account.address
     })
-    const predictedId: bigint = sim.result as bigint
+    const predictedId: bigint = sim.result as unknown as bigint
     const hash = await walletClient.writeContract(sim.request)
     const receipt = await publicClient.waitForTransactionReceipt({ hash })
 
     let confirmed = false
     try {
-      const data: any = await publicClient.readContract({ address: marketAddr, abi: predictionMarketAbi as any, functionName: 'markets', args: [predictedId] })
+      const data: any = await (publicClient as any).readContract({ address: marketAddr, abi: predictionMarketAbi as any, functionName: 'markets', args: [predictedId] })
       const idFromChain = BigInt((data as any)[0] || 0n)
       confirmed = idFromChain === predictedId
     } catch {}

@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     const publicClient = createPublicClient({ chain: bscTestnet, transport })
     const walletClient = createWalletClient({ chain: bscTestnet, transport, account })
 
-    const hash = await walletClient.writeContract({
+    const hash = await (walletClient as any).writeContract({
       address: marketAddr,
       abi: predictionMarketAbi as any,
       functionName: 'withdrawPlatformFee',

@@ -50,7 +50,7 @@ export async function getWalletBalance(address?: string): Promise<{ balance: str
   if (!address) return null
 
   try {
-    const response = await apiClient.get<{ balance: string }>(`/api/user/balance`, { query: { address } })
+    const response = await apiClient.get(`/api/user/balance`, { query: { address } }) as { balance: string } | null
     return response ?? null
   } catch (error) {
     console.error('[Wallet API] Failed to get wallet balance:', error)
