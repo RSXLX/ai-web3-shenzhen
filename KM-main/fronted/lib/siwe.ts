@@ -17,7 +17,7 @@ export async function siweLogin(address: string, chainId: number): Promise<boole
   const ts = Date.now()
   const nonceResp = await fetch(
     `/api/auth/siwe/nonce?address=${encodeURIComponent(address)}&chain_id=${encodeURIComponent(String(chainId))}&ts=${ts}`,
-    { cache: 'no-store' }
+    { cache: 'no-store', credentials: 'include' }
   )
   if (!nonceResp.ok) return false
 
@@ -31,7 +31,8 @@ export async function siweLogin(address: string, chainId: number): Promise<boole
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ challenge_id: cid, address, signature }),
-    cache: 'no-store'
+    cache: 'no-store',
+    credentials: 'include'  // 确保浏览器处理 Set-Cookie 响应头
   })
   if (!v.ok) return false
 
