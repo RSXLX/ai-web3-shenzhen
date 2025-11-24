@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useMemo, useState, useCallback, useEffect, useRef } from 'react'
 import { useAccount, useDisconnect, useSwitchChain, useChainId } from 'wagmi'
-import { ensureAuth } from '@/lib/siwe'
+import { ensureAuth, checkAuth } from '@/lib/siwe'
  
 
 type Kind = 'EVM' | null
@@ -206,9 +206,8 @@ export function UnifiedWalletAuthEffect() {
     if (status === 'connected' && addr && chainId) {
       const attempt = async () => {
         try {
-          const r = await fetch('/api/debug/auth', { cache: 'no-store' })
-          const j = await r.json()
-          const has = !!(j?.data?.user_token_present ?? j?.user_token_present)
+          // 使用 localStorage 检查认证状态，不再依赖服务端 API
+          const has = await checkAuth()
           if (!has && authAttemptRef.current < 1) {
             authAttemptRef.current += 1
             await ensureAuth(addr, chainId, { force: true })

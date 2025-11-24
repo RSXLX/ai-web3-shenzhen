@@ -35,7 +35,8 @@
       "Bash(git fetch:*)",
       "Bash(git merge:*)",
       "Bash(npm install:*)",
-      "Bash(dir:*)"
+      "Bash(dir:*)",
+      "Bash(npx tsc:*)"
     ],
     "deny": [],
     "ask": []
