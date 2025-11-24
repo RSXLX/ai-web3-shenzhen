@@ -14,7 +14,7 @@ function decodeClaims(t: string): any | null {
 }
 
 export async function GET(_req: NextRequest) {
-  const c = cookies()
+  const c = await cookies()
   const t = c.get('user_token')?.value || ''
   const hdr = t ? `Bearer ${t}` : ''
   const claims = t ? decodeClaims(t) : null
