@@ -57,30 +57,32 @@ export async function POST(req: NextRequest) {
         tokenLength: token.length
       })
 
-      const response = NextResponse.json(data, { status: 200 })
-
-      // 设置Cookie - 使用显式domain以支持子域共享
-      const cookieOptions: {
-        path: string
-        maxAge: number
-        sameSite: 'lax' | 'strict' | 'none'
-        httpOnly: boolean
-        secure: boolean
-        domain?: string
-      } = {
-        path: '/',
-        maxAge: 86400, // 24 hours
-        sameSite: 'lax',
-        httpOnly: true,
-        secure: isSecure,
+      // 构建 Set-Cookie 字符串 - 手动设置以确保响应头正确发送
+      const cookieParts = [
+        `user_token=${token}`,
+        'Path=/',
+        'Max-Age=86400',
+        'HttpOnly',
+        'SameSite=Lax',
+      ]
+      if (isSecure) {
+        cookieParts.push('Secure')
       }
-
-      // 只在生产域名时设置domain
       if (cookieDomain) {
-        cookieOptions.domain = cookieDomain
+        cookieParts.push(`Domain=${cookieDomain}`)
       }
+      const cookieString = cookieParts.join('; ')
 
-      response.cookies.set('user_token', token, cookieOptions)
+      console.log('[SIWE verify] Setting cookie string:', cookieString)
+
+      // 使用 Headers 构造响应，确保 Set-Cookie 被正确发送
+      const response = new Response(JSON.stringify(data), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Set-Cookie': cookieString,
+        },
+      })
 
       // 调试：打印响应头，确认 Set-Cookie 被添加
       console.log('[SIWE verify] Response headers after cookie set:', {
