@@ -1,5 +1,6 @@
 use crate::state::AppState;
 use crate::repository::rewards_repo;
+use crate::utils::env_config;
 use crate::onchain::eth::{EthConfig, KmarkTokenService, parse_evm_address};
 use chrono::Utc;
 use ethers::core::types::U256;
@@ -29,11 +30,8 @@ async fn process_pending_claims(state: &AppState) -> Result<(), String> {
     for addr in addrs {
         if let Ok(Some(c)) = rewards_repo::get_any_claim_by_address_and_date(&state.db_pool, &addr, today).await {
             if c.status != "pending" { continue; }
-            let token_addr_env = std::env::var("TOKEN_ADDRESS")
-                .or_else(|_| std::env::var("KMARK_TOKEN_ADDRESS"))
-                .or_else(|_| std::env::var("NEXT_PUBLIC_KMARK_ADDR"))
-                .or_else(|_| std::env::var("NEXT_PUBLIC_BSC_TOKEN_ADDRESS"))
-                .map_err(|_| "missing token address".to_string())?;
+            let token_addr_env = env_config::require_token_address()
+                .map_err(|e| e.to_string())?;
             let to_addr = parse_evm_address(&addr).ok_or_else(|| "bad wallet address".to_string())?;
             let cfg = EthConfig::from_env_for(&token_addr_env).map_err(|e| format!("cfg: {}", e))?;
             let svc = KmarkTokenService::new(cfg).await.map_err(|e| format!("svc: {}", e))?;

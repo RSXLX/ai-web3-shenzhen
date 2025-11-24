@@ -3,7 +3,10 @@
  * - Request/response debug logging (toggle by NEXT_PUBLIC_API_DEBUG)
  * - Timeout and cancellation via AbortController
  * - Deduplication of in-flight requests
+ * - 401 auto re-login with SIWE
  */
+
+import { siweLogin, clearAuth } from './siwe'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
 
@@ -19,6 +22,69 @@ export interface RequestOptions {
 }
 
 const inFlight = new Map<string, Promise<any>>();
+
+// 401 auto re-login state
+let isReLoginInProgress = false
+let reLoginPromise: Promise<boolean> | null = null
+
+/**
+ * Get current wallet address and chainId from window.ethereum
+ */
+async function getWalletInfo(): Promise<{ address: string; chainId: number } | null> {
+  if (typeof window === 'undefined') return null
+  const w = (globalThis as any).ethereum
+  if (!w) return null
+  try {
+    const accounts = await w.request({ method: 'eth_accounts' })
+    const chainIdHex = await w.request({ method: 'eth_chainId' })
+    if (accounts?.[0]) {
+      return { address: accounts[0], chainId: parseInt(chainIdHex, 16) }
+    }
+  } catch {}
+  return null
+}
+
+/**
+ * Attempt to re-login with SIWE when 401 is encountered
+ * Uses singleton pattern to prevent multiple concurrent re-login attempts
+ */
+async function attemptReLogin(): Promise<boolean> {
+  if (isReLoginInProgress && reLoginPromise) {
+    return reLoginPromise
+  }
+
+  isReLoginInProgress = true
+  reLoginPromise = (async () => {
+    try {
+      const walletInfo = await getWalletInfo()
+      if (!walletInfo) {
+        console.warn('[api] 401: No wallet connected, cannot re-login')
+        clearAuth()
+        return false
+      }
+
+      console.log('[api] 401: Attempting SIWE re-login...')
+      const success = await siweLogin(walletInfo.address, walletInfo.chainId)
+      if (success) {
+        console.log('[api] 401: Re-login successful')
+        return true
+      } else {
+        console.warn('[api] 401: Re-login failed')
+        clearAuth()
+        return false
+      }
+    } catch (err) {
+      console.error('[api] 401: Re-login error', err)
+      clearAuth()
+      return false
+    } finally {
+      isReLoginInProgress = false
+      reLoginPromise = null
+    }
+  })()
+
+  return reLoginPromise
+}
 
 function buildUrl(path: string, query?: RequestOptions['query'], base?: string): string {
   const baseUrl = base ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
@@ -192,6 +258,39 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
             (err as any).raw = raw;
             (err as any).status = 402;
             throw err;
+          }
+        }
+        // 401 Unauthorized: attempt SIWE re-login and retry once
+        if (res.status === 401 && !headers['x-no-401-auto'] && typeof window !== 'undefined') {
+          try {
+            logDebug('401-detected', { url, attempting: 'auto-relogin' });
+            const reLoginSuccess = await attemptReLogin();
+            if (reLoginSuccess) {
+              logDebug('401-relogin-success', { url, retrying: true });
+              // Retry the original request after successful re-login
+              // The new JWT cookie will be automatically included by browser
+              const retryRes = await fetch(url, {
+                method,
+                headers: hdrsCanonical,
+                body: isWrite && opts.body != null ? JSON.stringify(opts.body) : undefined,
+                signal,
+                cache: 'no-store',
+                credentials: 'include',
+              });
+              const retryCt = retryRes.headers.get('Content-Type') || '';
+              const retryRaw = retryCt.includes('application/json') ? await retryRes.json() : await retryRes.text();
+              logDebug('401-retry-response', { url, status: retryRes.status });
+              if (!retryRes.ok) {
+                const retryErr = new Error(`HTTP ${retryRes.status}: ${typeof retryRaw === 'string' ? retryRaw : retryRaw?.error || retryRes.statusText}`);
+                (retryErr as any).raw = retryRaw;
+                (retryErr as any).status = retryRes.status;
+                throw retryErr;
+              }
+              return retryRaw;
+            }
+          } catch (reLoginErr) {
+            logDebug('401-relogin-failed', { url, error: (reLoginErr as any)?.message });
+            // Fall through to throw original 401 error
           }
         }
         const err = new Error(`HTTP ${res.status}: ${typeof raw === 'string' ? raw : raw?.error || res.statusText}`);

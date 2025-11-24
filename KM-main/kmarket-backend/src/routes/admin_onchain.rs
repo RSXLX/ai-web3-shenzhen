@@ -5,6 +5,7 @@ use sqlx::Row;
 
 use crate::state::AppState;
 use crate::utils::response::ApiResponse;
+use crate::utils::env_config;
 use crate::onchain::eth::{EthConfig, EthSettlementService, MarketStatus, SettlementResult};
 
 // ========== 创建市场 (上链) ==========
@@ -56,7 +57,7 @@ pub async fn create_market_onchain(
     }
 
     // 4. 获取合约地址
-    let contract_addr = std::env::var("CONTRACT_ADDRESS")
+    let contract_addr = env_config::require_contract_address()
         .map_err(|_| actix_web::error::ErrorInternalServerError("CONTRACT_ADDRESS not found"))?;
     tracing::info!(target: "kmarket_backend", "CONTRACT_ADDRESS: {}", contract_addr);
 
@@ -593,7 +594,7 @@ pub async fn create_nba_market_and_bind_onchain(
     // ========== STEP 2: 创建链上市场 (create_market_onchain逻辑) ==========
     tracing::info!(target: "kmarket_backend", "Step 2: Creating on-chain market...");
 
-    let contract_addr = std::env::var("CONTRACT_ADDRESS")
+    let contract_addr = env_config::require_contract_address()
         .map_err(|_| actix_web::error::ErrorInternalServerError("CONTRACT_ADDRESS not found"))?;
 
     let cfg = EthConfig::from_env_for(&contract_addr)

@@ -6,6 +6,7 @@ use ethers::core::types::{Address, U256};
 
 use crate::state::AppState;
 use crate::utils::response::ApiResponse;
+use crate::utils::env_config;
 use crate::onchain::eth::{EthConfig, KmarkTokenService, parse_evm_address};
 use crate::models::rewards::{DailyCheckin, Claim};
 use crate::repository::rewards_repo;
@@ -340,10 +341,7 @@ pub async fn checkin_write(state: web::Data<AppState>, req: HttpRequest) -> Resu
             .expect("claim exists")
     };
 
-    let token_addr_env = std::env::var("TOKEN_ADDRESS")
-        .or_else(|_| std::env::var("KMARK_TOKEN_ADDRESS"))
-        .or_else(|_| std::env::var("NEXT_PUBLIC_KMARK_ADDR"))
-        .or_else(|_| std::env::var("NEXT_PUBLIC_BSC_TOKEN_ADDRESS"))
+    let token_addr_env = env_config::require_token_address()
         .map_err(|_| actix_web::error::ErrorInternalServerError("missing token address"))?;
     let to_addr = parse_evm_address(&addr)
         .ok_or_else(|| actix_web::error::ErrorBadRequest("bad wallet address"))?;

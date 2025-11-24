@@ -3,6 +3,7 @@ use serde::Deserialize;
 use crate::state::AppState;
 use crate::repository::order_repo::{OrderRepository, CreateOrderRequest};
 use crate::utils::response::ApiResponse;
+use crate::utils::env_config;
 use ethers::core::types::U256;
 use crate::onchain::eth::{EthConfig, KmarkTokenService, parse_evm_address};
 use sqlx::Row;
@@ -115,10 +116,7 @@ pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>,
     if claimed.unwrap_or(false) { return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "claimed": true })))); }
     if close_price <= 0.0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("NO_PAYOUT", "no payout"))); }
 
-    let token_addr_env = std::env::var("TOKEN_ADDRESS")
-        .or_else(|_| std::env::var("KMARK_TOKEN_ADDRESS"))
-        .or_else(|_| std::env::var("NEXT_PUBLIC_KMARK_ADDR"))
-        .or_else(|_| std::env::var("NEXT_PUBLIC_BSC_TOKEN_ADDRESS"))
+    let token_addr_env = env_config::require_token_address()
         .map_err(|_| actix_web::error::ErrorInternalServerError("missing token address"))?;
     let to_addr = parse_evm_address(&wallet).ok_or_else(|| actix_web::error::ErrorBadRequest("bad wallet address"))?;
     let cfg = EthConfig::from_env_for(&token_addr_env).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
