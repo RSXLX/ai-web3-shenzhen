@@ -56,6 +56,7 @@ async fn main() -> std::io::Result<()> {
                     actix_web::http::header::CONTENT_TYPE,
                     actix_web::http::header::ACCEPT,
                 ])
+                .allowed_header(actix_web::http::header::HeaderName::from_static("x-no-401-auto"))
                 .supports_credentials()
                 .max_age(3600)
         } else {
@@ -69,6 +70,7 @@ async fn main() -> std::io::Result<()> {
                     actix_web::http::header::CONTENT_TYPE,
                     actix_web::http::header::ACCEPT,
                 ])
+                .allowed_header(actix_web::http::header::HeaderName::from_static("x-no-401-auto"))
                 .supports_credentials()
                 .max_age(3600)
         };
