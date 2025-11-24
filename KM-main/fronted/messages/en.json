@@ -436,7 +436,8 @@
     "switchNetwork": "Switch Network",
     "currentHolding": "Current Holding",
     "calendarTitle": "Check-in Calendar",
-    "tiers": "Rewards Tiers"
+    "tiers": "Rewards Tiers",
+    "streak": "Streak"
     ,
     "todayCheckedInStatus": "Checked In Today",
     "todayNotCheckedInStatus": "Not Checked In Today",

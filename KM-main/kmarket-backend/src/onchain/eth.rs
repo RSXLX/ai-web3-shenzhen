@@ -16,6 +16,8 @@ abigen!(
         function cancelMarket(uint256 marketId) external
         function settleMarket(uint256 marketId, uint8 result) external
         function withdrawPlatformFee(uint256 marketId) external
+        function nextMarketId() external view returns (uint256)
+        function getMarketStats(uint256 marketId) external view returns (uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders)
         function getMarket(uint256 marketId) external view returns (tuple(uint256 id, string title, string description, string optionA, string optionB, uint256 startTime, uint256 endTime, uint8 status, uint8 result, uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders, uint256 platformFeeRate, uint256 platformFeeCollected, uint256 createdAt, uint256 settledAt))
     ]"
 );
@@ -109,6 +111,16 @@ impl EthSettlementService {
     pub async fn get_market(&self, market_id: U256) -> Result<MarketInfo> {
         let m = self.contract.get_market(market_id).call().await.context("Failed to get market info")?;
         Ok(MarketInfo { status: m.7, end_time: m.6 })
+    }
+
+    pub async fn next_market_id(&self) -> Result<U256> {
+        let n = self.contract.next_market_id().call().await.context("Failed to get nextMarketId")?;
+        Ok(n)
+    }
+
+    pub async fn get_market_stats(&self, market_id: U256) -> Result<(U256, U256, U256, U256, U256)> {
+        let s = self.contract.get_market_stats(market_id).call().await.context("Failed to get getMarketStats")?;
+        Ok(s)
     }
 
     pub async fn validate_settlement(&self, market_id: U256) -> Result<()> {

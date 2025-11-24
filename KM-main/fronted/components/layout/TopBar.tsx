@@ -22,10 +22,10 @@ interface TopBarProps {
 export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
   const { t } = useSimpleTranslation()
   const { activeAddress } = useUnifiedWallet();
-  const pmAddr = (process.env.NEXT_PUBLIC_BSC_MARKET_ADDRESS || '0x7F012E07115e0889B271b884eAD0392c3733EF94').trim();
-  const tokenAddr = (process.env.NEXT_PUBLIC_BSC_TOKEN_ADDRESS || '0x39b115f027e2A9Bc05f04a051Cc3D80F9C7B6516').trim();
-  const pmUrl = getExplorerAddressUrl('bsc-mainnet', pmAddr);
-  const tokenUrl = getExplorerAddressUrl('bsc-mainnet', tokenAddr);
+const pmAddr = (process.env.NEXT_PUBLIC_BSC_MARKET_ADDR || '0x7b2557bAb8d699916F44ceE1F7366a5481E5570b').trim();
+const tokenAddr = (process.env.NEXT_PUBLIC_BSC_TOKEN_ADDRESS || '0x39b115f027e2A9Bc05f04a051Cc3D80F9C7B6516').trim();
+const pmUrl = getExplorerAddressUrl('bsc-testnet', pmAddr);
+const tokenUrl = getExplorerAddressUrl('bsc-testnet', tokenAddr);
 
   const [kamrkAmount, setKamrkAmount] = useState<string>('');
   const [kamrkLoading, setKamrkLoading] = useState<boolean>(false);

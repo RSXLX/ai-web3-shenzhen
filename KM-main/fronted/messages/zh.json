@@ -440,7 +440,8 @@
     "switchNetwork": "切换网络",
     "currentHolding": "当前持有",
     "calendarTitle": "签到日历",
-    "tiers": "奖励等级"
+    "tiers": "奖励等级",
+    "streak": "连签天数"
     ,
     "todayCheckedInStatus": "今日已签到",
     "todayNotCheckedInStatus": "今日未签到",
