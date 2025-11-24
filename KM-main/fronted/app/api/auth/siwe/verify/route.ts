@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
 
@@ -15,17 +15,18 @@ export async function POST(req: NextRequest) {
   if (resp.ok && (data as any)?.success) {
     const token = (data as any)?.data?.token
     if (token) {
-      // 根据环境决定是否添加 Secure 标记（HTTPS 环境必须）
+      // 使用 NextResponse 正确设置 Cookie
       const isProduction = process.env.NODE_ENV === 'production'
-      const secureFlag = isProduction ? '; Secure' : ''
-      return new Response(JSON.stringify(data), {
-        status: 200,
-        headers: {
-          'content-type': 'application/json',
-          'set-cookie': `user_token=${token}; Path=/; Max-Age=86400; SameSite=Lax; HttpOnly${secureFlag}`,
-        },
+      const response = NextResponse.json(data, { status: 200 })
+      response.cookies.set('user_token', token, {
+        path: '/',
+        maxAge: 86400, // 24 hours
+        sameSite: 'lax',
+        httpOnly: true,
+        secure: isProduction,
       })
+      return response
     }
   }
-  return new Response(JSON.stringify(data), { status: resp.status, headers: { 'content-type': 'application/json' } })
+  return NextResponse.json(data, { status: resp.status })
 }
