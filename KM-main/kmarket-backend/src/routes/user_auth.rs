@@ -1,4 +1,4 @@
-use actix_web::{web, HttpResponse, Result};
+use actix_web::{web, HttpRequest, HttpResponse, Result, cookie::{Cookie, SameSite}};
 use serde::Deserialize;
 use chrono::{Utc, Duration};
 use sqlx::Row;
@@ -106,7 +106,7 @@ pub struct SiweVerifyRequest { pub challenge_id: i64, pub address: String, pub s
 #[derive(serde::Serialize)]
 pub struct SiweVerifyResponse { pub token: String }
 
-pub async fn siwe_verify(state: web::Data<AppState>, payload: web::Json<SiweVerifyRequest>) -> Result<HttpResponse> {
+pub async fn siwe_verify(http_req: HttpRequest, state: web::Data<AppState>, payload: web::Json<SiweVerifyRequest>) -> Result<HttpResponse> {
     let req = payload.into_inner();
     let address = req.address.trim().to_string();
     if address.len() != 42 || !address.starts_with("0x") {
@@ -140,7 +140,53 @@ pub async fn siwe_verify(state: web::Data<AppState>, payload: web::Json<SiweVeri
     let user_repo = UserRepository::new(state.db_pool.clone());
     let _user = user_repo.get_or_create_by_address(&address).await;
     let token = issue_user_jwt(&address, 24)?;
-    Ok(HttpResponse::Ok().json(ApiResponse::success(SiweVerifyResponse { token })))
+
+    // 构建 Cookie - 根据请求判断是否需要 Secure 标记
+    let is_secure = http_req
+        .headers()
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v == "https")
+        .unwrap_or(false)
+        || http_req
+            .headers()
+            .get("host")
+            .and_then(|v| v.to_str().ok())
+            .map(|h| h.contains("kmarket.xyz") || h.contains("kmarket.io"))
+            .unwrap_or(false);
+
+    // 获取 Cookie 域名配置
+    let cookie_domain = http_req
+        .headers()
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|host| {
+            if host.ends_with(".kmarket.xyz") || host == "kmarket.xyz" {
+                Some(".kmarket.xyz".to_string())
+            } else if host.ends_with(".kmarket.io") || host == "kmarket.io" {
+                Some(".kmarket.io".to_string())
+            } else {
+                None // localhost 不设置 domain
+            }
+        });
+
+    // 构建 Cookie
+    let mut cookie = Cookie::build("user_token", token.clone())
+        .path("/")
+        .max_age(actix_web::cookie::time::Duration::hours(24))
+        .same_site(SameSite::Lax)
+        .http_only(true)
+        .secure(is_secure)
+        .finish();
+
+    // 设置域名（如果有）
+    if let Some(domain) = cookie_domain {
+        cookie.set_domain(domain);
+    }
+
+    Ok(HttpResponse::Ok()
+        .cookie(cookie)
+        .json(ApiResponse::success(SiweVerifyResponse { token })))
 }
 
 fn is_allowed_chain(c: u64) -> bool {
