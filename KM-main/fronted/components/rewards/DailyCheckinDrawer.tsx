@@ -10,7 +10,6 @@ import { Drawer, DrawerContent, DrawerTrigger } from '@/components/ui/drawer'
 import { useChainId } from 'wagmi'
 import { CalendarIcon, Sparkles, Trophy, Flame, X } from 'lucide-react'
 import { useI18n } from '@/lib/i18n/client'
-import { signIn } from 'next-auth/react'
 
 type Cfg = { dailyAmount: number; paused: boolean; network: string }
 

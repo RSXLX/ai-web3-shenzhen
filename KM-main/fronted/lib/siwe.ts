@@ -1,11 +1,13 @@
 "use client"
 
-import { SiweMessage } from "siwe"
-import { signIn } from "next-auth/react"
-
 /**
  * SIWE Login - Sign in with Ethereum
  * Uses challenge-based authentication flow
+ *
+ * 认证流程：
+ * 1. 请求 nonce/challenge
+ * 2. 用户钱包签名
+ * 3. 后端验证签名并返回 JWT（设置到 HttpOnly cookie）
  */
 export async function siweLogin(address: string, chainId: number): Promise<boolean> {
   if (!address) return false
@@ -22,7 +24,6 @@ export async function siweLogin(address: string, chainId: number): Promise<boole
   const nd = await nonceResp.json()
   const msg = (nd as any)?.data?.message || (nd as any)?.message
   const cid = (nd as any)?.data?.challenge_id || (nd as any)?.challenge_id
-  const nonce = (nd as any)?.data?.nonce || (nd as any)?.nonce
   if (!msg || !cid) return false
 
   const signature = await w.request({ method: 'personal_sign', params: [msg, address] })
@@ -34,7 +35,7 @@ export async function siweLogin(address: string, chainId: number): Promise<boole
   })
   if (!v.ok) return false
 
-  // Cache auth state in localStorage
+  // Cache auth state in localStorage for UI state management
   try {
     if (typeof window !== 'undefined') {
       localStorage.setItem('siwe_authed_address', address)
@@ -43,12 +44,7 @@ export async function siweLogin(address: string, chainId: number): Promise<boole
     }
   } catch {}
 
-  // Update NextAuth session
-  try {
-    await signIn('credentials', { message: msg, signature, redirect: false })
-    await fetch('/api/auth/session?update=1', { cache: 'no-store' })
-  } catch {}
-
+  // JWT token is automatically set as HttpOnly cookie by the verify endpoint
   return true
 }
 
@@ -69,14 +65,35 @@ export async function ensureAuth(address: string, chainId: number, opts?: { forc
 
 /**
  * Check if current session is authenticated
+ * Checks localStorage cache for SIWE auth state
  */
 export async function checkAuth(): Promise<boolean> {
   try {
-    const res = await fetch('/api/auth/session', { credentials: 'include' })
-    if (!res.ok) return false
-    const session = await res.json()
-    return !!(session?.user?.address)
+    if (typeof window === 'undefined') return false
+    const address = localStorage.getItem('siwe_authed_address')
+    const authedAt = Number(localStorage.getItem('siwe_authed_at') || '0')
+    // Token expires after 24 hours
+    const TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000
+    if (address && authedAt && Date.now() - authedAt < TOKEN_EXPIRY_MS) {
+      return true
+    }
+    return false
   } catch {
     return false
   }
+}
+
+/**
+ * Clear authentication state (logout)
+ */
+export function clearAuth(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('siwe_authed_address')
+      localStorage.removeItem('siwe_authed_chain')
+      localStorage.removeItem('siwe_authed_at')
+      // Clear the user token cookie by setting it to expire
+      document.cookie = 'user_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax'
+    }
+  } catch {}
 }
