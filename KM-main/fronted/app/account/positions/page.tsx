@@ -4,8 +4,11 @@ export const dynamic = 'force-dynamic';
 import { useEffect, useState, useMemo } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
+import { useChainId } from 'wagmi';
+import { ensureAuth } from '@/lib/siwe';
 import { ResponsiveLayout } from '@/components/layout/ResponsiveLayout';
+import { useI18n } from '@/lib/i18n/client';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -88,7 +91,9 @@ function bpsToMultiplier(bps: number): number {
 export default function PositionsPage() {
   const wallet = useWallet();
   const uw = useUnifiedWallet();
+  const { t } = useI18n();
   const searchParams = useSearchParams();
+  const router = useRouter();
   const paramAddr = searchParams.get('wallet_address') || null;
   const walletAddr = paramAddr || uw.activeAddress || uw.address || (wallet.publicKey ? wallet.publicKey.toBase58() : null);
   const [positions, setPositions] = useState<Position[]>([]);
@@ -100,6 +105,50 @@ export default function PositionsPage() {
   // 顶部筛选：状态与赛事ID
   const [filterStatus, setFilterStatus] = useState<'all' | 'open' | 'closed'>('all');
   const [fixtureIdFilter, setFixtureIdFilter] = useState<string>('');
+  const chainId = useChainId();
+  const [needLogin, setNeedLogin] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(false);
+
+  const checkAuth = async () => {
+    if (!walletAddr) return;
+    setCheckingAuth(true);
+    try {
+      const r = await fetch('/api/debug/auth', { cache: 'no-store' });
+      const j = await r.json();
+      const has = !!(j?.data?.user_token_present ?? j?.user_token_present);
+      setNeedLogin(!has);
+    } catch {}
+    setCheckingAuth(false);
+  };
+
+  // 首次进入页面时：若没有查询参数且未连接，但本地存在已登录地址，则自动回显并尝试连接
+  useEffect(() => {
+    let done = false;
+    const tryAutoFillAndConnect = () => {
+      if (done) return;
+      const hasParam = !!paramAddr;
+      const isConnected = !!uw.activeAddress || !!uw.address || !!wallet.publicKey;
+      if (hasParam || isConnected) return;
+      try {
+        if (typeof window !== 'undefined') {
+          const cachedAddr = localStorage.getItem('unified_wallet_address') || '';
+          const cachedKind = localStorage.getItem('unified_wallet_kind') || '';
+          if (cachedAddr && /^[0-9a-zA-Z]{20,}$/.test(cachedAddr)) {
+            const url = new URL(window.location.href);
+            url.searchParams.set('wallet_address', cachedAddr);
+            router.replace(url.pathname + '?' + url.searchParams.toString());
+            done = true;
+          }
+          if (cachedKind === 'EVM') {
+            uw.ensureConnect('EVM');
+          }
+        }
+      } catch {}
+    };
+    tryAutoFillAndConnect();
+    // 仅在初次渲染时尝试一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 获取持仓数据
   const fetchPositions = async () => {
@@ -154,6 +203,7 @@ export default function PositionsPage() {
   useEffect(() => {
     fetchPositions();
     fetchUserStats();
+    checkAuth();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wallet.publicKey, uw.activeAddress, uw.address, paramAddr, filterStatus, fixtureIdFilter]);
 
@@ -348,7 +398,7 @@ export default function PositionsPage() {
     </Card>
   );
 
-  if (!wallet.publicKey && !paramAddr) {
+  if (!walletAddr) {
     return (
       <ResponsiveLayout>
         <div className="p-6">
@@ -370,6 +420,26 @@ export default function PositionsPage() {
   return (
     <ResponsiveLayout>
       <div className="p-6 space-y-6">
+        {walletAddr && needLogin && (
+          <Alert>
+            <AlertDescription>
+              需要登录后端会话以解锁完整功能
+            </AlertDescription>
+            <div className="mt-2">
+              <Button
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await ensureAuth(String(walletAddr), chainId as any, { force: true } as any);
+                  } catch {}
+                  await checkAuth();
+                  await fetchPositions();
+                  await fetchUserStats();
+                }}
+              >{t('auth.connectAndLogin')}</Button>
+            </div>
+          </Alert>
+        )}
         {/* 顶部筛选：状态与赛事ID */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex items-center gap-2">

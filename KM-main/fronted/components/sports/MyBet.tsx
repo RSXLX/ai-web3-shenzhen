@@ -132,10 +132,11 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
         const awayTeam = bet.away_name || bet.market?.away_team;
         const teamName = bet.selected_team === 1 ? homeTeam : awayTeam;
 
+        const marketId = bet.market_id ?? bet.marketId ?? bet.market?.id;
         return {
           id: bet.id || bet.bet_address || `bet_${Date.now()}_${Math.random()}`,
-          matchId: bet.fixture_id || bet.matchId || 'unknown',
-          fixtureId: bet.fixture_id || bet.matchId || 'unknown',
+          matchId: String(marketId ?? 'unknown'),
+          fixtureId: String(marketId ?? 'unknown'),
           homeTeam,
           awayTeam,
           selectedTeam: bet.selected_team === 1 ? 'home' : 'away',
@@ -156,10 +157,10 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
       // 进一步过滤，确保只显示当前比赛的投注（以防后端未正确过滤）
       let filteredBets = formattedBets;
       if (fixtureId) {
+        const fid = String(fixtureId);
         filteredBets = formattedBets.filter(bet => 
-          bet.fixtureId === fixtureId || 
-          bet.matchId === fixtureId || 
-          bet.id === fixtureId
+          String(bet.fixtureId) === fid || 
+          String(bet.matchId) === fid
         );
       }
 

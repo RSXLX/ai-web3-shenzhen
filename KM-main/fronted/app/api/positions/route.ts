@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { apiClient } from '@/lib/apiClient';
+import { getAuthHeaders } from '@/app/api/_utils/auth-headers';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,8 +45,12 @@ export async function POST(req: NextRequest) {
     }
     const base = getBackendBase();
     console.info('[positions] POST normalized payload', normalized);
+    const headers = await getAuthHeaders();
+    if (!headers || Object.keys(headers).length === 0) {
+      return NextResponse.json({ ok: false, error: 'unauthenticated' }, { status: 401 });
+    }
     try {
-      const raw = await apiClient.post(`${base}/compat/positions`, normalized, { timeoutMs: 10000, dedup: false });
+      const raw = await apiClient.post(`${base}/compat/positions`, normalized, { timeoutMs: 10000, dedup: false, headers });
       return NextResponse.json({ ok: true, data: raw?.data ?? raw });
     } catch (e: any) {
       const status = e?.status || 500;
@@ -77,7 +82,11 @@ export async function GET(req: NextRequest) {
     if (status) qs.append('status', status);
     if (fixtureId) qs.append('fixture_id', fixtureId);
     try {
-      const raw: any = await apiClient.get(`${base}/compat/users/${encodeURIComponent(walletAddress)}/positions`, { query: Object.fromEntries(qs.entries()), timeoutMs: 10000 });
+      const headers = await getAuthHeaders();
+      if (!headers || Object.keys(headers).length === 0) {
+        return NextResponse.json({ ok: false, error: 'unauthenticated' }, { status: 401 });
+      }
+      const raw: any = await apiClient.get(`${base}/compat/users/${encodeURIComponent(walletAddress)}/positions`, { query: Object.fromEntries(qs.entries()), timeoutMs: 10000, headers });
       const data = raw?.data ?? raw ?? {};
       const positions = data?.positions ?? [];
       const total = Number(data?.pagination?.total ?? positions.length);
@@ -110,8 +119,12 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'position_id required' }, { status: 400 });
     }
     const base = getBackendBase();
+    const headers = await getAuthHeaders();
+    if (!headers || Object.keys(headers).length === 0) {
+      return NextResponse.json({ ok: false, error: 'unauthenticated' }, { status: 401 });
+    }
     try {
-      const raw = await apiClient.post(`${base}/compat/positions/close`, { position_id: payload.position_id, wallet_address: payload.wallet_address, close_price: payload.close_price }, { timeoutMs: 10000 });
+      const raw = await apiClient.post(`${base}/compat/positions/close`, { position_id: payload.position_id, wallet_address: payload.wallet_address, close_price: payload.close_price }, { timeoutMs: 10000, headers });
       return NextResponse.json({ ok: true, data: raw?.data ?? raw });
     } catch (e: any) {
       const status = e?.status || 500;

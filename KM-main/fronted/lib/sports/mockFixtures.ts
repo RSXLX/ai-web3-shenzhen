@@ -18,7 +18,7 @@ export async function fetchFixtures(params?: { status?: string; sport?: string; 
   const { extractData } = await import('@/lib/api-response-normalizer');
 
   console.log('[fetchFixtures] 请求参数:', params);
-  const res = await apiClient.get('/api/sports/fixtures', { query: params ?? {}, timeoutMs: 10000 });
+  const res = await apiClient.get('/api/sports/fixtures', { query: params ?? {}, timeoutMs: Number(process.env.NEXT_PUBLIC_API_TIMEOUT_MS ?? 10000) });
 
   // 使用标准化工具提取数据 - 自动兼容两种格式
   const fixtures: MockFixture[] = extractData<MockFixture[]>(res, 'fixtures');

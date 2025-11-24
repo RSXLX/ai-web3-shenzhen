@@ -22,7 +22,7 @@ async function run() {
 
   try {
     // Database health
-    const dRes = await fetch('http://localhost:3000/api/database/health');
+    const dRes = await fetch(`${BASE}/database/health`);
     const dJson = await dRes.json();
     results.push({ name: 'db health', ok: dRes.ok, status: dRes.status });
     log('DB Health response', dJson);

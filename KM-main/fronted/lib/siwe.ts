@@ -75,8 +75,16 @@ export async function siweLogin(address: string, chainId: number): Promise<boole
       localStorage.setItem('siwe_authed_at', String(Date.now()))
     }
   } catch {}
-
-  // JWT token is automatically set as HttpOnly cookie by the verify endpoint
+  try {
+    const res = await signIn('credentials', { message: msg, signature, challenge_id: cid, address, chain_id: chainId, redirect: false })
+    if ((res as any)?.error) return false
+    await fetch('/api/auth/session', { cache: 'no-store' })
+    for (let i = 0; i < 3; i++) {
+      const r = await fetch('/api/auth/session/exchange', { method: 'GET', cache: 'no-store' })
+      if (r.ok) break
+      await new Promise((res) => setTimeout(res, 300))
+    }
+  } catch {}
   return true
 }
 

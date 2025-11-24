@@ -70,7 +70,19 @@
     "connectWallet": "Connect Wallet",
     "disconnect": "Disconnect",
     "balance": "Balance",
-    "address": "Address"
+    "address": "Address",
+    "loginRegister": "Login/Register",
+    "logout": "Logout",
+    "connectAndLogin": "Connect & Sign In"
+  },
+  "wallet": {
+    "connectWallet": "Connect Wallet",
+    "currentChain": "Current Chain",
+    "connected": "Connected",
+    "wallet": "Wallet",
+    "address": "Address",
+    "disconnect": "Disconnect",
+    "confirmEVM": "Confirm Use EVM"
   },
   "search": {
     "placeholder": "Search prediction markets...",

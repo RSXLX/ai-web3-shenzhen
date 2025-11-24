@@ -6,9 +6,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Copy, LogOut, Wallet, ExternalLink } from 'lucide-react'
 import UnifiedConnectModal from './UnifiedConnectModal'
 import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider'
+import { useI18n } from '@/lib/i18n/client'
 
 export default function UnifiedConnectButton() {
   const uw = useUnifiedWallet()
+  const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
@@ -16,14 +18,14 @@ export default function UnifiedConnectButton() {
   const hasActive = useMemo(() => !!uw.activeAddress, [uw.activeAddress])
 
   const label = useMemo(() => {
-    if (!mounted) return '连接钱包'
+    if (!mounted) return t('auth.connectWallet')
     const a = uw.activeAddress || ''
     if (!a) {
-      if (uw.selectedKind === 'EVM') return '连接 EVM'
-      return '连接钱包'
+      if (uw.selectedKind === 'EVM') return t('auth.loginRegister')
+      return t('auth.connectWallet')
     }
     return `${a.slice(0,6)}…${a.slice(-4)}`
-  }, [mounted, uw.activeAddress, uw.selectedKind])
+  }, [mounted, uw.activeAddress, uw.selectedKind, t])
 
   const copyAddress = async () => {
     if (uw.activeAddress) {
@@ -64,29 +66,9 @@ export default function UnifiedConnectButton() {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
-            <div className="px-2 py-1.5 text-sm">
-              <div className="font-medium">{uw.activeClient || uw.activeKind || '已连接'}</div>
-              <div className="text-xs text-muted-foreground">{uw.activeNetwork || ''}</div>
-            </div>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={copyAddress}>
-              <Copy className="mr-2 h-4 w-4" />
-              复制地址
-            </DropdownMenuItem>
-            {getExplorerUrl() && (
-              <DropdownMenuItem onClick={() => window.open(getExplorerUrl(), '_blank')}>
-                <ExternalLink className="mr-2 h-4 w-4" />
-                在浏览器查看
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={() => setOpen(true)}>
-              <Wallet className="mr-2 h-4 w-4" />
-              切换钱包
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleDisconnect} className="text-red-600">
               <LogOut className="mr-2 h-4 w-4" />
-              断开连接
+              {t('auth.logout')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

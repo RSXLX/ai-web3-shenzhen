@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { apiClient } from '@/lib/apiClient';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { getAuthHeaders } from '@/app/api/_utils/auth-headers';
 
 export const dynamic = 'force-dynamic';
+
+const DISABLE_AUTH = (process.env.NEXT_PUBLIC_DISABLE_CLAIM_AUTH ?? 'true') === 'true';
 
 function getBackendBase() {
   return process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
@@ -27,14 +32,18 @@ export async function POST(req: NextRequest) {
     if (!orderId || !walletAddress) {
       return NextResponse.json({ ok: false, error: 'order_id and wallet_address required' }, { status: 400 });
     }
-
-    // 基础校验交由后端完成，这里只做空值拦截
-
+    if (!DISABLE_AUTH) {
+      const session = await getServerSession(authOptions as any);
+      const sessAddr = String((session as any)?.user?.address || '').toLowerCase();
+      const reqAddr = String(walletAddress || '').toLowerCase();
+      if (!sessAddr || sessAddr !== reqAddr) {
+        return NextResponse.json({ ok: false, error: 'NOT_ORDER_OWNER' }, { status: 401 });
+      }
+    }
     const base = getBackendBase();
     console.log('positions_claim:proxy', { base, orderId, walletAddress });
-
-    // 直接转发到后端订单领取端点，由后端完成校验与链上执行
-    const resp = await apiClient.post(`${base}/orders/${orderId}/claim`, { wallet_address: walletAddress }, { timeoutMs: 30000, dedup: false });
+    const authHdrs = DISABLE_AUTH ? {} : await getAuthHeaders();
+    const resp = await apiClient.post(`${base}/orders/${orderId}/claim`, { wallet_address: walletAddress }, { timeoutMs: 30000, dedup: false, headers: authHdrs });
     const data = resp?.data ?? resp;
     return NextResponse.json({ ok: true, data });
   } catch (e: any) {
