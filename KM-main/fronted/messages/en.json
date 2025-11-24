@@ -38,7 +38,144 @@
     "admin": "Admin",
     "personalSpace": "Profile",
     "auth": {
-      "signIn": "Sign In"
+    "signIn": "Sign In"
+  },
+  "positions": {
+    "title": "My Positions",
+    "subtitle": "Track your open and closed positions",
+    "connectWallet": "Connect wallet to view your positions and trading history.",
+    "orDebug": "Or use query parameter <code>?wallet_address=...</code> to debug view.",
+    "stats": {
+      "title": "Trading Statistics",
+      "totalPositions": "Total Positions",
+      "openPositions": "Open Positions",
+      "closedPositions": "Closed Positions",
+      "winRate": "Win Rate",
+      "totalPnL": "Total P&L",
+      "totalVolume": "Total Volume",
+      "totalFees": "Total Fees",
+      "wonCount": "Won",
+      "lostCount": "Lost"
+    },
+    "filter": {
+      "status": "Filter by Status",
+      "all": "All",
+      "open": "Open",
+      "closed": "Closed",
+      "fixtureId": "Fixture ID",
+      "placeholder": "Optional: enter fixture ID to filter"
+    },
+    "tabs": {
+      "open": "Open Positions",
+      "history": "Trade History"
+    },
+    "empty": {
+      "open": "No open positions",
+      "history": "No trade history"
+    },
+    "card": {
+      "vs": "vs",
+      "choice": "Choice",
+      "betAmount": "Bet Amount",
+      "leverage": "Leverage",
+      "expectedReturn": "Expected Return",
+      "pnl": "P&L",
+      "homeOdds": "Home Odds",
+      "awayOdds": "Away Odds",
+      "selectedOdds": "Selected Odds",
+      "created": "Created",
+      "viewTx": "View Transaction",
+      "close": "Close",
+      "confirmClose": "Confirm Close",
+      "confirmDesc": "Are you sure you want to close this position?",
+      "match": "Match",
+      "currentPnL": "Current P&L",
+      "closePriceOptional": "Close Price (SOL, optional)",
+      "closePricePlaceholder": "Leave blank to use market price",
+      "cancel": "Cancel",
+      "confirm": "Confirm Close",
+      "processing": "Processing..."
+    },
+    "status": {
+      "1": "Bet Placed",
+      "2": "Settled (Win)",
+      "3": "Settled (Loss)",
+      "4": "Cancelled",
+      "5": "Refunded",
+      "6": "Early Close"
+    }
+  },
+    "topbar": {
+      "kmark": "KMARK",
+      "contractAddress": "Contract Address",
+      "mintAddress": "Mint Address",
+      "copyContract": "Copy Contract Address",
+      "copyMint": "Copy Mint Address"
+    }
+  },
+  "positions": {
+    "title": "My Positions",
+    "subtitle": "Track your open and closed positions",
+    "connectWallet": "Connect wallet to view your positions and trading history.",
+    "orDebug": "Or use query parameter <code>?wallet_address=...</code> to debug view.",
+    "stats": {
+      "title": "Trading Statistics",
+      "totalPositions": "Total Positions",
+      "openPositions": "Open Positions",
+      "closedPositions": "Closed Positions",
+      "winRate": "Win Rate",
+      "totalPnL": "Total P&L",
+      "totalVolume": "Total Volume",
+      "totalFees": "Total Fees",
+      "wonCount": "Won",
+      "lostCount": "Lost"
+    },
+    "filter": {
+      "status": "Filter by Status",
+      "all": "All",
+      "open": "Open",
+      "closed": "Closed",
+      "fixtureId": "Fixture ID",
+      "placeholder": "Optional: enter fixture ID to filter"
+    },
+    "tabs": {
+      "open": "Open Positions",
+      "history": "Trade History"
+    },
+    "empty": {
+      "open": "No open positions",
+      "history": "No trade history"
+    },
+    "card": {
+      "vs": "vs",
+      "choice": "Choice",
+      "betAmount": "Bet Amount",
+      "leverage": "Leverage",
+      "expectedReturn": "Expected Return",
+      "pnl": "P&L",
+      "homeOdds": "Home Odds",
+      "awayOdds": "Away Odds",
+      "selectedOdds": "Selected Odds",
+      "created": "Created",
+      "viewTx": "View Transaction",
+      "close": "Close",
+      "confirmClose": "Confirm Close",
+      "confirmDesc": "Are you sure you want to close this position?",
+      "match": "Match",
+      "currentPnL": "Current P&L",
+      "closePriceOptional": "Close Price (SOL, optional)",
+      "closePricePlaceholder": "Leave blank to use market price",
+      "cancel": "Cancel",
+      "confirm": "Confirm Close",
+      "processing": "Processing..."
+    },
+    "status": {
+      "1": "Bet Placed",
+      "2": "Settled (Win)",
+      "3": "Settled (Loss)",
+      "4": "Cancelled",
+      "5": "Refunded",
+      "6": "Early Close"
     }
   },
   "social": {

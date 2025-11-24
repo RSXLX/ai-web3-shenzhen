@@ -80,16 +80,16 @@ export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
           {/* KMARK Balance - Only show when wallet is connected */}
           {activeAddress && (
             <div className="hidden md:flex items-center gap-2 rounded-full border px-3 py-1 text-xs">
-              <span className="font-medium">KMARK</span>
+              <span className="font-medium">{t('navigation.topbar.kmark')}</span>
               <span className="text-muted-foreground">{displayKmark}</span>
             </div>
           )}
           {/* BSC Contracts */}
           <div className="hidden md:flex items-center space-x-2">
             <div className="flex items-center gap-2 rounded-full border px-3 py-1 text-xs">
-              <span className="font-medium">PM</span>
+              <span className="font-medium">{t('navigation.topbar.contractAddress')}</span>
               <span className="text-muted-foreground">{shortenAddress(pmAddr)}</span>
-              <button aria-label="Copy PM" onClick={() => copyToClipboard(pmAddr)} className="hover:text-foreground text-muted-foreground">
+              <button aria-label={t('navigation.topbar.copyContract')} onClick={() => copyToClipboard(pmAddr)} className="hover:text-foreground text-muted-foreground">
                 <Copy className="w-3.5 h-3.5" />
               </button>
               <a href={pmUrl} target="_blank" rel="noopener noreferrer" className="hover:text-foreground text-muted-foreground">
@@ -97,9 +97,9 @@ export function TopBar({ sidebarWidth = 256 }: TopBarProps) {
               </a>
             </div>
             <div className="flex items-center gap-2 rounded-full border px-3 py-1 text-xs">
-              <span className="font-medium">KMARK</span>
+              <span className="font-medium">{t('navigation.topbar.mintAddress')}</span>
               <span className="text-muted-foreground">{shortenAddress(tokenAddr)}</span>
-              <button aria-label="Copy KMARK" onClick={() => copyToClipboard(tokenAddr)} className="hover:text-foreground text-muted-foreground">
+              <button aria-label={t('navigation.topbar.copyMint')} onClick={() => copyToClipboard(tokenAddr)} className="hover:text-foreground text-muted-foreground">
                 <Copy className="w-3.5 h-3.5" />
               </button>
               <a href={tokenUrl} target="_blank" rel="noopener noreferrer" className="hover:text-foreground text-muted-foreground">

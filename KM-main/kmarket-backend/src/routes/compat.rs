@@ -41,6 +41,34 @@ pub async fn get_frontend_positions(state: web::Data<AppState>, path: web::Path<
 }
 
 #[derive(Deserialize)]
+pub struct PositionsByWalletQuery {
+    pub wallet_address: Option<String>,
+    pub status: Option<String>,
+    pub fixture_id: Option<String>,
+    pub page: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+pub async fn get_frontend_positions_by_query(state: web::Data<AppState>, query: web::Query<PositionsByWalletQuery>) -> Result<HttpResponse> {
+    let addr = query.wallet_address.clone().unwrap_or_default();
+    let addr = addr.trim().to_string();
+    if addr.is_empty() {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("INVALID_ARGS", "wallet_address required")));
+    }
+    let page = query.page.unwrap_or(1).max(1);
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let repo = OrderRepository::new(state.db_pool.clone());
+    let (positions, total) = repo.get_frontend_positions(&addr, query.status.clone(), query.fixture_id.clone(), page, limit)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "positions": positions,
+        "total": total,
+        "pagination": { "page": page, "limit": limit, "total": total, "total_pages": if limit > 0 { (total + limit - 1) / limit } else { 0 } }
+    }))))
+}
+
+#[derive(Deserialize)]
 pub struct CreateFrontendPositionRequest {
     pub wallet_address: String,
     pub fixture_id: Option<i64>,

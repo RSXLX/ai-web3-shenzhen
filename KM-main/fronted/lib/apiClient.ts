@@ -87,7 +87,7 @@ async function attemptReLogin(): Promise<boolean> {
 }
 
 function buildUrl(path: string, query?: RequestOptions['query'], base?: string): string {
-  const baseUrl = (base ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? '').replace(/\/+$/, '');
+  const baseUrl = (base ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080/api/v1').replace(/\/+$/, '');
   const isAbsolute = /^https?:\/\//.test(path);
   const backendOrigin = baseUrl ? baseUrl.replace(/\/api\/v1\/?$/, '') : '';
   let full = path;
@@ -96,8 +96,6 @@ function buildUrl(path: string, query?: RequestOptions['query'], base?: string):
       full = `${backendOrigin}${path}`;
     } else if (path.startsWith('/api/wallpaper')) {
       full = `${backendOrigin}${path}`;
-    } else if (path.startsWith('/api/rewards')) {
-      full = path;
     } else if (path.startsWith('/api/')) {
       const rest = path.slice(5);
       full = `${backendOrigin}/api/v1/${rest}`;

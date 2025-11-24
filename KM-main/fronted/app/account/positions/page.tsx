@@ -89,9 +89,9 @@ function bpsToMultiplier(bps: number): number {
 }
 
 export default function PositionsPage() {
-  const wallet = useWallet();
-  const uw = useUnifiedWallet();
   const { t } = useI18n();
+  const wallet = useWallet?.() ?? { publicKey: null };
+  const uw = useUnifiedWallet();
   const searchParams = useSearchParams();
   const router = useRouter();
   const paramAddr = searchParams.get('wallet_address') || null;
@@ -106,20 +106,9 @@ export default function PositionsPage() {
   const [filterStatus, setFilterStatus] = useState<'all' | 'open' | 'closed'>('all');
   const [fixtureIdFilter, setFixtureIdFilter] = useState<string>('');
   const chainId = useChainId();
-  const [needLogin, setNeedLogin] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(false);
 
-  const checkAuth = async () => {
-    if (!walletAddr) return;
-    setCheckingAuth(true);
-    try {
-      const r = await fetch('/api/debug/auth', { cache: 'no-store' });
-      const j = await r.json();
-      const has = !!(j?.data?.user_token_present ?? j?.user_token_present);
-      setNeedLogin(!has);
-    } catch {}
-    setCheckingAuth(false);
-  };
+  const checkAuth = async () => { setCheckingAuth(false); };
 
   // 首次进入页面时：若没有查询参数且未连接，但本地存在已登录地址，则自动回显并尝试连接
   useEffect(() => {
@@ -159,7 +148,7 @@ export default function PositionsPage() {
     
     try {
       const { apiClient } = await import('@/lib/apiClient');
-      const data = await apiClient.get(`/api/positions`, {
+      const data = await apiClient.get(`/api/v1/positions`, {
         query: {
           wallet_address: walletAddr,
           limit: 100,
@@ -187,7 +176,7 @@ export default function PositionsPage() {
     
     try {
       const { apiClient } = await import('@/lib/apiClient');
-      const data = await apiClient.get(`/api/users/stats`, {
+      const data = await apiClient.get(`/api/v1/users/stats`, {
         query: { wallet_address: walletAddr },
         timeoutMs: 8000,
       });
@@ -262,32 +251,32 @@ export default function PositionsPage() {
         <div className="flex justify-between items-start mb-3">
           <div>
             <h3 className="font-semibold">
-              {(position.market?.home_team ?? (position as any).market?.home_name ?? '主队')} vs {(position.market?.away_team ?? (position as any).market?.away_name ?? '客队')}
-            </h3>
+                {(position.market?.home_team ?? (position as any).market?.home_name ?? '主队')} {t('positions.card.vs')} {(position.market?.away_team ?? (position as any).market?.away_name ?? '客队')}
+              </h3>
             <p className="text-sm text-muted-foreground">
-              选择: {position.selected_team === 1 ? (position.market?.home_team ?? (position as any).market?.home_name ?? '主队') : (position.market?.away_team ?? (position as any).market?.away_name ?? '客队')}
+                {t('positions.card.choice')}: {position.selected_team === 1 ? (position.market?.home_team ?? (position as any).market?.home_name ?? '主队') : (position.market?.away_team ?? (position as any).market?.away_name ?? '客队')}
             </p>
           </div>
           <Badge className={STATUS_COLORS[position.status as keyof typeof STATUS_COLORS]}>
-            {STATUS_LABELS[position.status as keyof typeof STATUS_LABELS]}
+            {t(`positions.status.${position.status}`)}
           </Badge>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-6 gap-4 mb-3">
           <div>
-            <p className="text-xs text-muted-foreground">下注金额</p>
+            <p className="text-xs text-muted-foreground">{t('positions.card.betAmount')}</p>
             <p className="font-medium">{formatKMARK(Number(position.amount))}</p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">杠杆倍数</p>
+            <p className="text-xs text-muted-foreground">{t('positions.card.leverage')}</p>
             <p className="font-medium">{bpsToMultiplier(position.multiplier_bps)}x</p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">预期收益</p>
+            <p className="text-xs text-muted-foreground">{t('positions.card.expectedReturn')}</p>
             <p className="font-medium">{formatKMARK(Number(position.payout_expected))}</p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">盈亏</p>
+            <p className="text-xs text-muted-foreground">{t('positions.card.pnl')}</p>
             <p className={`font-medium flex items-center ${position.pnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>
               {position.pnl >= 0 ? <TrendingUp className="w-3 h-3 mr-1" /> : <TrendingDown className="w-3 h-3 mr-1" />}
               {formatKMARK(Number(position.pnl))}
@@ -295,19 +284,19 @@ export default function PositionsPage() {
           </div>
           {typeof position.odds_home_bps === 'number' && (
             <div>
-              <p className="text-xs text-muted-foreground">主队赔率</p>
+              <p className="text-xs text-muted-foreground">{t('positions.card.homeOdds')}</p>
               <p className="font-medium">{bpsToMultiplier(position.odds_home_bps)}x</p>
             </div>
           )}
           {typeof position.odds_away_bps === 'number' && (
             <div>
-              <p className="text-xs text-muted-foreground">客队赔率</p>
+              <p className="text-xs text-muted-foreground">{t('positions.card.awayOdds')}</p>
               <p className="font-medium">{bpsToMultiplier(position.odds_away_bps)}x</p>
             </div>
           )}
           {typeof position.odds_home_bps === 'number' || typeof position.odds_away_bps === 'number' ? (
             <div>
-              <p className="text-xs text-muted-foreground">所选赔率</p>
+              <p className="text-xs text-muted-foreground">{t('positions.card.selectedOdds')}</p>
               <p className="font-medium">
                 {position.selected_team === 1 && typeof position.odds_home_bps === 'number' ? `${bpsToMultiplier(position.odds_home_bps)}x` :
                  position.selected_team !== 1 && typeof position.odds_away_bps === 'number' ? `${bpsToMultiplier(position.odds_away_bps)}x` : '--'}
@@ -317,7 +306,7 @@ export default function PositionsPage() {
         </div>
 
         <div className="flex justify-between items-center text-xs text-muted-foreground">
-          <span>创建时间: {formatDateTime(position.created_at)}</span>
+          <span>{t('positions.card.created')}: {formatDateTime(position.created_at)}</span>
           {position.transaction_signature && (
             <a 
               href={`https://explorer.solana.com/tx/${position.transaction_signature}?cluster=devnet`}
@@ -325,7 +314,7 @@ export default function PositionsPage() {
               rel="noopener noreferrer"
               className="text-primary hover:underline"
             >
-              查看交易
+              {t('positions.card.viewTx')}
             </a>
           )}
         </div>
@@ -335,27 +324,27 @@ export default function PositionsPage() {
             <Dialog>
               <DialogTrigger asChild>
                 <Button variant="outline" size="sm" onClick={() => setClosingPosition(position.id)}>
-                  平仓
+                  {t('positions.card.close')}
                 </Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>平仓确认</DialogTitle>
+                  <DialogTitle>{t('positions.card.confirmClose')}</DialogTitle>
                 </DialogHeader>
                 <div className="space-y-4">
                   <div>
                     <p className="text-sm text-muted-foreground mb-2">
-                      确认要平仓此持仓吗？
+                      {t('positions.card.confirmDesc')}
                     </p>
                     <div className="bg-muted p-3 rounded">
                       <p className="text-sm">
-                        <strong>比赛:</strong> {position.market?.home_team} vs {position.market?.away_team}
+                        <strong>{t('positions.card.match')}:</strong> {position.market?.home_team ?? '主队'} {t('positions.card.vs')} {position.market?.away_team ?? '客队'}
                       </p>
                       <p className="text-sm">
-                        <strong>下注金额:</strong> {formatKMARK(Number(position.amount))}
+                        <strong>{t('positions.card.betAmount')}:</strong> {formatKMARK(Number(position.amount))}
                       </p>
                       <p className="text-sm">
-                        <strong>当前盈亏:</strong> 
+                        <strong>{t('positions.card.currentPnL')}:</strong> 
                         <span className={position.pnl >= 0 ? 'text-green-600' : 'text-red-600'}>
                           {formatKMARK(Number(position.pnl))}
                         </span>
@@ -364,29 +353,29 @@ export default function PositionsPage() {
                   </div>
                   
                   <div>
-                    <Label htmlFor="closePrice">平仓价格 (SOL, 可选)</Label>
+                    <Label htmlFor="closePrice">{t('positions.card.closePriceOptional')}</Label>
                     <Input
                       id="closePrice"
                       type="number"
                       step="0.0001"
-                      placeholder="留空使用市场价格"
+                      placeholder={t('positions.card.closePricePlaceholder')}
                       value={closePrice}
                       onChange={(e) => setClosePrice(e.target.value)}
                     />
                     <p className="text-xs text-muted-foreground mt-1">
-                      留空将使用当前市场价格进行平仓
+                      {t('positions.card.closePricePlaceholder')}
                     </p>
                   </div>
 
                   <div className="flex justify-end space-x-2">
                     <Button variant="outline" onClick={() => setClosingPosition(null)}>
-                      取消
+                      {t('positions.card.cancel')}
                     </Button>
                     <Button 
                       onClick={() => handleClosePosition(position.id)}
                       disabled={closingPosition === position.id}
                     >
-                      {closingPosition === position.id ? '处理中...' : '确认平仓'}
+                      {closingPosition === position.id ? t('positions.card.processing') : t('positions.card.confirm')}
                     </Button>
                   </div>
                 </div>
@@ -405,10 +394,9 @@ export default function PositionsPage() {
           <Card>
             <CardContent className="p-6 text-center">
               <AlertCircle className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-              <h2 className="text-xl font-semibold mb-2">请连接钱包</h2>
+              <h2 className="text-xl font-semibold mb-2">{t('positions.connectWallet')}</h2>
               <p className="text-muted-foreground">
-                连接钱包后即可查看您的持仓记录和交易历史。
-                或在地址栏使用参数 <code>?wallet_address=...</code> 进行调试查看。
+                {t('positions.connectWallet')}<br/>{t('positions.orDebug')}
               </p>
             </CardContent>
           </Card>
@@ -420,39 +408,20 @@ export default function PositionsPage() {
   return (
     <ResponsiveLayout>
       <div className="p-6 space-y-6">
-        {walletAddr && needLogin && (
-          <Alert>
-            <AlertDescription>
-              需要登录后端会话以解锁完整功能
-            </AlertDescription>
-            <div className="mt-2">
-              <Button
-                size="sm"
-                onClick={async () => {
-                  try {
-                    await ensureAuth(String(walletAddr), chainId as any, { force: true } as any);
-                  } catch {}
-                  await checkAuth();
-                  await fetchPositions();
-                  await fetchUserStats();
-                }}
-              >{t('auth.connectAndLogin')}</Button>
-            </div>
-          </Alert>
-        )}
+        
         {/* 顶部筛选：状态与赛事ID */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">状态筛选:</span>
-            <Button variant={filterStatus === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setFilterStatus('all')}>全部</Button>
-            <Button variant={filterStatus === 'open' ? 'default' : 'outline'} size="sm" onClick={() => setFilterStatus('open')}>持仓中</Button>
-            <Button variant={filterStatus === 'closed' ? 'default' : 'outline'} size="sm" onClick={() => setFilterStatus('closed')}>已关闭</Button>
+            <span className="text-sm text-muted-foreground">{t('positions.filter.status')}:</span>
+            <Button variant={filterStatus === 'all' ? 'default' : 'outline'} size="sm" onClick={() => setFilterStatus('all')}>{t('positions.filter.all')}</Button>
+            <Button variant={filterStatus === 'open' ? 'default' : 'outline'} size="sm" onClick={() => setFilterStatus('open')}>{t('positions.filter.open')}</Button>
+            <Button variant={filterStatus === 'closed' ? 'default' : 'outline'} size="sm" onClick={() => setFilterStatus('closed')}>{t('positions.filter.closed')}</Button>
           </div>
           <div className="flex items-center gap-2">
-            <Label htmlFor="fixtureIdFilter" className="text-sm">赛事ID</Label>
-            <Input id="fixtureIdFilter" value={fixtureIdFilter} onChange={(e) => setFixtureIdFilter(e.target.value)} placeholder="可选：输入赛事ID过滤" className="w-48" />
+            <Label htmlFor="fixtureIdFilter" className="text-sm">{t('positions.filter.fixtureId')}</Label>
+            <Input id="fixtureIdFilter" value={fixtureIdFilter} onChange={(e) => setFixtureIdFilter(e.target.value)} placeholder={t('positions.filter.placeholder')} className="w-48" />
             {fixtureIdFilter && (
-              <Button variant="outline" size="sm" onClick={() => setFixtureIdFilter('')}>清除</Button>
+              <Button variant="outline" size="sm" onClick={() => setFixtureIdFilter('')}>{t('common.clear')}</Button>
             )}
           </div>
         </div>
@@ -464,46 +433,46 @@ export default function PositionsPage() {
             <CardHeader>
               <CardTitle className="flex items-center">
                 <DollarSign className="w-5 h-5 mr-2" />
-                交易统计
+                {t('positions.stats.title')}
               </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
                 <div className="text-center">
                   <p className="text-2xl font-bold">{stats.total_positions}</p>
-                  <p className="text-sm text-muted-foreground">订单数</p>
+                  <p className="text-sm text-muted-foreground">{t('positions.stats.totalPositions')}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-2xl font-bold">{stats.open_positions}</p>
-                  <p className="text-sm text-muted-foreground">开仓中</p>
+                  <p className="text-sm text-muted-foreground">{t('positions.stats.openPositions')}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-2xl font-bold">{stats.closed_positions}</p>
-                  <p className="text-sm text-muted-foreground">已关闭</p>
+                  <p className="text-sm text-muted-foreground">{t('positions.stats.closedPositions')}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-2xl font-bold">{(stats.win_rate * 100).toFixed(1)}%</p>
-                  <p className="text-sm text-muted-foreground">胜率</p>
+                  <p className="text-sm text-muted-foreground">{t('positions.stats.winRate')}</p>
                 </div>
                 <div className="text-center">
                   <p className={`text-2xl font-bold ${stats.total_pnl >= 0 ? 'text-green-600' : 'text-red-600'}`}>{formatKMARK(Number(stats.total_pnl))}</p>
-                  <p className="text-sm text-muted-foreground">总盈亏</p>
+                  <p className="text-sm text-muted-foreground">{t('positions.stats.totalPnL')}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-2xl font-bold">{formatKMARK(Number(stats.total_volume))}</p>
-                  <p className="text-sm text-muted-foreground">总成交量</p>
+                  <p className="text-sm text-muted-foreground">{t('positions.stats.totalVolume')}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-2xl font-bold">{formatKMARK(Number(stats.total_fees_paid))}</p>
-                  <p className="text-sm text-muted-foreground">总手续费</p>
+                  <p className="text-sm text-muted-foreground">{t('positions.stats.totalFees')}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-2xl font-bold text-green-600">{stats.won_positions}</p>
-                  <p className="text-sm text-muted-foreground">盈利次数</p>
+                  <p className="text-sm text-muted-foreground">{t('positions.stats.wonCount')}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-2xl font-bold text-red-600">{stats.lost_positions}</p>
-                  <p className="text-sm text-muted-foreground">亏损次数</p>
+                  <p className="text-sm text-muted-foreground">{t('positions.stats.lostCount')}</p>
                 </div>
               </div>
             </CardContent>
@@ -523,23 +492,23 @@ export default function PositionsPage() {
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="open" className="flex items-center">
               <Clock className="w-4 h-4 mr-2" />
-              持仓中 ({openPositions.length})
+              {t('positions.tabs.open')} ({openPositions.length})
             </TabsTrigger>
             <TabsTrigger value="history">
-              交易历史 ({closedPositions.length})
+              {t('positions.tabs.history')} ({closedPositions.length})
             </TabsTrigger>
           </TabsList>
 
       <TabsContent value="open" className="space-y-4">
         <Card>
           <CardHeader>
-            <CardTitle>当前持仓</CardTitle>
+            <CardTitle>{t('positions.tabs.open')}</CardTitle>
           </CardHeader>
           <CardContent>
             {loading ? (
-              <p className="text-center text-muted-foreground">加载中...</p>
+              <p className="text-center text-muted-foreground">{t('common.loading')}</p>
             ) : openPositions.length === 0 ? (
-              <p className="text-center text-muted-foreground">暂无持仓</p>
+              <p className="text-center text-muted-foreground">{t('positions.empty.open')}</p>
             ) : (
               <div className="space-y-4">
                 {openPositions.map(position => renderPositionCard(position, true))}
@@ -552,13 +521,13 @@ export default function PositionsPage() {
           <TabsContent value="history" className="space-y-4">
             <Card>
               <CardHeader>
-                <CardTitle>交易历史</CardTitle>
+                <CardTitle>{t('positions.tabs.history')}</CardTitle>
               </CardHeader>
               <CardContent>
                 {loading ? (
                   <p className="text-center text-muted-foreground">加载中...</p>
                 ) : closedPositions.length === 0 ? (
-                  <p className="text-center text-muted-foreground">暂无交易历史</p>
+                  <p className="text-center text-muted-foreground">{t('positions.empty.history')}</p>
                 ) : (
                   <div className="space-y-4">
                     {closedPositions.map(position => renderPositionCard(position, false))}

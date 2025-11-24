@@ -49,6 +49,21 @@ pub async fn get_user_stats(state: web::Data<AppState>, path: web::Path<AddressP
 }
 
 #[derive(Deserialize)]
+pub struct StatsQuery { pub wallet_address: Option<String> }
+
+pub async fn get_user_stats_by_query(state: web::Data<AppState>, query: web::Query<StatsQuery>) -> Result<HttpResponse> {
+    let addr = query.wallet_address.clone().unwrap_or_default();
+    let addr = addr.trim().to_string();
+    if addr.is_empty() {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("INVALID_ARGS", "wallet_address required")));
+    }
+    let repo = OrderRepository::new(state.db_pool.clone());
+    let stats = repo.get_user_stats(&addr).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    Ok(HttpResponse::Ok().json(ApiResponse::success(stats)))
+}
+
+#[derive(Deserialize)]
 pub struct OrderPath { pub id: i64 }
 
 pub async fn get_order(state: web::Data<AppState>, path: web::Path<OrderPath>) -> Result<HttpResponse> {
