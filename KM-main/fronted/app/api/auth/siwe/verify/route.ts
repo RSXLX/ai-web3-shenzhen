@@ -3,8 +3,14 @@ import { NextRequest, NextResponse } from 'next/server'
 export const runtime = 'nodejs'
 
 export async function POST(req: NextRequest) {
+  console.log('[SIWE verify] === Route handler started ===')
+
   const backend = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8080'
+  console.log('[SIWE verify] Backend URL:', backend)
+
   const body = await req.json()
+  console.log('[SIWE verify] Request body keys:', Object.keys(body))
+
   const resp = await fetch(`${backend}/api/v1/auth/siwe/verify`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -25,25 +31,63 @@ export async function POST(req: NextRequest) {
       const forwardedProto = req.headers.get('x-forwarded-proto')
       const host = req.headers.get('host') || ''
       const isProductionDomain = host.includes('kmarket.xyz') || host.includes('kmarket.io')
-      const isSecure = forwardedProto === 'https' || isProductionDomain || req.url.startsWith('https://')
+      // 生产环境强制使用HTTPS；同时检查多种HTTPS标识
+      const isSecure = forwardedProto === 'https' ||
+                       isProductionDomain ||
+                       req.url.startsWith('https://') ||
+                       req.headers.get('x-forwarded-ssl') === 'on'
+
+      // 提取域名用于Cookie设置 - 支持子域共享
+      // 对于 a.kmarket.xyz 设置为 .kmarket.xyz 以支持子域
+      let cookieDomain: string | undefined = undefined
+      if (host.endsWith('.kmarket.xyz') || host === 'kmarket.xyz') {
+        cookieDomain = '.kmarket.xyz'
+      } else if (host.endsWith('.kmarket.io') || host === 'kmarket.io') {
+        cookieDomain = '.kmarket.io'
+      }
+      // 开发环境（localhost）不设置domain
 
       console.log('[SIWE verify] Cookie config:', {
         isSecure,
         forwardedProto,
         host,
         isProductionDomain,
+        cookieDomain,
         reqUrl: req.url,
         tokenLength: token.length
       })
 
       const response = NextResponse.json(data, { status: 200 })
-      response.cookies.set('user_token', token, {
+
+      // 设置Cookie - 使用显式domain以支持子域共享
+      const cookieOptions: {
+        path: string
+        maxAge: number
+        sameSite: 'lax' | 'strict' | 'none'
+        httpOnly: boolean
+        secure: boolean
+        domain?: string
+      } = {
         path: '/',
         maxAge: 86400, // 24 hours
         sameSite: 'lax',
         httpOnly: true,
         secure: isSecure,
+      }
+
+      // 只在生产域名时设置domain
+      if (cookieDomain) {
+        cookieOptions.domain = cookieDomain
+      }
+
+      response.cookies.set('user_token', token, cookieOptions)
+
+      // 调试：打印响应头，确认 Set-Cookie 被添加
+      console.log('[SIWE verify] Response headers after cookie set:', {
+        'set-cookie': response.headers.get('set-cookie'),
+        allHeaders: Object.fromEntries(response.headers.entries())
       })
+
       return response
     }
   }

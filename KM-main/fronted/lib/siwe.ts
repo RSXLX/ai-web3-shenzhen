@@ -125,7 +125,15 @@ export function clearAuth(): void {
       localStorage.removeItem('siwe_authed_chain')
       localStorage.removeItem('siwe_authed_at')
       // Clear the user token cookie by setting it to expire
+      // 需要同时清除带domain和不带domain的cookie以确保完全清除
       document.cookie = 'user_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax'
+      // 清除带域名的cookie（生产环境）
+      const host = window.location.hostname
+      if (host.endsWith('.kmarket.xyz') || host === 'kmarket.xyz') {
+        document.cookie = 'user_token=; Path=/; Domain=.kmarket.xyz; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax'
+      } else if (host.endsWith('.kmarket.io') || host === 'kmarket.io') {
+        document.cookie = 'user_token=; Path=/; Domain=.kmarket.io; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax'
+      }
     }
   } catch {}
 }
