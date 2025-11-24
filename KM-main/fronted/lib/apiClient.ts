@@ -181,6 +181,7 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
     body: isWrite && opts.body != null ? JSON.stringify(opts.body) : undefined,
     signal,
     cache: 'no-store',
+    credentials: 'include', // 确保发送 HttpOnly Cookie
   })
     .then(async (res) => {
       clearTimeout(timeout);

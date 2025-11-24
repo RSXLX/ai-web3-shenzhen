@@ -15,11 +15,14 @@ export async function POST(req: NextRequest) {
   if (resp.ok && (data as any)?.success) {
     const token = (data as any)?.data?.token
     if (token) {
+      // 根据环境决定是否添加 Secure 标记（HTTPS 环境必须）
+      const isProduction = process.env.NODE_ENV === 'production'
+      const secureFlag = isProduction ? '; Secure' : ''
       return new Response(JSON.stringify(data), {
         status: 200,
         headers: {
           'content-type': 'application/json',
-          'set-cookie': `user_token=${token}; Path=/; Max-Age=86400; SameSite=Lax; HttpOnly`,
+          'set-cookie': `user_token=${token}; Path=/; Max-Age=86400; SameSite=Lax; HttpOnly${secureFlag}`,
         },
       })
     }
