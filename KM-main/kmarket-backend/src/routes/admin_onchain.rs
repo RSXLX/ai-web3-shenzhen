@@ -748,9 +748,9 @@ pub async fn create_nba_market_and_bind_onchain(
     let title = p.title.clone().unwrap_or_else(|| format!("NBA: {} vs {}", home_name, away_name));
 
     // 计算时间参数
-    // ✅ 修复: 设置 start_time 为当前时间,使市场立即可激活
-    // 原逻辑: start_time = now + dur 会导致永远无法自动激活
-    let start_time = chrono::Utc::now();
+    // ✅ 时间安全调整: 设置为当前时间 + 60秒,防止 "start time in past" 错误
+    // 确保交易有足够的打包时间
+    let start_time = chrono::Utc::now() + chrono::Duration::seconds(60);
     let end_time = start_time + chrono::Duration::hours(2);
 
     use rand::Rng;
@@ -802,31 +802,31 @@ pub async fn create_nba_market_and_bind_onchain(
         "✅ Step 2 Complete: On-chain market created with marketId={}, txHash={}",
         onchain_market_id, receipt.tx_hash);
 
-    // ========== STEP 2.5: 激活市场 (如果startTime已到) ==========
-    let should_activate = start_time.timestamp() <= chrono::Utc::now().timestamp();
+    // ========== STEP 2.5: 激活市场 (创建后立即激活) ==========
+    tracing::info!(target: "kmarket_backend",
+        "Step 2.5: Auto-activating market {} after creation...", onchain_market_id);
 
-    if should_activate {
-        tracing::info!(target: "kmarket_backend",
-            "Step 2.5: Activating market (startTime has arrived)...");
+    let mut should_activate = false;
+    let activate_result = svc.update_market_status(
+        U256::from(onchain_market_id as u64),
+        MarketStatus::Active,
+        cfg.gas_limit,
+        cfg.max_gas_price
+    ).await;
 
-        let activate_receipt = svc.update_market_status(
-            U256::from(onchain_market_id as u64),
-            MarketStatus::Active,
-            cfg.gas_limit,
-            cfg.max_gas_price
-        ).await.map_err(|e| {
-            tracing::error!(target: "kmarket_backend",
-                "⚠️ Failed to activate market: {:?}. Market created but remains Pending.", e);
-            // 不中断流程,继续插入本地数据库
-        }).ok();
-
-        if activate_receipt.is_some() {
+    match activate_result {
+        Ok(activate_receipt) => {
             tracing::info!(target: "kmarket_backend",
-                "✅ Step 2.5 Complete: Market activated successfully");
+                "✅ Market {} activated successfully! tx_hash={:?}",
+                onchain_market_id, activate_receipt.transaction_hash);
+            should_activate = true;
         }
-    } else {
-        tracing::info!(target: "kmarket_backend",
-            "⏰ Step 2.5 Skipped: startTime is in the future, market remains Pending");
+        Err(e) => {
+            tracing::error!(target: "kmarket_backend",
+                "⚠️ Failed to activate market {}: {:?}. Market created but remains Pending.",
+                onchain_market_id, e);
+            // 不中断流程,继续插入本地数据库
+        }
     }
 
     // ========== STEP 3: 插入本地数据库 (直接绑定真实market_id) ==========
