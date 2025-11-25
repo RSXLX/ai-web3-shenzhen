@@ -750,7 +750,7 @@ pub async fn create_nba_market_and_bind_onchain(
     // 计算时间参数
     // ✅ 时间安全调整: 设置为当前时间 + 60秒,防止 "start time in past" 错误
     // 确保交易有足够的打包时间
-    let start_time = chrono::Utc::now() + chrono::Duration::seconds(60);
+    let start_time = chrono::Utc::now();
     let end_time = start_time + chrono::Duration::hours(2);
 
     use rand::Rng;
