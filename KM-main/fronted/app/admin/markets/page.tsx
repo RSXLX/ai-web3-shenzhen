@@ -1,5 +1,6 @@
 'use client';
 import React from 'react';
+import toast from 'react-hot-toast';
 import { useEffect, useState } from 'react';
 import { Table } from 'antd';
 import PageHeader from '@/components/admin/PageHeader';
@@ -144,10 +145,13 @@ export default function AdminMarketsPage() {
   const onSettle = async (id: number, winningOption: number) => {
     setError(null);
     try {
-      await adminApi.markets.settle(id, { winning_option: winningOption });
+      const resp = await adminApi.markets.settle(id, { winning_option: winningOption });
+      const label = winningOption === 0 ? 'A' : winningOption === 1 ? 'B' : '平局';
+      toast.success(`市场 ${id} 结算成功（结果：${label}）`);
       await load();
     } catch (e: any) {
       setError(String(e?.message || e));
+      toast.error(String(e?.message || e));
     }
   };
 

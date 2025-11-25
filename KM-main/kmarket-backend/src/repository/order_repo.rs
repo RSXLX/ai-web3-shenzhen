@@ -317,7 +317,7 @@ impl OrderRepository {
         let limit = limit.clamp(1, 100);
         let offset = (page - 1) * limit;
 
-        let mut count_sql = String::from("SELECT COUNT(*) AS total FROM orders o JOIN users u ON u.id = o.user_id JOIN markets m ON m.id = o.market_id WHERE u.address = $1");
+        let mut count_sql = String::from("SELECT COUNT(*) AS total FROM orders o JOIN users u ON u.id = o.user_id JOIN markets m ON m.id = o.market_id WHERE LOWER(u.address) = LOWER($1)");
         let mut idx = 2;
         if let Some(st) = &status {
             match st.as_str() {
@@ -377,7 +377,7 @@ impl OrderRepository {
             FROM orders o
             JOIN users u ON u.id = o.user_id
             JOIN markets m ON m.id = o.market_id
-            WHERE u.address = $1"#
+            WHERE LOWER(u.address) = LOWER($1)"#
         );
         let mut didx = 2;
         if let Some(st) = &status {

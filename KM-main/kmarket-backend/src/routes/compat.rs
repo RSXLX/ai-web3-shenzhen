@@ -36,7 +36,8 @@ pub async fn get_frontend_positions(state: web::Data<AppState>, path: web::Path<
     let page = query.page.unwrap_or(1).max(1);
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let repo = OrderRepository::new(state.db_pool.clone());
-    let (positions, total) = repo.get_frontend_positions(&path.address, query.status.clone(), query.fixture_id.clone(), page, limit).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let addr_norm = path.address.to_ascii_lowercase();
+    let (positions, total) = repo.get_frontend_positions(&addr_norm, query.status.clone(), query.fixture_id.clone(), page, limit).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"positions": positions, "total": total, "pagination": {"page": page, "limit": limit, "total": total, "total_pages": if limit > 0 { (total + limit - 1) / limit } else { 0 }}}))))
 }
 
@@ -45,6 +46,7 @@ pub struct PositionsByWalletQuery {
     pub wallet_address: Option<String>,
     pub status: Option<String>,
     pub fixture_id: Option<String>,
+    pub market_id: Option<i64>,
     pub page: Option<i64>,
     pub limit: Option<i64>,
 }
@@ -52,6 +54,7 @@ pub struct PositionsByWalletQuery {
 pub async fn get_frontend_positions_by_query(state: web::Data<AppState>, query: web::Query<PositionsByWalletQuery>) -> Result<HttpResponse> {
     let addr = query.wallet_address.clone().unwrap_or_default();
     let addr = addr.trim().to_string();
+    let addr_norm = addr.to_ascii_lowercase();
     if addr.is_empty() {
         return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("INVALID_ARGS", "wallet_address required")));
     }
@@ -61,6 +64,94 @@ pub async fn get_frontend_positions_by_query(state: web::Data<AppState>, query: 
     let (positions, total) = repo.get_frontend_positions(&addr, query.status.clone(), query.fixture_id.clone(), page, limit)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "positions": positions,
+        "total": total,
+        "pagination": { "page": page, "limit": limit, "total": total, "total_pages": if limit > 0 { (total + limit - 1) / limit } else { 0 } }
+    }))))
+}
+
+// 兼容端：按钱包地址直查（位于 /api/v1/compat 路径下），支持 fixture_id 当前市场筛选
+pub async fn get_frontend_positions_by_wallet(state: web::Data<AppState>, query: web::Query<PositionsByWalletQuery>) -> Result<HttpResponse> {
+    let addr = query.wallet_address.clone().unwrap_or_default();
+    let addr = addr.trim().to_string();
+    let addr_norm = addr.to_ascii_lowercase();
+    if addr.is_empty() {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("INVALID_ARGS", "wallet_address required")));
+    }
+    let page = query.page.unwrap_or(1).max(1);
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let offset = (page - 1) * limit;
+
+    // COUNT
+    let mut count_sql = String::from("SELECT COUNT(*) AS total FROM orders o JOIN users u ON u.id = o.user_id LEFT JOIN markets m ON m.id = o.market_id WHERE u.address = $1");
+    let mut idx = 2;
+    if let Some(mid) = query.market_id.as_ref() { count_sql.push_str(&format!(" AND m.id = ${}", idx)); idx += 1; }
+    let mut qc = sqlx::query(&count_sql).bind(&addr_norm);
+    if let Some(mid) = &query.market_id { qc = qc.bind(*mid); }
+    tracing::info!(target: "kmarket_backend", "compat.by_wallet.count_sql={}, addr_raw={}, addr_norm={}, market_id={:?}", count_sql, addr, addr_norm, query.market_id);
+    let row = qc.fetch_one(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let total: i64 = row.try_get("total").unwrap_or(0);
+
+    // DATA
+    let mut data_sql = String::from(
+        r#"SELECT
+            o.id AS id,
+            o.user_id AS user_id,
+            o.market_id AS market_id,
+            u.address AS wallet_address,
+            m.market_address AS market_address,
+            CASE WHEN o.status = 'placed' THEN 'OPEN' ELSE 'CLOSE' END AS position_type,
+            CASE WHEN o.option = 0 THEN 1 ELSE 2 END AS selected_team,
+            (o.amount)::DOUBLE PRECISION AS amount,
+            ROUND(o.odds * 10000)::INT AS multiplier_bps,
+            m.odds_home_bps AS odds_home_bps,
+            m.odds_away_bps AS odds_away_bps,
+            m.home_name AS home_name,
+            m.away_name AS away_name,
+            (o.amount * o.odds)::TEXT AS payout_expected,
+            CASE o.status WHEN 'placed' THEN 1 WHEN 'cancelled' THEN 4 WHEN 'settled' THEN 2 WHEN 'liquidated' THEN 5 ELSE 1 END AS status,
+            COALESCE(o.close_pnl, 0)::DOUBLE PRECISION AS pnl,
+            o.created_at AS timestamp,
+            o.created_at AS created_at,
+            o.updated_at AS updated_at
+        FROM orders o
+        JOIN users u ON u.id = o.user_id
+        LEFT JOIN markets m ON m.id = o.market_id
+        WHERE u.address = $1"#
+    );
+    let mut didx = 2;
+    if let Some(_mid) = query.market_id.as_ref() { data_sql.push_str(&format!(" AND m.id = ${}", didx)); didx += 1; }
+    data_sql.push_str(" ORDER BY o.created_at DESC LIMIT $"); data_sql.push_str(&(didx.to_string())); data_sql.push_str(" OFFSET $"); data_sql.push_str(&(didx + 1).to_string());
+
+    let mut qd = sqlx::query(&data_sql).bind(&addr_norm);
+    if let Some(mid) = &query.market_id { qd = qd.bind(*mid); }
+    qd = qd.bind(limit).bind(offset);
+    tracing::info!(target: "kmarket_backend", "compat.by_wallet.data_sql={}, addr_raw={}, addr_norm={}, market_id={:?}, limit={}, offset={}", data_sql, addr, addr_norm, query.market_id, limit, offset);
+    let rows = qd.fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    let positions: Vec<serde_json::Value> = rows.into_iter().map(|row| serde_json::json!({
+        "id": row.try_get::<i64, _>("id").unwrap_or(0),
+        "user_id": row.try_get::<i64, _>("user_id").unwrap_or(0),
+        "market_id": row.try_get::<i64, _>("market_id").unwrap_or(0),
+        "wallet_address": row.try_get::<String, _>("wallet_address").unwrap_or_default(),
+        "market_address": row.try_get::<Option<String>, _>("market_address").ok().flatten(),
+        "position_type": row.try_get::<String, _>("position_type").unwrap_or_else(|_| "OPEN".into()),
+        "selected_team": row.try_get::<i32, _>("selected_team").unwrap_or(1),
+        "amount": row.try_get::<f64, _>("amount").unwrap_or(0.0),
+        "multiplier_bps": row.try_get::<i32, _>("multiplier_bps").unwrap_or(0),
+        "odds_home_bps": row.try_get::<Option<i32>, _>("odds_home_bps").ok().flatten(),
+        "odds_away_bps": row.try_get::<Option<i32>, _>("odds_away_bps").ok().flatten(),
+        "home_name": row.try_get::<Option<String>, _>("home_name").ok().flatten(),
+        "away_name": row.try_get::<Option<String>, _>("away_name").ok().flatten(),
+        "payout_expected": row.try_get::<Option<String>, _>("payout_expected").ok().flatten(),
+        "status": row.try_get::<i32, _>("status").unwrap_or(1),
+        "pnl": row.try_get::<f64, _>("pnl").unwrap_or(0.0),
+        "timestamp": row.try_get::<chrono::DateTime<chrono::Utc>, _>("timestamp").unwrap(),
+        "created_at": row.try_get::<chrono::DateTime<chrono::Utc>, _>("created_at").unwrap(),
+        "updated_at": row.try_get::<chrono::DateTime<chrono::Utc>, _>("updated_at").unwrap()
+    })).collect();
+
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
         "positions": positions,
         "total": total,
@@ -93,32 +184,26 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
     }
 
     // 402 Challenge: ONLY enforce for x402 gateway flow. Chain (transaction_signature) bypasses.
+    // Payment verification (non-blocking): if header provided, verify; otherwise, for x402 return challenge
     let payment_hdr = http_req.headers().get("X-PAYMENT");
-    if payment_hdr.is_some() {
-        // Verify payment via facilitator (header value as intent_id)
-        if let Some(intent_hdr) = payment_hdr {
-            let intent_id = intent_hdr.to_str().unwrap_or("");
-            if !intent_id.is_empty() {
-                let base = std::env::var("X402_BASE_URL").unwrap_or_else(|_| String::from(""));
-                let key = std::env::var("X402_API_KEY").unwrap_or_else(|_| String::from(""));
-                if !base.is_empty() {
-                    let client = reqwest::Client::new();
-                    let resp = client.get(format!("{}/intents/{}", base, intent_id))
-                        .header("authorization", format!("Bearer {}", key))
-                        .send().await;
-                    match resp {
-                        Ok(r) => {
-                            if r.status().is_success() {
-                                let v: serde_json::Value = r.json().await.unwrap_or(serde_json::json!({}));
-                                let st = v.get("status").and_then(|x| x.as_str()).unwrap_or("pending");
-                                if st != "succeeded" {
-                                    return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("PAYMENT_PENDING", "Payment not completed")));
-                                }
-                            } else {
-                                return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("PAYMENT_FAILED", "Payment verification failed")));
-                            }
-                        }
-                        Err(_) => return Ok(HttpResponse::BadGateway().json(ApiResponse::<()>::error("PAYMENT_FAILED", "Facilitator unreachable")))
+    let mut payment_intent_from_hdr: Option<String> = None;
+    let mut payment_confirmed: bool = false;
+    if let Some(intent_hdr) = payment_hdr {
+        let intent_id = intent_hdr.to_str().unwrap_or("");
+        if !intent_id.is_empty() {
+            payment_intent_from_hdr = Some(intent_id.to_string());
+            let base = std::env::var("X402_BASE_URL").unwrap_or_else(|_| String::from(""));
+            let key = std::env::var("X402_API_KEY").unwrap_or_else(|_| String::from(""));
+            if !base.is_empty() {
+                let client = reqwest::Client::new();
+                let resp = client.get(format!("{}/intents/{}", base, intent_id))
+                    .header("authorization", format!("Bearer {}", key))
+                    .send().await;
+                if let Ok(r) = resp {
+                    if r.status().is_success() {
+                        let v: serde_json::Value = r.json().await.unwrap_or(serde_json::json!({}));
+                        let st = v.get("status").and_then(|x| x.as_str()).unwrap_or("pending");
+                        payment_confirmed = st == "succeeded";
                     }
                 }
             }
@@ -266,12 +351,9 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
                     .await;
             }
             // 写入 x402 网关字段（优先 X-PAYMENT，其次请求体 payment_intent_id）
-            if matches!(req.gateway.as_deref(), Some("x402")) {
+            if matches!(req.gateway.as_deref(), Some("x402")) || payment_intent_from_hdr.is_some() {
                 let mut intent_id: Option<String> = None;
-                if let Some(h) = http_req.headers().get("X-PAYMENT") {
-                    let v = h.to_str().unwrap_or("");
-                    if !v.is_empty() { intent_id = Some(v.to_string()); }
-                }
+                if let Some(v) = payment_intent_from_hdr.clone() { intent_id = Some(v); }
                 if intent_id.is_none() { intent_id = req.payment_intent_id.clone(); }
                 if let Some(pid) = intent_id {
                     let _ = sqlx::query("UPDATE orders SET gateway = 'x402', payment_intent_id = $1 WHERE id = $2")
@@ -279,13 +361,19 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
                         .bind(order.id)
                         .execute(&state.db_pool)
                         .await;
-                    let _ = sqlx::query("UPDATE orders SET confirmation_status = 'confirmed' WHERE id = $1")
+                    let status = if payment_confirmed { "confirmed" } else { "requires_payment" };
+                    let _ = sqlx::query("UPDATE orders SET confirmation_status = $1 WHERE id = $2")
+                        .bind(status)
                         .bind(order.id)
                         .execute(&state.db_pool)
                         .await;
                 }
             }
-            Ok(HttpResponse::Ok().json(ApiResponse::success(order)))
+            let mut resp = serde_json::json!({"order": order});
+            if !payment_confirmed && (matches!(req.gateway.as_deref(), Some("x402")) || payment_intent_from_hdr.is_some()) {
+                resp["payment_pending"] = serde_json::json!(true);
+            }
+            Ok(HttpResponse::Ok().json(ApiResponse::success(resp)))
         },
         Err(e) => Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("ORDER_CREATE_FAILED", &format!("{}", e))))
     }
@@ -403,4 +491,55 @@ pub async fn claim_position_compat(state: web::Data<AppState>, body: web::Json<C
         .execute(&state.db_pool)
         .await;
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"order_id": oid, "claimed": true}))))
+}
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+    use actix_web::body::to_bytes;
+    use serde_json::Value;
+
+    #[tokio::test]
+    async fn test_get_positions_by_wallet_returns_order() {
+        // Skip if DATABASE_URL not provided
+        if std::env::var("DATABASE_URL").is_err() { eprintln!("SKIP: DATABASE_URL not set"); return; }
+
+        let state = crate::state::AppState::new().await.expect("state init");
+
+        // Prepare test data
+        let addr = "0x53C1844Af058fE3B3195e49fEC8f97E0a4F87772".to_ascii_lowercase();
+        let user_repo = crate::repository::user_repo::UserRepository::new(state.db_pool.clone());
+        let user = user_repo.get_or_create_by_address(&addr).await.expect("user");
+
+        // Create a market
+        let market_id: i64 = {
+            let ts = chrono::Utc::now().timestamp();
+            let row = sqlx::query("INSERT INTO markets (market_id, title, home_name, away_name, status) VALUES ($1, $2, $3, $4, 'active') RETURNING id")
+                .bind(ts)
+                .bind(format!("Fixture {}", ts))
+                .bind("Home")
+                .bind("Away")
+                .fetch_one(&state.db_pool)
+                .await
+                .expect("insert market");
+            row.try_get("id").unwrap_or(0)
+        };
+
+        // Create an order
+        let ord_repo = crate::repository::order_repo::OrderRepository::new(state.db_pool.clone());
+        let req = crate::repository::order_repo::CreateOrderRequest { order_id: chrono::Utc::now().timestamp_millis(), user_id: user.id, market_id, amount: 10.0, odds: 1.85, option: 0 };
+        let _order = ord_repo.create(req).await.expect("create order");
+
+        // Call handler
+        let q = PositionsByWalletQuery { wallet_address: Some(addr.clone()), status: None, fixture_id: None, market_id: Some(market_id), page: Some(1), limit: Some(50) };
+        let resp = get_frontend_positions_by_wallet(web::Data::new(state.clone()), web::Query(q)).await.expect("resp");
+        assert_eq!(resp.status(), actix_web::http::StatusCode::OK);
+        let body = to_bytes(resp.into_body()).await.expect("bytes");
+        let v: Value = serde_json::from_slice(&body).expect("json");
+        let binding: Vec<Value> = vec![];
+        let positions = v.get("data").and_then(|d| d.get("positions")).and_then(|p| p.as_array()).unwrap_or(&binding);
+        assert!(positions.len() >= 1, "positions should be non-empty");
+        let waddr = positions[0].get("wallet_address").and_then(|s| s.as_str()).unwrap_or("");
+        assert_eq!(waddr, addr);
+    }
 }

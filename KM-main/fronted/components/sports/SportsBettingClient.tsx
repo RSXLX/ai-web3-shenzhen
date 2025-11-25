@@ -17,6 +17,7 @@ import { placeBet as placeBetEvm } from '@/lib/evm';
 import { getWalletClient as getEvmWalletClient } from '@/lib/web3';
 import UnifiedConnectModal from '@/components/wallet/UnifiedConnectModal';
 import { useSimpleTranslation } from '@/lib/i18n-simple';
+import { apiClient } from '@/lib/apiClient';
 
 interface SportsBettingClientProps {
   fixtureId?: string;
@@ -73,9 +74,24 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
   const successGuardRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (typeof isLiveSignal === 'boolean') {
-      if (isLiveSignal && !isLive) startLive();
-      if (!isLiveSignal && isLive) stopLive();
+    if (typeof isLiveSignal !== 'boolean') return;
+    if (!isLiveSignal && isLive) { stopLive(); return; }
+    if (isLiveSignal && !isLive) {
+      const fid = fixtureId || matchData.matchId;
+      if (!fid) { startLive(); return; }
+      (async () => {
+        try {
+          const rawId = String(fid).replace(/^market_/i, '').replace(/^0+/, '');
+          const res = await apiClient.get('/api/v1/markets/raw/by-market-id', { query: { market_id: rawId, latest: true, limit: 1 }, timeoutMs: 6000 });
+          const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+          const row = list[0] || {};
+          const st = String(row?.status || '').toLowerCase();
+          const isFinalNow = ['final','finished','ended','complete','settled','cancelled','closed'].includes(st);
+          if (!isFinalNow) startLive(); else stopLive();
+        } catch {
+          startLive();
+        }
+      })();
     }
   }, [isLiveSignal]);
 
@@ -109,13 +125,14 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
         {/* Content Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2">
-            {isLive ? (
+            {liveChartData.length > 0 ? (
               <LiveOddsChart
                 homeCode={matchData.teams.home.code}
                 awayCode={matchData.teams.away.code}
                 data={liveChartData}
                 liquidation={matchData.odds.liquidation}
                 selectedTeam={matchData.wager.selectedTeam}
+                fixtureId={matchData.matchId}
               />
             ) : (
               <OddsChart
@@ -211,6 +228,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
                 const hash = await placeBetEvm({ marketId, amount: amountWei, option: option as 0 | 1, currentOdds, maxSlippage });
                 const addrs = await wc.getAddresses();
                 const evmAddr = addrs[0] || '';
+                try { if (typeof window !== 'undefined' && evmAddr) localStorage.setItem('unified_wallet_address', evmAddr); } catch {}
                 const { apiClient } = await import('@/lib/apiClient');
                 const selectedTeamNum = matchData.wager.selectedTeam === 'home' ? 1 : 2;
                 const multiplierBps = Math.round(matchData.wager.multiplier * 10000);
@@ -248,7 +266,9 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
                 const oddsAwayBps = Math.round(matchData.odds.away * 10000);
                 const fixtureNumeric = Number(matchData.matchId);
                 const marketAddress = matchData.marketAddress || `market_${String(matchData.matchId).replace(/^market_/i,'').replace(/^0+/,'')}`;
-                const unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null);
+                let unifiedAddr = paramAddr || uw.activeAddress || (typeof window !== 'undefined' ? localStorage.getItem('unified_wallet_address') : null);
+                if (!unifiedAddr) unifiedAddr = `dev_wallet_${Date.now()}`;
+                try { if (typeof window !== 'undefined') localStorage.setItem('unified_wallet_address', unifiedAddr); } catch {}
                 const netPref = uw.activeNetwork || (typeof window !== 'undefined' ? localStorage.getItem('unified_network') : null) || paymentNetwork;
                 const json = await apiClient.post('/api/v1/compat/positions', {
                   wallet_address: unifiedAddr || `dev_wallet_${Date.now()}`,

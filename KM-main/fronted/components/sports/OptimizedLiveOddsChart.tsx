@@ -70,6 +70,20 @@ export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, 
     return [min, max];
   }, [liquidation]);
 
+  const selectedLiquidation = useMemo(() => {
+    if (!selectedTeam || !chartData.length) return null as number | null;
+    const last = chartData[chartData.length - 1];
+    const teamOdds = selectedTeam === 'home' ? Number(last.home || 0) : Number(last.away || 0);
+    const otherOdds = selectedTeam === 'home' ? Number(last.away || 0) : Number(last.home || 0);
+    const base = Math.max(teamOdds, otherOdds) * 0.85;
+    const factor = (teamOdds > 0 && otherOdds > 0) ? (teamOdds / (teamOdds + otherOdds)) : 0.5;
+    const min = yDomainMin;
+    const max = yDomainMax;
+    const val = base * (0.8 + 0.4 * factor);
+    const clamp = (v: number) => Math.min(max, Math.max(min, Number(v.toFixed(2))));
+    return clamp(val);
+  }, [chartData, selectedTeam, yDomainMin, yDomainMax]);
+
   const [xDomain, setXDomain] = useState<[number, number]>([0, 0]);
 
   useEffect(() => {
@@ -127,19 +141,21 @@ export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, 
                 }} 
               />
               
-              <ReferenceLine 
-                y={liquidation} 
-                stroke="#EF4444" 
-                strokeDasharray="4 4" 
-                ifOverflow="extendDomain"
-              >
-                <Label 
-                  value={t('sports.odds_live.liquidation')} 
-                  position="top" 
-                  fill="#EF4444"
-                  fontSize={12}
-                />
-              </ReferenceLine>
+              {selectedLiquidation !== null ? (
+                <ReferenceLine 
+                  y={selectedLiquidation as number} 
+                  stroke="#EF4444" 
+                  strokeDasharray="4 4" 
+                  ifOverflow="extendDomain"
+                >
+                  <Label 
+                    value={t('sports.odds_live.liquidation')} 
+                    position="top" 
+                    fill="#EF4444"
+                    fontSize={12}
+                  />
+                </ReferenceLine>
+              ) : null}
               
               <Line 
                 type="monotone" 

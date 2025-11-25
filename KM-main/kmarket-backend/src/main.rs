@@ -202,6 +202,7 @@ async fn main() -> std::io::Result<()> {
                         web::scope("/compat")
                             .route("/markets", web::get().to(routes::compat::get_frontend_markets))
                             .route("/users/{address}/positions", web::get().to(routes::compat::get_frontend_positions))
+                            .route("/positions/by-wallet", web::get().to(routes::compat::get_frontend_positions_by_wallet))
                             .route("/positions", web::post().to(routes::compat::create_frontend_position))
                             .route("/positions/close", web::post().to(routes::compat::close_frontend_position))
                             .route("/markets/resolve", web::post().to(routes::compat::resolve_market_compat))

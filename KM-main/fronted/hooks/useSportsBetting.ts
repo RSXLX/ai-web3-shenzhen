@@ -62,6 +62,8 @@ export function useSportsBetting(initialId?: string) {
     vigorish: toNumber(process.env.NEXT_PUBLIC_ODDS_VIGORISH, 1.04),
     alpha: toNumber(process.env.NEXT_PUBLIC_EMA_ALPHA, 0.5),
   };
+  const oddsOscRef = useRef<{ phase: number; ampBase: number; carry: number }>({ phase: 0, ampBase: 0.09, carry: 0 });
+  const mockOddsMode = (process.env.NEXT_PUBLIC_USE_ODDS_MOCK ?? 'true').toLowerCase() === 'true';
   const computeLiveOddsFromScore = ({ home, away, remainRatio, last, jumpSign }: { home: number; away: number; remainRatio: number; last: { home: number; away: number }; jumpSign?: number }): { home: number; away: number } => {
     const d = toNumber(home, 0) - toNumber(away, 0);
     const gamma = cfg.gamma;
@@ -75,7 +77,13 @@ export function useSportsBetting(initialId?: string) {
     if (jumpSign) p = Math.min(1 - eps, Math.max(eps, p + cfg.jump * Math.sign(jumpSign)));
     const sigma = cfg.noise * (0.4 + 0.6 * (1 - t));
     const noise = (Math.random() - 0.5) * 2 * sigma;
-    let qHome = Math.min(1 - eps, Math.max(eps, p + noise));
+    const scoreGap = Math.abs(toNumber(home, 0) - toNumber(away, 0));
+    const amp = oddsOscRef.current.ampBase * (0.5 + 0.5 * Math.exp(-0.6 * scoreGap));
+    oddsOscRef.current.phase += 0.6 + Math.random() * 0.8;
+    const osc = amp * Math.sin(oddsOscRef.current.phase);
+    const carryBias = oddsOscRef.current.carry;
+    oddsOscRef.current.carry = 0.6 * carryBias + 0.4 * ((jumpSign ? Math.sign(jumpSign) : 0) * 0.06);
+    let qHome = Math.min(1 - eps, Math.max(eps, p + noise + osc + oddsOscRef.current.carry));
     let qAway = 1 - qHome;
     const v = cfg.vigorish;
     let h = Math.min(6.0, Math.max(1.2, v / qHome));
@@ -101,9 +109,9 @@ export function useSportsBetting(initialId?: string) {
       away: { code: 'CIN', name: 'Cincinnati Bengals' }
     },
     odds: {
-      home: 0,
-      away: 0,
-      liquidation: 0
+      home: 2.65,
+      away: 1.35,
+      liquidation: computeLiquidation(Math.max(2.65, 1.35) * 0.85, 1)
     },
     wager: {
       amount: 0,
@@ -131,6 +139,7 @@ export function useSportsBetting(initialId?: string) {
   const unchangedCountRef = useRef<number>(0);
   const lastAppendTsRef = useRef<number>(0);
   const APPEND_INTERVAL_MS = (() => { const v = Number(process.env.NEXT_PUBLIC_CHART_APPEND_MS || 300); return Number.isFinite(v) && v > 0 ? v : 300; })();
+  const SIM_UPDATE_MS = (() => { const v = Number(process.env.NEXT_PUBLIC_SIM_UPDATE_MS || 3000); return Number.isFinite(v) && v > 0 ? v : 3000; })();
   const DELTA_THRESHOLD = (() => { const v = Number(process.env.NEXT_PUBLIC_ODDS_DELTA || 0.01); return Number.isFinite(v) && v >= 0 ? v : 0.01; })();
   const [localSimActive, setLocalSimActive] = useState<boolean>(false);
   const [sseConnected, setSseConnected] = useState<boolean>(false);
@@ -217,8 +226,8 @@ export function useSportsBetting(initialId?: string) {
       const preAway = bps(row.odds_away_bps) / 10000;
       const liveHome = bps(row.live_odds_home_bps) / 10000;
       const liveAway = bps(row.live_odds_away_bps) / 10000;
-      const homeOdds = (liveHome > 0 ? liveHome : (preHome > 0 ? preHome : matchData.odds.home));
-      const awayOdds = (liveAway > 0 ? liveAway : (preAway > 0 ? preAway : matchData.odds.away));
+      const homeOdds = mockOddsMode ? 2.65 : (liveHome > 0 ? liveHome : (preHome > 0 ? preHome : matchData.odds.home));
+      const awayOdds = mockOddsMode ? 1.35 : (liveAway > 0 ? liveAway : (preAway > 0 ? preAway : matchData.odds.away));
       const liquidationBase = parseFloat((Math.max(homeOdds, awayOdds) * 0.85 || 2.2).toFixed(2));
       baseLiquidationRef.current = liquidationBase;
       const fixtureId = String(row.market_id ?? fid);
@@ -249,6 +258,10 @@ export function useSportsBetting(initialId?: string) {
         awayScore: Number(row.away_score ?? 0),
         simEndsAt: (() => { try { const se = row.sim_ends_at; return se ? new Date(se).getTime() : prev.simEndsAt; } catch (e) { return prev.simEndsAt; } })(),
       }));
+      const rawStatus = String(row?.status ?? '').toLowerCase();
+      const status = rawStatus === 'active' ? 'live' : rawStatus === 'pending' ? 'pre' : (['final','finished','ended','complete','settled','cancelled','closed'].includes(rawStatus) ? 'final' : rawStatus);
+      setIsFinalFlag(status === 'final');
+      setIsLive(status === 'live');
     } catch (e) {
     }
   };
@@ -263,6 +276,7 @@ export function useSportsBetting(initialId?: string) {
 
   useEffect(() => {
     const fid = normalizeId(String(matchData.matchId || ''));
+    if (mockOddsMode) return;
     if (!fid) return;
     let stop = false;
     (async () => {
@@ -271,7 +285,9 @@ export function useSportsBetting(initialId?: string) {
         const items = Array.isArray(res?.series) ? res.series : (Array.isArray(res?.items) ? res.items : []);
         if (stop) return;
         if (items.length) {
-          const mapped = items.map((it: any, idx: number) => ({ t: Number(it.t ?? idx + 1), ts: new Date(it.ts).getTime(), home: Number(it.home || 0), away: Number(it.away || 0) }));
+          const mapped = items
+            .filter((it: any) => Number(it.home || 0) > 0 && Number(it.away || 0) > 0)
+            .map((it: any, idx: number) => ({ t: Number(it.t ?? idx + 1), ts: new Date(it.ts).getTime(), home: Number(it.home || 0), away: Number(it.away || 0) }));
           setLiveSeries(mapped);
         }
       } catch {}
@@ -283,7 +299,7 @@ export function useSportsBetting(initialId?: string) {
 
   useEffect(() => {
     const fid = normalizeId(String(matchData.matchId || ''));
-    if (!useSse || !isLive || !fid) { setSseConnected(false); return; }
+    if (mockOddsMode || !useSse || !isLive || !fid) { setSseConnected(false); return; }
     let stop: any = null;
     stop = subscribeFixtureStream('', fid, (d: any) => {
       const ts = Date.now();
@@ -295,8 +311,28 @@ export function useSportsBetting(initialId?: string) {
         });
       }
       if (d && d.kind === 'odds') {
-        const h = Number(d.home ?? matchData.odds.home ?? 0);
-        const a = Number(d.away ?? matchData.odds.away ?? 0);
+        const rawH = Number(d.home ?? matchData.odds.home ?? 0);
+        const rawA = Number(d.away ?? matchData.odds.away ?? 0);
+        if (!(rawH > 0) || !(rawA > 0)) return;
+        let h = rawH;
+        let a = rawA;
+        const prevH = Number(matchData.odds.home || 0);
+        const prevA = Number(matchData.odds.away || 0);
+        if (prevH > 0 && prevA > 0) {
+          const K = 1 / prevH + 1 / prevA;
+          const ch = Math.abs(h - prevH);
+          const ca = Math.abs(a - prevA);
+          const clamp = (v: number) => Math.min(6.0, Math.max(1.2, Number(v.toFixed(2))));
+          if (ch >= DELTA_THRESHOLD && ca < DELTA_THRESHOLD) {
+            const probH = 1 / h;
+            const probA = Math.max(0.01, K - probH);
+            a = clamp(1 / probA);
+          } else if (ca >= DELTA_THRESHOLD && ch < DELTA_THRESHOLD) {
+            const probA = 1 / a;
+            const probH = Math.max(0.01, K - probA);
+            h = clamp(1 / probH);
+          }
+        }
         setMatchData(prev => {
           const payout = calculatePayout(prev.wager.amount, prev.wager.multiplier, prev.wager.selectedTeam, { home: h, away: a });
           return { ...prev, odds: { ...prev.odds, home: h, away: a }, wager: { ...prev.wager, payout } };
@@ -318,6 +354,7 @@ export function useSportsBetting(initialId?: string) {
   // 轮询视图（后端数据存在时更新 UI；本地模拟时不覆盖比分）
   useEffect(() => {
     const fid = normalizeId(String(matchData.matchId || ''));
+    if (mockOddsMode) { return; }
     if (!fid) { try { console.log('[live/view:tick] skip', { reason: 'empty matchId' }); } catch (e) {} ; return; }
     let alive = true;
     endedRef.current = false;
@@ -329,7 +366,9 @@ export function useSportsBetting(initialId?: string) {
         const items = Array.isArray(res?.series) ? res.series : (Array.isArray(res?.items) ? res.items : []);
         if (!alive) return;
         if (items.length) {
-          const mapped = items.map((it: any, idx: number) => ({ t: Number(it.t ?? idx + 1), ts: new Date(it.ts).getTime(), home: Number(it.home || 0), away: Number(it.away || 0) }));
+          const mapped = items
+            .filter((it: any) => Number(it.home || 0) > 0 && Number(it.away || 0) > 0)
+            .map((it: any, idx: number) => ({ t: Number(it.t ?? idx + 1), ts: new Date(it.ts).getTime(), home: Number(it.home || 0), away: Number(it.away || 0) }));
           setLiveSeries(mapped);
         }
       } catch {}
@@ -341,8 +380,27 @@ export function useSportsBetting(initialId?: string) {
         if (!alive || !list.length) return;
         const row = list[0] || {};
         const bps = (n: any) => Number(n || 0);
-        const h = Number((bps(row.live_odds_home_bps) || bps(row.odds_home_bps)) / 10000 || matchData.odds.home);
-        const a = Number((bps(row.live_odds_away_bps) || bps(row.odds_away_bps)) / 10000 || matchData.odds.away);
+        const hRaw = Number((bps(row.live_odds_home_bps) || bps(row.odds_home_bps)) / 10000);
+        const aRaw = Number((bps(row.live_odds_away_bps) || bps(row.odds_away_bps)) / 10000);
+        let h = hRaw > 0 ? hRaw : matchData.odds.home;
+        let a = aRaw > 0 ? aRaw : matchData.odds.away;
+        const prevH = Number(matchData.odds.home || 0);
+        const prevA = Number(matchData.odds.away || 0);
+        if (prevH > 0 && prevA > 0) {
+          const K = 1 / prevH + 1 / prevA;
+          const ch = Math.abs(h - prevH);
+          const ca = Math.abs(a - prevA);
+          const clamp = (v: number) => Math.min(6.0, Math.max(1.2, Number(v.toFixed(2))));
+          if (ch >= DELTA_THRESHOLD && ca < DELTA_THRESHOLD) {
+            const probH = 1 / h;
+            const probA = Math.max(0.01, K - probH);
+            a = clamp(1 / probA);
+          } else if (ca >= DELTA_THRESHOLD && ch < DELTA_THRESHOLD) {
+            const probA = 1 / a;
+            const probH = Math.max(0.01, K - probA);
+            h = clamp(1 / probH);
+          }
+        }
         const homeName = String(row?.home_name ?? matchData.teams.home.name);
         const awayName = String(row?.away_name ?? matchData.teams.away.name);
         const rawStatus = String(row?.status ?? '').toLowerCase();
@@ -460,10 +518,61 @@ export function useSportsBetting(initialId?: string) {
     setIsLive(true);
     setIsFinalFlag(false);
     liveStartAtRef.current = Date.now();
-    // 后端驱动：不设置 simEndsAt，不启动本地模拟定时器
     setLiveSeries([]);
     setEvents([]);
     setLocalSimActive(true);
+    setMatchData(prev => ({
+      ...prev,
+      kickoffAt: prev.kickoffAt || Date.now(),
+      simEndsAt: Date.now() + 60 * 60 * 1000,
+      odds: { ...prev.odds, home: 2.65, away: 1.35, liquidation: computeLiquidation(Math.max(2.65, 1.35) * 0.85, prev.wager.multiplier) }
+    }));
+    if (mockOddsMode) {
+      if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; }
+      const scheduleScoreTick = () => {
+        const gap = Math.abs(Number(matchData.homeScore || 0) - Number(matchData.awayScore || 0));
+        const factor = 0.5 + 0.5 * Math.exp(-0.6 * gap);
+        const delay = Math.max(3000, Math.min(9000, Math.floor(9000 - 6000 * factor)));
+        simulateScoresTimerRef.current = setTimeout(() => {
+          const pick = Math.random() < 0.5 ? 'home' : 'away';
+          setMatchData(prev => {
+            const homeScore = Number(prev.homeScore || 0) + (pick === 'home' ? 1 : 0);
+            const awayScore = Number(prev.awayScore || 0) + (pick === 'away' ? 1 : 0);
+            return { ...prev, homeScore, awayScore, score: { home: homeScore, away: awayScore } };
+          });
+          scheduleScoreTick();
+        }, delay);
+      };
+      scheduleScoreTick();
+      if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; }
+      devSimTimerRef.current = setInterval(() => {
+        const now = Date.now();
+        const se = matchData.simEndsAt || (now + 60 * 60 * 1000);
+        const remainRatio = Math.max(0, Math.min(1, (se - now) / (60 * 60 * 1000)));
+        const last = { home: Number(matchData.odds.home || 2.65), away: Number(matchData.odds.away || 1.35) };
+        const jumpSign = Math.sign((matchData.homeScore || 0) - (matchData.awayScore || 0)) || (Math.random() < 0.5 ? -1 : 1);
+        const next = computeLiveOddsFromScore({ home: Number(matchData.homeScore || 0), away: Number(matchData.awayScore || 0), remainRatio, last, jumpSign });
+        setMatchData(prev => {
+          const payout = calculatePayout(prev.wager.amount, prev.wager.multiplier, prev.wager.selectedTeam, { home: next.home, away: next.away });
+          return { ...prev, odds: { ...prev.odds, home: next.home, away: next.away }, wager: { ...prev.wager, payout } };
+        });
+        const ts = now;
+        const canAppendByTime = ts - (lastAppendTsRef.current || 0) >= APPEND_INTERVAL_MS;
+        if (canAppendByTime) {
+          setLiveSeries(prev => {
+            const lastP = prev[prev.length - 1];
+            const nextT = lastP ? lastP.t + 1 : 1;
+            const point: LivePoint = { t: nextT, ts, home: next.home, away: next.away };
+            lastAppendTsRef.current = ts;
+            return [...prev.slice(-119), point];
+          });
+          const fid = normalizeId(String(matchData.matchId || ''));
+          if (fid) {
+            apiClient.post('/api/v1/sports/live/odds', { fixture_id: fid, ts: Math.floor(ts / 1000), home: next.home, away: next.away }, { timeoutMs: 5000 }).catch(() => {});
+          }
+        }
+      }, SIM_UPDATE_MS);
+    }
   };
 
   const stopLive = () => {

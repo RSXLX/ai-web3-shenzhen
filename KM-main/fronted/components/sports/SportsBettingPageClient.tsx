@@ -82,7 +82,7 @@ export function SportsBettingPageClient(
         <Card className="tech-card mb-4">
           <CardHeader>
             <CardTitle className="text-center text-xl flex items-center justify-center gap-2">
-              {isLive ? t('sports.live') : t('sports.pre_game')}
+              {isLive ? t('sports.live') : (isFinal ? t('sports.status.final') : t('sports.pre_game'))}
               <LiveMatchIndicator isLive={isLive} />
             </CardTitle>
           </CardHeader>

@@ -145,3 +145,14 @@ impl UserRepository {
 }
 
 fn normalize_address(addr: &str) -> String { addr.trim().to_ascii_lowercase() }
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_address;
+
+    #[test]
+    fn test_normalize_address_lowercase() {
+        assert_eq!(normalize_address(" 0xAbCdEf "), "0xabcdef");
+        assert_eq!(normalize_address("0X53C1844Af058fE3B3195e49fEC8f97E0a4F87772"), "0x53c1844af058fe3b3195e49fec8f97e0a4f87772");
+    }
+}

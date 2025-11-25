@@ -12,8 +12,8 @@ export function PregameMatchCard({ match }: { match: LiveMatch }) {
   const hasFixture = /[?&]fixtureId=/.test(baseHref);
   const sep = baseHref.includes('?') ? '&' : '?';
   const href = hasFixture
-    ? `${baseHref}${sep}inplay=${encodeURIComponent(match.id)}`
-    : `${baseHref}${sep}fixtureId=${encodeURIComponent(match.id)}&inplay=${encodeURIComponent(match.id)}`;
+    ? `${baseHref}`
+    : `${baseHref}${sep}fixtureId=${encodeURIComponent(match.id)}`;
 
   const statusText = status.time || 'Scheduled';
 

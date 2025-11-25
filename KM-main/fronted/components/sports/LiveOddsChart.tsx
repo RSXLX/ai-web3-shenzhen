@@ -43,14 +43,37 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
   }, [chartData]);
 
   const [yDomainMin, yDomainMax] = useMemo(() => {
-    return [1, 4];
-  }, []);
+    const vals: number[] = [];
+    for (const p of chartData) { if (typeof p.home === 'number') vals.push(p.home); if (typeof p.away === 'number') vals.push(p.away); }
+    if (typeof liquidation === 'number' && liquidation > 0) vals.push(liquidation);
+    const baseMin = vals.length ? Math.min(...vals) : 1;
+    const baseMax = vals.length ? Math.max(...vals) : 4;
+    const pad = 0.1;
+    const min = Math.max(1, Number((baseMin - pad).toFixed(2)));
+    const max = Math.min(6, Number((baseMax + pad).toFixed(2)));
+    return [min, Math.max(min + 0.5, max)];
+  }, [chartData, liquidation]);
+
+  const selectedLiquidation = useMemo(() => {
+    if (!selectedTeam || !chartData.length) return null as number | null;
+    const last = chartData[chartData.length - 1];
+    const teamOdds = selectedTeam === 'home' ? Number(last.home || 0) : Number(last.away || 0);
+    const otherOdds = selectedTeam === 'home' ? Number(last.away || 0) : Number(last.home || 0);
+    const base = Math.max(teamOdds, otherOdds) * 0.85;
+    const factor = (teamOdds > 0 && otherOdds > 0) ? (teamOdds / (teamOdds + otherOdds)) : 0.5;
+    const val = base * (0.8 + 0.4 * factor);
+    const clamp = (v: number) => Math.min(yDomainMax, Math.max(yDomainMin, Number(v.toFixed(2))));
+    return clamp(val);
+  }, [chartData, selectedTeam, yDomainMin, yDomainMax]);
 
   const [xDomain, setXDomain] = useState<[number, number]>([0, 0]);
+  const [autoFollow, setAutoFollow] = useState<boolean>(true);
 
   useEffect(() => {
-    setXDomain([0, Number(lastX.toFixed(2))]);
-  }, [lastX]);
+    if (autoFollow) {
+      setXDomain([0, Number(lastX.toFixed(2))]);
+    }
+  }, [lastX, autoFollow]);
 
   return (
     <Card className="tech-card w-full min-w-0">
@@ -86,7 +109,9 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
                 }}
               />
               <Legend verticalAlign="top" align="center" wrapperStyle={{ fontSize: 12 }} />
-              <ReferenceLine y={liquidation} stroke="#9CA3AF" strokeDasharray="4 4" ifOverflow="extendDomain" label={{ position: 'right', value: t('sports.odds_live.liquidation'), fill: '#9CA3AF', fontSize: 10 }} />
+              {selectedLiquidation !== null ? (
+                <ReferenceLine y={selectedLiquidation as number} stroke="#9CA3AF" strokeDasharray="4 4" ifOverflow="extendDomain" label={{ position: 'right', value: t('sports.odds_live.liquidation'), fill: '#9CA3AF', fontSize: 10 }} />
+              ) : null}
               <Line type="monotone" dataKey="home" name={homeCode} stroke={homeStroke} strokeWidth={homeWidth} strokeOpacity={homeOpacity} dot={false} isAnimationActive={false} />
               <Line type="monotone" dataKey="away" name={awayCode} stroke={awayStroke} strokeWidth={awayWidth} strokeOpacity={awayOpacity} dot={false} isAnimationActive={false} />
               <Brush
@@ -102,6 +127,7 @@ export function LiveOddsChart({ homeCode, awayCode, data, liquidation, selectedT
                   const end = typeof range.endIndex === 'number' ? chartData[range.endIndex]?.x ?? xDomain[1] : xDomain[1];
                   if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
                     setXDomain([Number(start.toFixed(2)), Number(end.toFixed(2))]);
+                    setAutoFollow(false);
                   }
                 }}
               />
