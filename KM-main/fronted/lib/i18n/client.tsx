@@ -42,7 +42,10 @@ export function I18nProvider({ children, initialLocale }: { children: React.Reac
     try {
       const fromCookie = document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('locale='))
       const val = fromCookie ? (fromCookie.split('=')[1] as Locale) : null
-      if (val && (val === 'en' || val === 'zh')) setLocaleState(val)
+      let fromLocal: Locale | null = null
+      try { const lv = localStorage.getItem('locale'); if (lv && (lv === 'en' || lv === 'zh')) fromLocal = lv as Locale } catch {}
+      const useVal = fromLocal ?? val
+      if (useVal && (useVal === 'en' || useVal === 'zh')) setLocaleState(useVal)
     } catch {}
   }, [])
 

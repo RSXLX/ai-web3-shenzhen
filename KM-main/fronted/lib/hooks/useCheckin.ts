@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-hot-toast'
+import { useI18n } from '@/lib/i18n/client'
 import { getRewardsConfig, getRewardsStatus, getClaimStatus, postRewardsCheckin } from '@/lib/api/rewards'
-import { ensureAuth } from '@/lib/siwe'
 
 type RewardsConfig = { dailyAmount: number; paused: boolean; network: string }
 type CleanStatus = { checkedToday: boolean; streak: number; multiplier: number; actualAmount: number }
 type CheckinResult = { ok: boolean; error?: string }
 
 export function useCheckin(activeAddress?: string, chainId?: number) {
+  const { t } = useI18n()
   const [config, setConfig] = useState<RewardsConfig | null>(null)
   const [status, setStatus] = useState<CleanStatus | null>(null)
   const [latestClaim, setLatestClaim] = useState<any>(null)
@@ -32,7 +33,7 @@ export function useCheckin(activeAddress?: string, chainId?: number) {
     if (pollRef.current) return
     setClaiming(true)
     if (!claimToastIdRef.current) {
-      const id = toast.loading('领取处理中')
+      const id = toast.loading(t('rewards.claimProcessing') || '领取处理中')
       claimToastIdRef.current = id
     }
     pollRef.current = setInterval(async () => {
@@ -44,14 +45,14 @@ export function useCheckin(activeAddress?: string, chainId?: number) {
           setClaiming(true)
         }
         if (c && c.status === 'succeeded') {
-          if (claimToastIdRef.current) toast.success('领取成功', { id: claimToastIdRef.current });
+          if (claimToastIdRef.current) toast.success(t('rewards.claimSucceeded') || '领取成功', { id: claimToastIdRef.current });
           claimToastIdRef.current = null
           setClaiming(false)
           if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
           await refresh()
         }
         if (c && c.status === 'failed') {
-          if (claimToastIdRef.current) toast.error('领取失败', { id: claimToastIdRef.current });
+          if (claimToastIdRef.current) toast.error(t('rewards.claimFailed') || '领取失败', { id: claimToastIdRef.current });
           claimToastIdRef.current = null
           setClaiming(false)
           if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
@@ -77,7 +78,7 @@ export function useCheckin(activeAddress?: string, chainId?: number) {
     try {
       const st = await getRewardsStatus()
       if (st?.data?.checkedToday) {
-        toast.error('今天已经签到过啦')
+        toast.error(t('rewards.alreadyCheckedIn') || '今天已经签到过啦')
         return { ok: false, error: 'ALREADY_CHECKED_IN' }
       }
       try {
@@ -86,21 +87,17 @@ export function useCheckin(activeAddress?: string, chainId?: number) {
       } catch (e: any) {
         const msg = (e?.raw && e?.raw?.error) ? String(e.raw.error) : String(e?.message || e)
         if ((e?.status === 401) || msg.toLowerCase().includes('unauthorized')) {
-          if (activeAddress && chainId) {
-            const ok = await ensureAuth(activeAddress, chainId, { force: true })
-            if (!ok) throw new Error('Auth required')
-            const r2 = await postRewardsCheckin(); if (!r2?.success) throw new Error(r2?.error?.message || 'Check-in failed')
-          } else { throw new Error('Auth required') }
+          throw new Error('Unauthorized')
         } else { throw e }
       }
-      toast.success('签到成功')
+      toast.success(t('rewards.checkinSuccess') || '签到成功')
       setStatus((prev) => prev ? { ...prev, checkedToday: true } as CleanStatus : prev)
       await refresh()
       startPolling()
       return { ok: true }
     } catch (e: any) {
       setError(String(e?.message || e))
-      toast.error('签到失败')
+      toast.error(t('rewards.checkinFailed') || '签到失败')
       return { ok: false, error: String(e?.message || e) }
     } finally { setLoading(false); lockRef.current = false }
   }, [activeAddress, chainId, refresh, startPolling])

@@ -38,7 +38,7 @@ export async function getKmarkBalance(address?: string): Promise<{ ok: boolean; 
   }
 
   // Fallback to API
-  return apiClient.get('/api/wallets/kmark-balance', { query: { address } })
+  return apiClient.get(`/api/v1/wallets/${address}/kmark_balance`)
 }
 
 /**

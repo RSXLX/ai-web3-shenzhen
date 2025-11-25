@@ -49,6 +49,21 @@ pub async fn get_user_stats(state: web::Data<AppState>, path: web::Path<AddressP
 }
 
 #[derive(Deserialize)]
+pub struct StatsQuery { pub wallet_address: Option<String> }
+
+pub async fn get_user_stats_by_query(state: web::Data<AppState>, query: web::Query<StatsQuery>) -> Result<HttpResponse> {
+    let addr = query.wallet_address.clone().unwrap_or_default();
+    let addr = addr.trim().to_string();
+    if addr.is_empty() {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("INVALID_ARGS", "wallet_address required")));
+    }
+    let repo = OrderRepository::new(state.db_pool.clone());
+    let stats = repo.get_user_stats(&addr).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    Ok(HttpResponse::Ok().json(ApiResponse::success(stats)))
+}
+
+#[derive(Deserialize)]
 pub struct OrderPath { pub id: i64 }
 
 pub async fn get_order(state: web::Data<AppState>, path: web::Path<OrderPath>) -> Result<HttpResponse> {
@@ -100,9 +115,9 @@ pub struct ClaimOrderBody { pub wallet_address: String }
 
 pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>, body: web::Json<ClaimOrderBody>) -> Result<HttpResponse> {
     let id = path.id;
-    let wallet = body.wallet_address.trim().to_string();
-    if wallet.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_ARGS", "wallet_address required"))); }
-    let row = sqlx::query(r#"SELECT id, status, close_price::DOUBLE PRECISION AS close_price, is_claimed FROM orders WHERE id = $1"#)
+    let requested_wallet = body.wallet_address.trim().to_string();
+    if requested_wallet.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_ARGS", "wallet_address required"))); }
+    let row = sqlx::query(r#"SELECT o.id, o.status, o.close_price::DOUBLE PRECISION AS close_price, o.is_claimed, u.address AS user_address FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = $1"#)
         .bind(id)
         .fetch_optional(&state.db_pool)
         .await
@@ -112,18 +127,24 @@ pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>,
     let status: String = r.try_get("status").unwrap_or_else(|_| "placed".to_string());
     let claimed: Option<bool> = r.try_get("is_claimed").ok();
     let close_price: f64 = r.try_get("close_price").unwrap_or(0.0);
+    let owner_wallet: String = r.try_get("user_address").unwrap_or_else(|_| String::new());
     if status.to_lowercase() != "settled" { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("NOT_SETTLED", "order not settled"))); }
     if claimed.unwrap_or(false) { return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "claimed": true })))); }
     if close_price <= 0.0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("NO_PAYOUT", "no payout"))); }
-
-    let token_addr_env = env_config::require_token_address()
+    if owner_wallet.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("OWNER_WALLET_MISSING", "order owner wallet missing"))); }
+    if owner_wallet.trim().to_ascii_lowercase() != requested_wallet.trim().to_ascii_lowercase() {
+        return Ok(HttpResponse::Unauthorized().json(ApiResponse::<()>::error("NOT_ORDER_OWNER", "wallet not match order owner")));
+    }
+    let token_addr_env = std::env::var("TOKEN_ADDRESS")
+        .or_else(|_| std::env::var("KMARK_TOKEN_ADDRESS"))
+        .or_else(|_| std::env::var("NEXT_PUBLIC_KMARK_ADDR"))
+        .or_else(|_| std::env::var("NEXT_PUBLIC_BSC_TOKEN_ADDRESS"))
         .map_err(|_| actix_web::error::ErrorInternalServerError("missing token address"))?;
-    let to_addr = parse_evm_address(&wallet).ok_or_else(|| actix_web::error::ErrorBadRequest("bad wallet address"))?;
+    let to_addr = parse_evm_address(&owner_wallet).ok_or_else(|| actix_web::error::ErrorBadRequest("bad wallet address"))?;
     let cfg = EthConfig::from_env_for(&token_addr_env).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let svc = KmarkTokenService::new(cfg).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let gas_limit = std::env::var("GAS_LIMIT").ok().and_then(|s| s.parse::<u64>().ok()).map(U256::from).unwrap_or(U256::from(200_000u64));
     let gas_price = std::env::var("MAX_GAS_PRICE").ok().and_then(|s| s.parse::<u64>().ok()).map(U256::from).unwrap_or(U256::from(20_000_000_000u64));
-
     let amount_wei = U256::from((close_price * 1e18f64) as u128);
     let receipt = svc.mint_kmark(to_addr, amount_wei, gas_limit, gas_price).await;
     match receipt {
@@ -142,7 +163,7 @@ pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>,
                 .bind("orders.claim.onchain")
                 .bind("orders")
                 .bind(id)
-                .bind(serde_json::json!({ "wallet_address": wallet, "tx_hash": tx_hash, "gas_used": gas_used, "block_number": block_number, "block_time": block_time }))
+                .bind(serde_json::json!({ "wallet_address": owner_wallet, "requested_wallet": requested_wallet, "tx_hash": tx_hash, "gas_used": gas_used, "block_number": block_number, "block_time": block_time }))
                 .execute(&mut *tx)
                 .await;
             tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
@@ -153,7 +174,7 @@ pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>,
                 .bind("orders.claim.failed")
                 .bind("orders")
                 .bind(id)
-                .bind(serde_json::json!({ "wallet_address": wallet, "error": format!("{}", e) }))
+                .bind(serde_json::json!({ "wallet_address": owner_wallet, "requested_wallet": requested_wallet, "error": format!("{}", e) }))
                 .execute(&state.db_pool)
                 .await;
             Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("CLAIM_FAILED", "mint failed")))

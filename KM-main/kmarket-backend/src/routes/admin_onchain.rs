@@ -2,6 +2,7 @@ use actix_web::{web, HttpRequest, HttpResponse, Result};
 use serde::Deserialize;
 use ethers::types::U256;
 use sqlx::Row;
+use bigdecimal::ToPrimitive;
 
 use crate::state::AppState;
 use crate::utils::response::ApiResponse;
@@ -164,8 +165,8 @@ pub async fn update_market_status_onchain(
         ))
     };
 
-    // 获取市场的market_id和contract_address
-    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+    // 获取市场的market_id、contract_address、winning_option
+    let row = sqlx::query("SELECT market_id, market_address, winning_option FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -179,6 +180,7 @@ pub async fn update_market_status_onchain(
 
     let market_id: i64 = r.try_get("market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
+    let winning_opt: Option<i16> = r.try_get::<Option<i16>, _>("winning_option").ok().flatten();
 
     // 调用合约
     let cfg = EthConfig::from_env_for(&contract_addr)
@@ -215,6 +217,87 @@ pub async fn update_market_status_onchain(
     }))
     .execute(&state.db_pool)
     .await;
+
+    // 若更新为 settled，则自动结算订单并在链上执行结算
+    if p.new_status == "settled" {
+        // 需要已有 winning_option
+        let Some(winning) = winning_opt else {
+            return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("winning_option_required", "winning_option not set for market")));
+        };
+
+        // 订单批量结算（事务）
+        let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        let resolved_at = chrono::Utc::now();
+        let ords = sqlx::query("SELECT id, user_id, amount, odds, option FROM orders WHERE market_id = $1 AND status = 'placed'")
+            .bind(market_db_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        let mut settled_count: i64 = 0;
+        let mut total_pnl: f64 = 0.0;
+        for r in ords {
+            let oid: i64 = r.try_get("id").unwrap_or_default();
+            let uid: i64 = r.try_get("user_id").unwrap_or_default();
+            let amount_dec: bigdecimal::BigDecimal = r.try_get("amount").unwrap_or_else(|_| bigdecimal::BigDecimal::from(0));
+            let amount = amount_dec.to_f64().unwrap_or(0.0);
+            let odds_dec: bigdecimal::BigDecimal = r.try_get("odds").unwrap_or_else(|_| bigdecimal::BigDecimal::from(1));
+            let odds = odds_dec.to_f64().unwrap_or(1.0);
+            let option: i16 = r.try_get("option").unwrap_or(0);
+            let is_draw = !(winning == 0 || winning == 1);
+            let is_win = !is_draw && (winning == option);
+            let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
+            let close_pnl = if is_draw { 0.0 } else { close_price - amount };
+            let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
+                .bind(resolved_at)
+                .bind(close_price)
+                .bind(close_pnl)
+                .bind(oid)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            let _ = sqlx::query("UPDATE users SET total_pnl = COALESCE(total_pnl, 0) + $1 WHERE id = $2")
+                .bind(close_pnl)
+                .bind(uid)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+                .bind(admin_id)
+                .bind("admin.order_settle_batch")
+                .bind("orders")
+                .bind(oid)
+                .bind(serde_json::json!({"close_price": close_price, "close_pnl": close_pnl, "winning_option": winning, "option": option }))
+                .execute(&mut *tx)
+                .await;
+            settled_count += 1;
+            total_pnl += close_pnl;
+        }
+        tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+        // 链上结算（与 winning_option 同步）
+        let res_code = match winning { 0 => SettlementResult::OptionA, 1 => SettlementResult::OptionB, _ => SettlementResult::Draw };
+        let settle_rc = svc.settle(U256::from(market_id as u64), res_code, cfg.gas_limit, cfg.max_gas_price).await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+        let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+            .bind(admin_id)
+            .bind("admin.onchain_settle")
+            .bind("markets")
+            .bind(market_db_id)
+            .bind(serde_json::json!({"tx_hash": settle_rc.transaction_hash, "block": settle_rc.block_number, "gas_used": settle_rc.gas_used}))
+            .execute(&state.db_pool)
+            .await;
+
+        return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+            "txHash": format!("{:?}", receipt.transaction_hash),
+            "status": p.new_status,
+            "settled_orders": settled_count,
+            "total_pnl": total_pnl,
+            "settleTx": settle_rc.transaction_hash,
+            "settleBlock": settle_rc.block_number,
+            "settleGasUsed": settle_rc.gas_used
+        }))));
+    }
 
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
         "txHash": format!("{:?}", receipt.transaction_hash),
@@ -476,12 +559,45 @@ pub async fn create_nba_market_and_bind_onchain(
 
     let dur = p.duration_secs.unwrap_or(60).max(10);
 
-    // 获取主队信息
+    // 获取主队信息（优先使用传入ID或名称；未提供则随机；严格命中表数据）
     let (home_id, home_name) = if let Some(name_raw) = p.home_name.as_ref().and_then(|s| {
         let t = s.trim().chars().filter(|c| !c.is_control()).collect::<String>();
         if t.is_empty() { None } else { Some(t) }
     }) {
-        (p.home_team_id.unwrap_or(0), name_raw)
+        if let Some(tid) = p.home_team_id {
+            let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id = $1 LIMIT 1")
+                .bind(tid)
+                .fetch_optional(&state.db_pool)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            if let Some(r) = r {
+                (r.try_get::<i32,_>("team_id").unwrap_or(tid), r.try_get::<String,_>("full_name").unwrap_or(name_raw.clone()))
+            } else {
+                let r = sqlx::query("SELECT team_id, full_name FROM nba_teams ORDER BY random() LIMIT 1")
+                    .fetch_one(&state.db_pool)
+                    .await
+                    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+                (r.try_get::<i32,_>("team_id").unwrap_or(tid), r.try_get::<String,_>("full_name").unwrap_or(name_raw))
+            }
+        } else {
+            let abbr = name_raw.trim().to_uppercase();
+            let like = format!("%{}%", name_raw.trim());
+            let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE abbreviation = $1 OR full_name ILIKE $2 LIMIT 1")
+                .bind(&abbr)
+                .bind(&like)
+                .fetch_optional(&state.db_pool)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            if let Some(r) = r {
+                (r.try_get::<i32,_>("team_id").unwrap_or(0), r.try_get::<String,_>("full_name").unwrap_or(name_raw))
+            } else {
+                let r2 = sqlx::query("SELECT team_id, full_name FROM nba_teams ORDER BY random() LIMIT 1")
+                    .fetch_one(&state.db_pool)
+                    .await
+                    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+                (r2.try_get::<i32,_>("team_id").unwrap_or(0), r2.try_get::<String,_>("full_name").unwrap_or(name_raw))
+            }
+        }
     } else if let Some(tid) = p.home_team_id {
         let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id = $1 LIMIT 1")
             .bind(tid)
@@ -489,29 +605,73 @@ pub async fn create_nba_market_and_bind_onchain(
             .await
             .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
         if let Some(r) = r {
-            (r.try_get::<i32,_>("team_id").unwrap_or(tid),
-             r.try_get::<String,_>("full_name").unwrap_or_else(|_| "HOME".to_string()))
+            (r.try_get::<i32,_>("team_id").unwrap_or(tid), r.try_get::<String,_>("full_name").unwrap_or_else(|_| "".to_string()))
         } else {
-            (tid, "HOME".to_string())
+            let r = sqlx::query("SELECT team_id, full_name FROM nba_teams ORDER BY random() LIMIT 1")
+                .fetch_one(&state.db_pool)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            (r.try_get::<i32,_>("team_id").unwrap_or(tid), r.try_get::<String,_>("full_name").unwrap_or_else(|_| "".to_string()))
         }
     } else {
         let r = sqlx::query("SELECT team_id, full_name FROM nba_teams ORDER BY random() LIMIT 1")
             .fetch_one(&state.db_pool)
             .await
             .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-        (r.try_get::<i32,_>("team_id").unwrap_or(0),
-         r.try_get::<String,_>("full_name").unwrap_or_else(|_| "HOME".to_string()))
+        let idv = r.try_get::<i32,_>("team_id").unwrap_or(0);
+        let namev = r.try_get::<String,_>("full_name").unwrap_or_else(|_| "".to_string());
+        if namev.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("nba_teams_empty", "no teams available"))); }
+        (idv, namev)
     };
 
-    // 获取客队信息
+    // 获取客队信息（优先使用传入ID或名称；未提供则随机；严格命中表数据，且不同于主队）
     let mut away_id = home_id;
     let mut away_name = String::new();
     if let Some(name_raw) = p.away_name.as_ref().and_then(|s| {
         let t = s.trim().chars().filter(|c| !c.is_control()).collect::<String>();
         if t.is_empty() { None } else { Some(t) }
     }) {
-        away_id = p.away_team_id.unwrap_or(if home_id == 0 { 1 } else { 0 });
-        away_name = name_raw;
+        if let Some(tid) = p.away_team_id {
+            let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id = $1 LIMIT 1")
+                .bind(tid)
+                .fetch_optional(&state.db_pool)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            if let Some(r) = r {
+                away_id = r.try_get::<i32,_>("team_id").unwrap_or(tid);
+                away_name = r.try_get::<String,_>("full_name").unwrap_or(name_raw.clone());
+            } else {
+                let r2 = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id <> $1 ORDER BY random() LIMIT 1")
+                    .bind(home_id)
+                    .fetch_one(&state.db_pool)
+                    .await
+                    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+                away_id = r2.try_get::<i32,_>("team_id").unwrap_or(tid);
+                away_name = r2.try_get::<String,_>("full_name").unwrap_or(name_raw.clone());
+            }
+        } else {
+            let abbr = name_raw.trim().to_uppercase();
+            let like = format!("%{}%", name_raw.trim());
+            let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE (abbreviation = $1 OR full_name ILIKE $2) AND team_id <> $3 LIMIT 1")
+                .bind(&abbr)
+                .bind(&like)
+                .bind(home_id)
+                .fetch_optional(&state.db_pool)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            if let Some(r) = r {
+                away_id = r.try_get::<i32,_>("team_id").unwrap_or(0);
+                away_name = r.try_get::<String,_>("full_name").unwrap_or(name_raw.clone());
+            } else {
+                let r2 = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id <> $1 ORDER BY random() LIMIT 1")
+                    .bind(home_id)
+                    .fetch_one(&state.db_pool)
+                    .await
+                    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+                away_id = r2.try_get::<i32,_>("team_id").unwrap_or(0);
+                away_name = r2.try_get::<String,_>("full_name").unwrap_or(name_raw);
+            }
+        }
     } else if let Some(tid) = p.away_team_id {
         let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id = $1 LIMIT 1")
             .bind(tid)
@@ -520,10 +680,15 @@ pub async fn create_nba_market_and_bind_onchain(
             .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
         if let Some(r) = r {
             away_id = r.try_get::<i32,_>("team_id").unwrap_or(tid);
-            away_name = r.try_get::<String,_>("full_name").unwrap_or_else(|_| "AWAY".to_string());
+            away_name = r.try_get::<String,_>("full_name").unwrap_or_else(|_| "".to_string());
         } else {
-            away_id = tid;
-            away_name = "AWAY".to_string();
+            let r2 = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id <> $1 ORDER BY random() LIMIT 1")
+                .bind(home_id)
+                .fetch_one(&state.db_pool)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            away_id = r2.try_get::<i32,_>("team_id").unwrap_or(tid);
+            away_name = r2.try_get::<String,_>("full_name").unwrap_or_else(|_| "".to_string());
         }
     } else {
         let r = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE team_id <> $1 ORDER BY random() LIMIT 1")
@@ -532,7 +697,8 @@ pub async fn create_nba_market_and_bind_onchain(
             .await
             .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
         away_id = r.try_get::<i32,_>("team_id").unwrap_or(0);
-        away_name = r.try_get::<String,_>("full_name").unwrap_or_else(|_| "AWAY".to_string());
+        away_name = r.try_get::<String,_>("full_name").unwrap_or_else(|_| "".to_string());
+        if away_name.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("nba_teams_empty", "no teams available for away"))); }
     }
 
     let title = p.title.clone().unwrap_or_else(|| format!("NBA: {} vs {}", home_name, away_name));

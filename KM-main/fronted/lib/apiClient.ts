@@ -87,28 +87,20 @@ async function attemptReLogin(): Promise<boolean> {
 }
 
 function buildUrl(path: string, query?: RequestOptions['query'], base?: string): string {
-  const baseUrl = base ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
-  const isAbsolute = path.startsWith('http');
-  // 仅将 /api/* 但不包含 /api/v1/* 视为前端本地路由
-  const isFrontendApi = path.startsWith('/api/') && !path.startsWith('/api/v1/');
-  const isBackendV1Path = path.startsWith('/api/v1/');
+  const baseUrl = (base ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080/api/v1').replace(/\/+$/, '');
+  const isAbsolute = /^https?:\/\//.test(path);
+  const backendOrigin = baseUrl ? baseUrl.replace(/\/api\/v1\/?$/, '') : '';
   let full = path;
   if (!isAbsolute) {
-    if (isFrontendApi) {
-      // 前端本地路由，保持同源
-      full = path;
-    } else if (isBackendV1Path) {
-      // 浏览器环境下对 /api/v1/* 一律走同源，交由 Next.js rewrites 转发
-      if (typeof window !== 'undefined') {
-        full = path;
-      } else {
-        // SSR/脚本环境仍按后端基址直连
-        const backendOrigin = baseUrl ? baseUrl.replace(/\/api\/v1\/?$/, '') : '';
-        full = `${backendOrigin}${path}`;
-      }
+    if (path.startsWith('/api/v1/')) {
+      full = `${backendOrigin}${path}`;
+    } else if (path.startsWith('/api/wallpaper')) {
+      full = `${backendOrigin}${path}`;
+    } else if (path.startsWith('/api/')) {
+      const rest = path.slice(5);
+      full = `${backendOrigin}/api/v1/${rest}`;
     } else {
-      // 其他后端相对路径，直接拼接 BASE_URL
-      full = `${baseUrl}${path}`;
+      full = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     }
   }
   const url = new URL(full, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
@@ -158,7 +150,7 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
   
 
   const controller = new AbortController();
-  const timeoutMs = opts.timeoutMs ?? 10000;
+  const timeoutMs = opts.timeoutMs ?? Number(process.env.NEXT_PUBLIC_API_TIMEOUT_MS ?? 10000);
   const timeout = setTimeout(() => controller.abort(new DOMException('Timeout', 'AbortError')), timeoutMs);
   const signal = opts.signal ?? controller.signal;
 
@@ -181,7 +173,7 @@ async function request(method: HttpMethod, path: string, opts: RequestOptions = 
     body: isWrite && opts.body != null ? JSON.stringify(opts.body) : undefined,
     signal,
     cache: 'no-store',
-    credentials: 'include', // 确保发送 HttpOnly Cookie
+    credentials: 'include',
   })
     .then(async (res) => {
       clearTimeout(timeout);

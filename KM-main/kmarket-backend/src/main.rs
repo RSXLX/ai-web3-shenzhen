@@ -47,7 +47,6 @@ async fn main() -> std::io::Result<()> {
 
     HttpServer::new(move || {
         let cors = if let Some(ref url) = frontend_url {
-            // 生产环境: 仅允许指定的前端域名
             tracing::info!("CORS configured for frontend: {}", url);
             Cors::default()
                 .allowed_origin(url)
@@ -57,15 +56,22 @@ async fn main() -> std::io::Result<()> {
                     actix_web::http::header::CONTENT_TYPE,
                     actix_web::http::header::ACCEPT,
                 ])
+                .allowed_header(actix_web::http::header::HeaderName::from_static("x-no-401-auto"))
                 .supports_credentials()
                 .max_age(3600)
         } else {
-            // 开发环境: 允许所有源
-            tracing::info!("CORS configured for development (allow any origin)");
+            let dev_origin = std::env::var("DEV_FRONTEND_URL").unwrap_or_else(|_| "http://localhost:3000".to_string());
+            tracing::info!("CORS configured for development frontend: {}", dev_origin);
             Cors::default()
-                .allow_any_origin()
-                .allow_any_method()
-                .allow_any_header()
+                .allowed_origin(&dev_origin)
+                .allowed_methods(vec!["GET", "POST", "PUT", "DELETE", "OPTIONS"])
+                .allowed_headers(vec![
+                    actix_web::http::header::AUTHORIZATION,
+                    actix_web::http::header::CONTENT_TYPE,
+                    actix_web::http::header::ACCEPT,
+                ])
+                .allowed_header(actix_web::http::header::HeaderName::from_static("x-no-401-auto"))
+                .supports_credentials()
                 .max_age(3600)
         };
 
@@ -98,6 +104,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/orders/{id}/claim", web::post().to(routes::orders::claim_order))
                     .route("/users/{address}/orders", web::get().to(routes::orders::get_user_orders))
                     .route("/users/{address}/stats", web::get().to(routes::orders::get_user_stats))
+                    .route("/users/stats", web::get().to(routes::orders::get_user_stats_by_query))
                     .route("/users", web::post().to(routes::users::create_user))
                     .route("/users/{id}", web::get().to(routes::users::get_user))
                     .route("/users/{id}", web::put().to(routes::users::update_user_email))
@@ -200,6 +207,7 @@ async fn main() -> std::io::Result<()> {
                             .route("/markets/resolve", web::post().to(routes::compat::resolve_market_compat))
                             .route("/positions/claim", web::post().to(routes::compat::claim_position_compat))
                     )
+                    .route("/positions", web::get().to(routes::compat::get_frontend_positions_by_query))
             )
             .route("/health", web::get().to(routes::health::health_check))
     })

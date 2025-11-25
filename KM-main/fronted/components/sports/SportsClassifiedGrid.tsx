@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { LiveInPlayGrid } from '@/components/sports/LiveInPlayGrid';
 import type { LiveMatch } from '@/components/sports/LiveMatchCard';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
@@ -19,6 +19,7 @@ export function SportsClassifiedGrid() {
   const [fixtures, setFixtures] = useState<MockFixture[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pendingRef = useRef(false);
 
   const [activeSport, setActiveSport] = useState<string>('All');
   const [activeLeagues, setActiveLeagues] = useState<Set<string>>(new Set());
@@ -28,8 +29,10 @@ export function SportsClassifiedGrid() {
   useEffect(() => {
     let cancelled = false;
     async function load() {
+      if (pendingRef.current) return;
       setLoading(true); setError(null);
       try {
+        pendingRef.current = true;
         const apiFixtures = await fetchFixtures({ status: activeStatus, sport: activeSport !== 'All' ? activeSport : undefined, page: 1, limit: 50 });
         console.log('[SportsClassifiedGrid] 获取到fixtures:', apiFixtures.length, 'activeStatus:', activeStatus);
         console.log('[SportsClassifiedGrid] 前3条fixtures详情:', apiFixtures.slice(0, 3).map(f => ({
@@ -46,6 +49,7 @@ export function SportsClassifiedGrid() {
         if (!cancelled) setError('加载后端赛程失败');
       } finally {
         if (!cancelled) setLoading(false);
+        pendingRef.current = false;
       }
     }
     load();
@@ -58,11 +62,14 @@ export function SportsClassifiedGrid() {
     let cancelled = false;
     const interval = setInterval(async () => {
       try {
+        if (pendingRef.current) return;
+        pendingRef.current = true;
         const apiFixtures = await fetchFixtures({ status: 'live', sport: activeSport !== 'All' ? activeSport : undefined, page: 1, limit: 50 });
         if (!cancelled) setFixtures(apiFixtures);
       } catch (e) {
         // 静默失败，保留现有列表
       }
+      finally { pendingRef.current = false; }
     }, 5000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [activeStatus, activeSport]);

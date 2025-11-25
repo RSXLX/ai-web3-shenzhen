@@ -313,7 +313,9 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
     let id = path.into_inner();
     let p = payload.into_inner();
     let resolved_at = p.resolved_at.unwrap_or_else(|| chrono::Utc::now());
-    let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    tracing::info!(target: "kmarket_backend", "[settle_market] start id={} actor_id={} winning_option={} resolved_at={}", id, actor_id, p.winning_option, resolved_at);
+    let mut tx = state.db_pool.begin().await.map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算市场] 开启事务失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
+    tracing::info!(target: "kmarket_backend", "[settle_market] update market id={}", id);
     let _ = sqlx::query("UPDATE markets SET status = 'settled', winning_option = $1, resolved_at = $2 WHERE id = $3")
         .bind(p.winning_option)
         .bind(resolved_at)
@@ -322,11 +324,13 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
 
+    tracing::info!(target: "kmarket_backend", "[结算市场] 加载待结算订单 local_id={}", id);
     let ords = sqlx::query("SELECT id, user_id, amount, odds, option FROM orders WHERE market_id = $1 AND status = 'placed'")
         .bind(id)
         .fetch_all(&mut *tx)
         .await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        .map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算市场] 读取订单失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
+    tracing::info!(target: "kmarket_backend", "[settle_market] fetched {} placed orders", ords.len());
     let mut settled_count: i64 = 0;
     let mut total_pnl: f64 = 0.0;
     for r in ords {
@@ -341,6 +345,7 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
         let is_win = !is_draw && (p.winning_option == option);
         let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
         let close_pnl = if is_draw { 0.0 } else { close_price - amount };
+        tracing::info!(target: "kmarket_backend", "[settle_market] order id={} user_id={} option={} is_draw={} is_win={} close_price={} close_pnl={}", oid, uid, option, is_draw, is_win, close_price, close_pnl);
         let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
             .bind(resolved_at)
             .bind(close_price)
@@ -376,9 +381,11 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
         .execute(&mut *tx)
         .await;
 
-    tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    tracing::info!(target: "kmarket_backend", "[settle_market] commit tx settled_count={} total_pnl={}", settled_count, total_pnl);
+    tx.commit().await.map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算市场] 提交事务失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
 
     let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    tracing::info!(target: "kmarket_backend", "[settle_market] onchain_enabled={}", onchain_enabled);
     if onchain_enabled {
         let row2 = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
             .bind(id)
@@ -387,32 +394,78 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
             .ok()
             .flatten();
         if let Some(r) = row2 {
-            let mid: i64 = r.try_get("market_id").unwrap_or(0);
+            let mut mid: i64 = r.try_get("market_id").unwrap_or(0);
             let addr_opt: Option<String> = r.try_get::<Option<String>, _>("market_address").ok().flatten();
             if let Some(addr) = addr_opt {
                 if let Some(_evm) = parse_evm_address(&addr) {
                     let cfg = match EthConfig::from_env_for(&addr) { Ok(c) => c, Err(e) => {
+                        tracing::error!(target: "kmarket_backend", "[settle_market] onchain cfg error: {:?}", e);
                         return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("onchain_config_error", &e.to_string())));
                     }};
                     let svc = match EthSettlementService::new(cfg.clone()).await { Ok(s) => s, Err(e) => {
+                        tracing::error!(target: "kmarket_backend", "[settle_market] onchain service error: {:?}", e);
                         return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("onchain_service_error", &e.to_string())));
                     }};
-                    match svc.validate_settlement(U256::from(mid as u64)).await {
-                        Ok(_) => {}
-                        Err(e) => {
+                    if mid <= 0 {
+                        tracing::warn!(target: "kmarket_backend", "[settle_market] missing onchain market_id for local_id={} addr={}", id, addr);
+                        let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
+                            .bind(actor_id)
+                            .bind("admin.onchain_settle_missing_market_id")
+                            .bind("markets")
+                            .bind(id)
+                            .bind(serde_json::json!({"addr": addr}))
+                            .execute(&state.db_pool).await;
+                        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_missing_market_id", "market_id not bound to contract")));
+                    }
+                    tracing::info!(target: "kmarket_backend", "[settle_market] onchain target market_id={} contract_address={}", mid, addr);
+                    let mut validated = svc.validate_settlement(U256::from(mid as u64)).await.is_ok();
+                    if !validated {
+                        if let Ok(mi) = svc.get_market(U256::from(mid as u64)).await {
+                            let now_secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+                            tracing::info!(target: "kmarket_backend", "[settle_market] onchain market info status={} end_time={} now={} mid={}", mi.status, mi.end_time, now_secs, mid);
+                            if mi.status != 1 && mi.end_time.as_u64() <= now_secs {
+                                if let Ok(_rc) = svc.update_market_status(U256::from(mid as u64), MarketStatus::Active, cfg.gas_limit, cfg.max_gas_price).await {
+                                    validated = svc.validate_settlement(U256::from(mid as u64)).await.is_ok();
+                                }
+                            }
+                        }
+                        if let Ok(row_fix) = sqlx::query("SELECT payload_json FROM audit_logs WHERE resource = 'markets' AND resource_id = $1 AND action IN ($2,$3) ORDER BY id DESC LIMIT 1")
+                            .bind(id)
+                            .bind("admin.create_nba_market_and_bind_onchain")
+                            .bind("admin.market_bind_onchain")
+                            .fetch_optional(&state.db_pool)
+                            .await
+                        {
+                            if let Some(rfix) = row_fix {
+                                let pj: serde_json::Value = rfix.try_get("payload_json").unwrap_or(serde_json::json!({}));
+                                if let Some(new_mid) = pj.get("onchain_market_id").and_then(|v| v.as_i64()) {
+                                    let _ = sqlx::query("UPDATE markets SET market_id = $1 WHERE id = $2")
+                                        .bind(new_mid)
+                                        .bind(id)
+                                        .execute(&state.db_pool)
+                                        .await;
+                                    if svc.validate_settlement(U256::from(new_mid as u64)).await.is_ok() {
+                                        mid = new_mid;
+                                        validated = true;
+                                    }
+                                }
+                            }
+                        }
+                        if !validated {
+                            tracing::warn!(target: "kmarket_backend", "[settle_market] skip pre-validation, attempting onchain settle mid={} addr={}", mid, addr);
                             let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
                                 .bind(actor_id)
-                                .bind("admin.onchain_settle_validation_failed")
+                                .bind("admin.onchain_settle_skip_validation")
                                 .bind("markets")
                                 .bind(id)
-                                .bind(serde_json::json!({"error": e.to_string()}))
+                                .bind(serde_json::json!({"market_id": mid, "addr": addr}))
                                 .execute(&state.db_pool).await;
-                            return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_validation_failed", &e.to_string())))
                         }
                     }
                     let res_code = match p.winning_option { 0 => SettlementResult::OptionA, 1 => SettlementResult::OptionB, _ => SettlementResult::Draw };
                     match svc.settle(U256::from(mid as u64), res_code, cfg.gas_limit, cfg.max_gas_price).await {
                         Ok(rc) => {
+                            tracing::info!(target: "kmarket_backend", "[settle_market] onchain settled tx={:?} block={:?} gas_used={:?}", rc.transaction_hash, rc.block_number, rc.gas_used);
                             let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
                                 .bind(actor_id)
                                 .bind("admin.onchain_settle")
@@ -423,6 +476,7 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
                             return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "status": "settled", "settled_orders": settled_count, "total_pnl": total_pnl, "tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))))
                         }
                         Err(e) => {
+                            tracing::error!(target: "kmarket_backend", "[settle_market] onchain settle error: {:?}", e);
                             let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
                                 .bind(actor_id)
                                 .bind("admin.onchain_settle_failed")
@@ -437,6 +491,7 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
             }
         }
     }
+    tracing::info!(target: "kmarket_backend", "[结算市场] 完成 id={} 订单数={} 总盈亏={}", id, settled_count, total_pnl);
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "status": "settled", "settled_orders": settled_count, "total_pnl": total_pnl}))))
 }
 
@@ -447,7 +502,7 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
     let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
     let id = path.into_inner();
     let p = payload.into_inner();
-    let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let mut tx = state.db_pool.begin().await.map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 开启事务失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
     let market_row = sqlx::query("SELECT winning_option FROM markets WHERE id = $1")
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -462,12 +517,13 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
         .bind(id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        .map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 更新市场失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
+    tracing::info!(target: "kmarket_backend", "[结算+订单] 加载待结算订单 market_id={}", id);
     let ords = sqlx::query("SELECT id, user_id, amount, odds, option FROM orders WHERE market_id = $1 AND status = 'placed'")
         .bind(id)
         .fetch_all(&mut *tx)
         .await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        .map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 读取订单失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
     let mut settled_count: i64 = 0;
     let mut total_pnl: f64 = 0.0;
     for r in ords {
@@ -489,13 +545,13 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
             .bind(oid)
             .execute(&mut *tx)
             .await
-            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            .map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 更新订单失败 oid={} err={:?}", oid, e); actix_web::error::ErrorInternalServerError(e) })?;
         let _ = sqlx::query("UPDATE users SET total_pnl = COALESCE(total_pnl, 0) + $1 WHERE id = $2")
             .bind(close_pnl)
             .bind(uid)
             .execute(&mut *tx)
             .await
-            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            .map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 更新用户盈亏失败 uid={} err={:?}", uid, e); actix_web::error::ErrorInternalServerError(e) })?;
         let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
             .bind(actor_id)
             .bind("admin.order_settle_batch")
@@ -515,22 +571,24 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
         .bind(serde_json::json!({"settled_count": settled_count, "total_pnl": total_pnl}))
         .execute(&mut *tx)
         .await;
-    tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    tracing::info!(target: "kmarket_backend", "[结算+订单] 提交事务 完成订单数={} 总盈亏={}", settled_count, total_pnl);
+    tx.commit().await.map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 提交事务失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
     let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    tracing::info!(target: "kmarket_backend", "[结算+订单] 链上结算开关 ONCHAIN_ETH_ENABLED={}", onchain_enabled);
     if onchain_enabled {
         let row2 = sqlx::query("SELECT market_id, market_address, winning_option FROM markets WHERE id = $1")
             .bind(id)
             .fetch_optional(&state.db_pool)
             .await
             .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-        let Some(r) = row2 else { return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "settled_orders": settled_count, "total_pnl": total_pnl})))) }; 
+        let Some(r) = row2 else { tracing::info!(target: "kmarket_backend", "[结算+订单] 无链上绑定信息，跳过链上结算"); return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "settled_orders": settled_count, "total_pnl": total_pnl})))) }; 
         let mid: i64 = r.try_get("market_id").unwrap_or(0);
         let addr_opt: Option<String> = r.try_get::<Option<String>, _>("market_address").ok().flatten();
         let win_opt: Option<i16> = r.try_get::<Option<i16>, _>("winning_option").ok().flatten();
         if let (Some(addr), Some(w)) = (addr_opt, win_opt) {
             if parse_evm_address(&addr).is_none() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_address", "market_address not EVM"))); }
-            let cfg = EthConfig::from_env_for(&addr).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-            let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            let cfg = EthConfig::from_env_for(&addr).map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 加载链上配置失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
+            let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 初始化链上服务失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
             match svc.validate_settlement(U256::from(mid as u64)).await {
                 Ok(_) => {}
                 Err(e) => {
@@ -541,6 +599,7 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
                         .bind(id)
                         .bind(serde_json::json!({"error": e.to_string()}))
                         .execute(&state.db_pool).await;
+                    tracing::error!(target: "kmarket_backend", "[结算+订单] 链上校验失败: {:?}", e);
                     return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_validation_failed", &e.to_string())))
                 }
             }
@@ -554,9 +613,11 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
                         .bind(id)
                         .bind(serde_json::json!({"tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))
                         .execute(&state.db_pool).await;
+                    tracing::info!(target: "kmarket_backend", "[结算+订单] 链上结算成功 tx={:?} block={:?} gas_used={:?}", rc.transaction_hash, rc.block_number, rc.gas_used);
                     return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "settled_orders": settled_count, "total_pnl": total_pnl, "tx_hash": rc.transaction_hash, "block": rc.block_number, "gas_used": rc.gas_used}))))
                 }
                 Err(e) => {
+                    tracing::error!(target: "kmarket_backend", "[结算+订单] 链上结算失败: {:?}", e);
                     let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4,$5)")
                         .bind(actor_id)
                         .bind("admin.onchain_settle_failed")
@@ -569,6 +630,7 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
             }
         }
     }
+    tracing::info!(target: "kmarket_backend", "[结算+订单] 完成 id={} 订单数={} 总盈亏={}", id, settled_count, total_pnl);
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "settled_orders": settled_count, "total_pnl": total_pnl}))))
 }
 
@@ -798,4 +860,34 @@ pub async fn binding_suggestions(req: HttpRequest, state: web::Data<AppState>, q
         "end_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("end_time").ok()
     })).collect();
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"items": items, "count": items.len()}))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SettleAdminMarket, SettleAndOrdersPayload};
+    #[test]
+    fn settle_admin_market_winning_option_ok() {
+        let p = serde_json::from_str::<SettleAdminMarket>(r#"{"winning_option":0}"#).unwrap();
+        assert_eq!(p.winning_option, 0);
+    }
+    #[test]
+    fn settle_admin_market_result_err() {
+        let e = serde_json::from_str::<SettleAdminMarket>(r#"{"result":1}"#).err().unwrap();
+        assert!(e.to_string().contains("missing field `winning_option`"));
+    }
+    #[test]
+    fn settle_and_orders_optional_ok() {
+        let p = serde_json::from_str::<SettleAndOrdersPayload>(r#"{}"#).unwrap();
+        assert!(p.winning_option.is_none());
+    }
+    #[test]
+    fn settle_and_orders_with_winning_option_ok() {
+        let p = serde_json::from_str::<SettleAndOrdersPayload>(r#"{"winning_option":3}"#).unwrap();
+        assert_eq!(p.winning_option, Some(3));
+    }
+    #[test]
+    fn settle_and_orders_result_ignored() {
+        let p = serde_json::from_str::<SettleAndOrdersPayload>(r#"{"result":1}"#).unwrap();
+        assert!(p.winning_option.is_none());
+    }
 }

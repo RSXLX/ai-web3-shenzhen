@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAuthHeaders } from '@/app/api/_utils/auth-headers';
 // MySQL removed. Proxy to backend PostgreSQL service.
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,11 @@ export async function GET(req: NextRequest) {
     }
 
     const base = getBackendBase();
-    const resp = await fetch(`${base}/users/${encodeURIComponent(walletAddress)}/stats`, { cache: 'no-store' });
+    const headers = await getAuthHeaders();
+    if (!headers || Object.keys(headers).length === 0) {
+      return NextResponse.json({ ok: false, error: 'unauthenticated' }, { status: 401 });
+    }
+    const resp = await fetch(`${base}/users/${encodeURIComponent(walletAddress)}/stats`, { cache: 'no-store', headers });
     const ct = resp.headers.get('content-type') || '';
     let raw: any = null;
     try {

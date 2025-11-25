@@ -37,9 +37,12 @@ function useFixturesSource() {
   const [matches, setMatches] = useState<LiveMatch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const pendingRef = useRef(false);
 
   const load = async () => {
+    if (pendingRef.current) return;
     try {
+      pendingRef.current = true;
       setLoading(true);
       const fixtures = await fetchFixtures({ page: 1, limit: 50 });
       const mm = fixtures.map(fixtureToLiveMatch);
@@ -47,9 +50,11 @@ function useFixturesSource() {
       setError(null);
     } catch (e: any) {
       console.warn('[EventsQuickBar] load fixtures failed:', e);
-      setError(e?.message || 'load_failed');
+      const msg = (e?.name === 'AbortError' || e?.message === 'Timeout') ? '网络超时，请稍后重试' : (e?.message || '加载失败');
+      setError(msg);
     } finally {
       setLoading(false);
+      pendingRef.current = false;
     }
   };
 

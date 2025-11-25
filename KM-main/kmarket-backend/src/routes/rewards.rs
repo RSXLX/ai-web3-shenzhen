@@ -80,7 +80,7 @@ pub async fn checkin(state: web::Data<AppState>, req: HttpRequest) -> Result<Htt
                 .ok()
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(100);
-            let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak).await;
+            let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak);
             let actual_amount = (daily_amount_kmark as f64 * streak_multiplier) as u64;
             
             return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
@@ -99,7 +99,7 @@ pub async fn checkin(state: web::Data<AppState>, req: HttpRequest) -> Result<Htt
                 .ok()
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(100);
-            let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak).await;
+            let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak);
             let actual_amount = (daily_amount_kmark as f64 * streak_multiplier) as u64;
             
             Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
@@ -134,7 +134,7 @@ pub async fn claim(state: web::Data<AppState>, req: HttpRequest, _payload: web::
     let current_streak = streak_counter::calculate_current_streak(&state.db_pool, &addr).await
         .unwrap_or(0);
     let daily_amount_kmark: u64 = std::env::var("DAILY_REWARD_AMOUNT_KMARK").ok().and_then(|s| s.parse().ok()).unwrap_or(100);
-    let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak).await;
+    let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak);
     let actual_amount = (daily_amount_kmark as f64 * streak_multiplier) as u64;
     let amount_wei = U256::from(actual_amount) * U256::exp10(18);
 
@@ -192,7 +192,7 @@ pub async fn status(state: web::Data<AppState>, req: HttpRequest) -> Result<Http
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(100);
-    let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak).await;
+    let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak);
     let actual_amount = (daily_amount_kmark as f64 * streak_multiplier) as u64;
     
     // Get latest claim for user
@@ -299,7 +299,7 @@ pub async fn checkin_write(state: web::Data<AppState>, req: HttpRequest) -> Resu
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(100);
-    let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak).await;
+    let streak_multiplier = streak_counter::get_streak_bonus_multiplier(current_streak);
     let actual_amount = (daily_amount_kmark as f64 * streak_multiplier) as u64;
 
     let any_claim_today = rewards_repo::get_any_claim_by_address_and_date(&state.db_pool, &addr, today).await.ok().flatten();

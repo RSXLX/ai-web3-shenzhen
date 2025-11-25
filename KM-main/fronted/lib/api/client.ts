@@ -83,6 +83,10 @@ function buildPath(endpoint: string): string {
   if (endpoint.startsWith('/api/v1/')) {
     return endpoint;
   }
+  // 前端本地API路由，直接返回避免重复前缀
+  if (endpoint.startsWith('/api/')) {
+    return endpoint;
+  }
   // 如果endpoint以/开头,去掉开头的/
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
   return `${API_CONFIG.BASE_PATH}/${cleanEndpoint}`;

@@ -38,7 +38,144 @@
     "admin": "管理",
     "personalSpace": "个人空间",
     "auth": {
-      "signIn": "登录"
+    "signIn": "登录"
+  },
+  "positions": {
+    "title": "我的持仓",
+    "subtitle": "查看您的开仓与平仓记录",
+    "connectWallet": "连接钱包后即可查看持仓与交易历史。",
+    "orDebug": "或在地址栏使用参数 <code>?wallet_address=...</code> 进行调试查看。",
+    "stats": {
+      "title": "交易统计",
+      "totalPositions": "总订单数",
+      "openPositions": "持仓中",
+      "closedPositions": "已关闭",
+      "winRate": "胜率",
+      "totalPnL": "总盈亏",
+      "totalVolume": "总成交量",
+      "totalFees": "总手续费",
+      "wonCount": "盈利次数",
+      "lostCount": "亏损次数"
+    },
+    "filter": {
+      "status": "状态筛选",
+      "all": "全部",
+      "open": "持仓中",
+      "closed": "已关闭",
+      "fixtureId": "赛事ID",
+      "placeholder": "可选：输入赛事ID过滤"
+    },
+    "tabs": {
+      "open": "持仓中",
+      "history": "交易历史"
+    },
+    "empty": {
+      "open": "暂无持仓",
+      "history": "暂无交易历史"
+    },
+    "card": {
+      "vs": "vs",
+      "choice": "选择",
+      "betAmount": "下注金额",
+      "leverage": "杠杆倍数",
+      "expectedReturn": "预期收益",
+      "pnl": "盈亏",
+      "homeOdds": "主队赔率",
+      "awayOdds": "客队赔率",
+      "selectedOdds": "所选赔率",
+      "created": "创建时间",
+      "viewTx": "查看交易",
+      "close": "平仓",
+      "confirmClose": "确认平仓",
+      "confirmDesc": "确定要平仓此持仓吗？",
+      "match": "比赛",
+      "currentPnL": "当前盈亏",
+      "closePriceOptional": "平仓价格 (SOL，可选)",
+      "closePricePlaceholder": "留空使用市场价格",
+      "cancel": "取消",
+      "confirm": "确认平仓",
+      "processing": "处理中..."
+    },
+    "status": {
+      "1": "已下注",
+      "2": "已结算(赢)",
+      "3": "已结算(输)",
+      "4": "已取消",
+      "5": "已退款",
+      "6": "提前平仓"
+    }
+  },
+    "topbar": {
+      "kmark": "KMARK",
+      "contractAddress": "合约地址",
+      "mintAddress": "铸币地址",
+      "copyContract": "复制合约地址",
+      "copyMint": "复制铸币地址"
+    }
+  },
+  "positions": {
+    "title": "我的持仓",
+    "subtitle": "查看您的开仓与平仓记录",
+    "connectWallet": "连接钱包后即可查看持仓与交易历史。",
+    "orDebug": "或在地址栏使用参数 <code>?wallet_address=...</code> 进行调试查看。",
+    "stats": {
+      "title": "交易统计",
+      "totalPositions": "总订单数",
+      "openPositions": "持仓中",
+      "closedPositions": "已关闭",
+      "winRate": "胜率",
+      "totalPnL": "总盈亏",
+      "totalVolume": "总成交量",
+      "totalFees": "总手续费",
+      "wonCount": "盈利次数",
+      "lostCount": "亏损次数"
+    },
+    "filter": {
+      "status": "状态筛选",
+      "all": "全部",
+      "open": "持仓中",
+      "closed": "已关闭",
+      "fixtureId": "赛事ID",
+      "placeholder": "可选：输入赛事ID过滤"
+    },
+    "tabs": {
+      "open": "持仓中",
+      "history": "交易历史"
+    },
+    "empty": {
+      "open": "暂无持仓",
+      "history": "暂无交易历史"
+    },
+    "card": {
+      "vs": "vs",
+      "choice": "选择",
+      "betAmount": "下注金额",
+      "leverage": "杠杆倍数",
+      "expectedReturn": "预期收益",
+      "pnl": "盈亏",
+      "homeOdds": "主队赔率",
+      "awayOdds": "客队赔率",
+      "selectedOdds": "所选赔率",
+      "created": "创建时间",
+      "viewTx": "查看交易",
+      "close": "平仓",
+      "confirmClose": "确认平仓",
+      "confirmDesc": "确定要平仓此持仓吗？",
+      "match": "比赛",
+      "currentPnL": "当前盈亏",
+      "closePriceOptional": "平仓价格 (SOL，可选)",
+      "closePricePlaceholder": "留空使用市场价格",
+      "cancel": "取消",
+      "confirm": "确认平仓",
+      "processing": "处理中..."
+    },
+    "status": {
+      "1": "已下注",
+      "2": "已结算(赢)",
+      "3": "已结算(输)",
+      "4": "已取消",
+      "5": "已退款",
+      "6": "提前平仓"
     }
   },
   "social": {
@@ -70,7 +207,19 @@
     "connectWallet": "连接钱包",
     "disconnect": "断开连接",
     "balance": "余额",
-    "address": "地址"
+    "address": "地址",
+    "loginRegister": "登录/注册",
+    "logout": "登出",
+    "connectAndLogin": "连接并登录"
+  },
+  "wallet": {
+    "connectWallet": "连接钱包",
+    "currentChain": "当前链",
+    "connected": "已连接",
+    "wallet": "钱包",
+    "address": "地址",
+    "disconnect": "断开连接",
+    "confirmEVM": "确认使用 EVM"
   },
   "search": {
     "placeholder": "搜索预测市场...",
@@ -273,6 +422,10 @@
     "baseReward": "基础奖励",
     "actualReward": "实际奖励",
     "checkinCalendar": "签到日历",
+    "claimProcessing": "领取处理中...",
+    "claimSucceeded": "领取成功",
+    "alreadyCheckedIn": "今天已经签到过啦",
+    "checkinSuccess": "签到成功",
     "rewardsTiers": "奖励等级",
     "days": "天",
     "bonus": "奖励",
@@ -287,7 +440,8 @@
     "switchNetwork": "切换网络",
     "currentHolding": "当前持有",
     "calendarTitle": "签到日历",
-    "tiers": "奖励等级"
+    "tiers": "奖励等级",
+    "streak": "连签天数"
     ,
     "todayCheckedInStatus": "今日已签到",
     "todayNotCheckedInStatus": "今日未签到",

@@ -98,4 +98,8 @@
     "tournamentPrizes": "トーナメント賞金",
     "stakingRewards": "ステーキング報酬"
   }
+  ,
+  "rewards": {
+    "streak": "連続日数"
+  }
 }

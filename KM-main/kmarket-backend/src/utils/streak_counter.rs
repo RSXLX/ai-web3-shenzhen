@@ -68,7 +68,7 @@ pub async fn calculate_current_streak(
     Ok(streak)
 }
 
-pub async fn get_streak_bonus_multiplier(
+pub fn get_streak_bonus_multiplier(
     current_streak: i32,
 ) -> f64 {
     // Define streak thresholds and bonus multipliers

@@ -5,7 +5,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    include: ['tests/**/*.spec.ts']
+    include: ['tests/**/*.spec.ts', '__tests__/**/*.test.ts']
   },
   resolve: {
     alias: {

@@ -236,7 +236,7 @@ export async function deactivateMarket(marketId: number): Promise<{ success: boo
  */
 export async function settleMarket(
   marketId: number,
-  data: { result: number }
+  data: { winning_option: number; resolved_at?: string }
 ): Promise<{ success: boolean }> {
   return client.post<{ success: boolean }>(`/admin/markets/${marketId}/settle`, data);
 }
@@ -246,7 +246,7 @@ export async function settleMarket(
  */
 export async function settleMarketAndOrders(
   marketId: number,
-  data: { result: number }
+  data: { winning_option?: number; resolved_at?: string }
 ): Promise<{ success: boolean; settled_orders: number }> {
   return client.post<{ success: boolean; settled_orders: number }>(
     `/admin/markets/${marketId}/settle-and-orders`,
