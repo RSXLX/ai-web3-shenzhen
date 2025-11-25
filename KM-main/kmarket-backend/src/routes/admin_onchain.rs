@@ -44,27 +44,17 @@ pub async fn create_market_onchain(
     }
 
     // 2.5 时间安全调整 (防止 "start time in past" 错误)
+    // 直接设置为当前时间 + 60秒,确保交易有足够的打包时间
     let now_ts = chrono::Utc::now().timestamp();
-    let mut adjusted_start = p.start_time;
-    let mut adjusted_end = p.end_time;
+    let adjusted_start = now_ts + 60;
 
-    // 如果 startTime 已经在过去或太接近当前时间 (< 30秒缓冲)
-    if adjusted_start < now_ts + 30 {
-        tracing::warn!(target: "kmarket_backend",
-            "⚠️ startTime {} is too close to current time {}, adjusting to now + 60 seconds",
-            adjusted_start, now_ts);
+    // 保持原有时长
+    let original_duration = p.end_time - p.start_time;
+    let adjusted_end = adjusted_start + original_duration;
 
-        // 调整为当前时间 + 60秒 (给交易足够的打包时间)
-        adjusted_start = now_ts + 60;
-
-        // 调整 endTime (保持原有时长)
-        let original_duration = p.end_time - p.start_time;
-        adjusted_end = adjusted_start + original_duration;
-
-        tracing::info!(target: "kmarket_backend",
-            "✅ Adjusted times: startTime={}, endTime={}, duration={}s",
-            adjusted_start, adjusted_end, original_duration);
-    }
+    tracing::info!(target: "kmarket_backend",
+        "✅ Time adjusted: startTime={} (now+60s), endTime={}, duration={}s",
+        adjusted_start, adjusted_end, original_duration);
 
     // 3. 检查合约功能是否启用
     let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED")
