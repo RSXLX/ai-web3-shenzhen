@@ -87,14 +87,12 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
     
     try {
       const { apiClient } = await import('@/lib/apiClient');
-      const query: Record<string, string> = { status: 'current' };
-
-      // 如果提供了fixtureId，则添加到查询参数中以限制结果为当前比赛
+      const query: Record<string, string> = { wallet_address: String(addr) };
       if (fixtureId) {
-        query.fixture_id = String(fixtureId);
+        query.market_id = String(fixtureId);
       }
 
-      const data = await apiClient.get(`/api/v1/compat/users/${encodeURIComponent(addr)}/positions`, {
+      const data = await apiClient.get(`/api/v1/compat/positions/by-wallet`, {
         query,
         timeoutMs: 10000
       });
@@ -154,17 +152,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
         };
       });
 
-      // 进一步过滤，确保只显示当前比赛的投注（以防后端未正确过滤）
-      let filteredBets = formattedBets;
-      if (fixtureId) {
-        const fid = String(fixtureId);
-        filteredBets = formattedBets.filter(bet => 
-          String(bet.fixtureId) === fid || 
-          String(bet.matchId) === fid
-        );
-      }
-
-      setBets(filteredBets);
+      setBets(formattedBets);
     } catch (err: any) {
       setError(err.message);
       console.error('获取投注记录失败:', err);

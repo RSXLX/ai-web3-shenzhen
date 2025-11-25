@@ -67,7 +67,7 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
           setHistory([]);
         }
       } catch {}
-      const addr = paramAddr || uw.activeAddress || '';
+      const addr = (paramAddr || uw.activeAddress || '')?.toLowerCase();
       if (addr) {
         const list = await apiClient.get(`/api/v1/compat/users/${encodeURIComponent(addr)}/positions`, {
           query: { fixture_id: String(fixtureId), limit: '100' },
@@ -184,25 +184,29 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
           )}
           {(paramAddr || uw.activeAddress) && settled.length > 0 && (
             <div className="space-y-3">
-              {settled.map((p) => (
-                <div key={p.id} className="flex items-center justify-between border rounded p-3 text-sm">
-                  <div className="flex-1">
-                    <div className="font-medium">{t('sports.post.orderId')} #{p.id}</div>
-                    <div className="text-muted-foreground text-xs">金额 {p.amount} / 返还 {p.close_price ?? p.payout_expected ?? '-'} / 队伍 {p.selected_team === 1 ? home : away}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {Boolean(p.is_claimed) ? (
-                      <Button size="sm" disabled>
-                        {t('sports.post.claim')}（已领取）
+              {settled.map((p) => {
+                const addr = paramAddr || uw.activeAddress;
+                const claimed = Boolean(p.is_claimed);
+                const pnl = Number(p.close_pnl ?? 0);
+                const canClaim = !!addr && !claimed && pnl > 0;
+                const reason = !addr ? '未连接钱包' : claimed ? '已领取' : !(pnl > 0) ? '无盈利' : '';
+                return (
+                  <div key={p.id} className="flex items-center justify-between border rounded p-3 text-sm">
+                    <div className="flex-1">
+                      <div className="font-medium">{t('sports.post.orderId')} #{p.id}</div>
+                      <div className="text-muted-foreground text-xs">金额 {p.amount} / 返还 {p.close_price ?? p.payout_expected ?? '-'} / 队伍 {p.selected_team === 1 ? home : away}</div>
+                      {reason && (
+                        <div className="text-xs text-red-600 mt-1">不可领取：{reason}</div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button size="sm" disabled={!canClaim || claiming === Number(p.id)} onClick={() => canClaim && claim(Number(p.id))}>
+                        {claiming === Number(p.id) ? t('sports.post.claiming') : canClaim ? t('sports.post.claim') : '不可领取'}
                       </Button>
-                    ) : (
-                      <Button size="sm" disabled={claiming === Number(p.id)} onClick={() => claim(Number(p.id))}>
-                        {claiming === Number(p.id) ? t('sports.post.claiming') : t('sports.post.claim')}
-                      </Button>
-                    )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>
