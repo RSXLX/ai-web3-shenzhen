@@ -74,10 +74,16 @@ impl OrderRepository {
 
     /// Create order and write audit log with detail atomically in a transaction
     pub async fn create_with_audit_detail(&self, req: CreateOrderRequest, detail: serde_json::Value) -> Result<Order, DataAccessError> {
+        tracing::debug!(target: "kmarket_backend", "order_repo: create_with_audit_detail start, order_id={}, user_id={}, market_id={}", req.order_id, req.user_id, req.market_id);
+
         if req.order_id <= 0 || req.user_id <= 0 || req.market_id <= 0 || req.amount <= 0.0 || req.odds <= 0.0 || (req.option != 0 && req.option != 1) {
+            tracing::error!(target: "kmarket_backend", "order_repo: invalid arguments, order_id={}, user_id={}, market_id={}, amount={}, odds={}, option={}", req.order_id, req.user_id, req.market_id, req.amount, req.odds, req.option);
             return Err(DataAccessError::InvalidArgument("order fields".into()));
         }
-        let mut tx = self.db_pool.begin().await.map_err(translate_sqlx_error)?;
+        let mut tx = self.db_pool.begin().await.map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "order_repo: failed to begin transaction, error={:?}", e);
+            translate_sqlx_error(e)
+        })?;
 
         let order = sqlx::query_as::<_, Order>(
             r#"
@@ -95,7 +101,12 @@ impl OrderRepository {
         .bind(req.option)
         .fetch_one(&mut *tx)
         .await
-        .map_err(translate_sqlx_error)?;
+        .map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "order_repo: failed to insert order, order_id={}, user_id={}, market_id={}, error={:?}", req.order_id, req.user_id, req.market_id, e);
+            translate_sqlx_error(e)
+        })?;
+
+        tracing::debug!(target: "kmarket_backend", "order_repo: order inserted, id={}, now inserting audit log", order.id);
 
         sqlx::query(
             r#"INSERT INTO order_audits (order_id, action, detail) VALUES ($1, 'created', $2::jsonb)"#
@@ -104,9 +115,19 @@ impl OrderRepository {
         .bind(detail)
         .execute(&mut *tx)
         .await
-        .map_err(translate_sqlx_error)?;
+        .map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "order_repo: failed to insert audit log, order_id={}, error={:?}", order.order_id, e);
+            translate_sqlx_error(e)
+        })?;
 
-        tx.commit().await.map_err(translate_sqlx_error)?;
+        tracing::debug!(target: "kmarket_backend", "order_repo: audit log inserted, committing transaction");
+
+        tx.commit().await.map_err(|e| {
+            tracing::error!(target: "kmarket_backend", "order_repo: failed to commit transaction, order_id={}, error={:?}", order.order_id, e);
+            translate_sqlx_error(e)
+        })?;
+
+        tracing::info!(target: "kmarket_backend", "order_repo: order created successfully, id={}, order_id={}", order.id, order.order_id);
         Ok(order)
     }
 
