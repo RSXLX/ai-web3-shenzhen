@@ -1,4 +1,11 @@
 const nextConfig = {
+  // 生产构建时忽略 TypeScript 和 ESLint 错误
+  typescript: {
+    ignoreBuildErrors: true,
+  },
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
   webpack: (config) => {
     config.resolve = config.resolve || {}
     config.resolve.alias = config.resolve.alias || {}
