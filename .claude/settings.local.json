@@ -36,7 +36,11 @@
       "Bash(git merge:*)",
       "Bash(npm install:*)",
       "Bash(dir:*)",
-      "Bash(npx tsc:*)"
+      "Bash(npx tsc:*)",
+      "mcp__serena__list_dir",
+      "Bash(timeout 30 cargo check:*)",
+      "Bash(chmod:*)",
+      "Bash(cargo run:*)"
     ],
     "deny": [],
     "ask": []

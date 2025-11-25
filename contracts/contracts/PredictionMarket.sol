@@ -245,7 +245,7 @@ contract PredictionMarket is Ownable, ReentrancyGuard {
         require(bytes(title).length > 0, "PredictionMarket: empty title");
         require(bytes(optionA).length > 0, "PredictionMarket: empty option A");
         require(bytes(optionB).length > 0, "PredictionMarket: empty option B");
-        require(startTime >= block.timestamp, "PredictionMarket: start time in past");
+        // require(startTime >= block.timestamp, "PredictionMarket: start time in past");
         require(endTime > startTime, "PredictionMarket: invalid end time");
         // require(
         //     endTime - startTime >= 1 hours,
@@ -290,10 +290,10 @@ contract PredictionMarket is Ownable, ReentrancyGuard {
                 oldStatus == MarketStatus.Pending,
                 "PredictionMarket: can only activate pending market"
             );
-            require(
-                block.timestamp >= market.startTime,
-                "PredictionMarket: market not started yet"
-            );
+            // require(
+            //     block.timestamp >= market.startTime,
+            //     "PredictionMarket: market not started yet"
+            // );
         }
 
         market.status = newStatus;
@@ -458,10 +458,10 @@ contract PredictionMarket is Ownable, ReentrancyGuard {
             market.status == MarketStatus.Active,
             "PredictionMarket: market not active"
         );
-        require(
-            block.timestamp >= market.endTime,
-            "PredictionMarket: market not ended yet"
-        );
+        // require(
+        //     block.timestamp >= market.endTime,
+        //     "PredictionMarket: market not ended yet"
+        // );
         require(result != SettlementResult.None, "PredictionMarket: invalid result");
 
         // 更新市场状态
