@@ -224,15 +224,22 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
     let user_repo = UserRepository::new(state.db_pool.clone());
     let user = match user_repo.get_or_create_by_address(&req.wallet_address).await {
         Ok(u) => u,
-        Err(e) => return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("USER_CREATE_FAILED", &format!("{}", e))))
+        Err(e) => {
+            tracing::error!(target: "kmarket_backend", "create_frontend_position: USER_CREATE_FAILED, wallet={}, error={:?}", req.wallet_address, e);
+            return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("USER_CREATE_FAILED", &format!("{:?}", e))));
+        }
     };
     // 统一：优先使用业务ID fixture_id (market_id)，其次使用 market_address，再次解析 'market_<id>'
+    tracing::info!(target: "kmarket_backend", "create_frontend_position: resolving market, fixture_id={:?}, market_address={:?}", req.fixture_id, req.market_address);
     let market_id: i64 = if let Some(fid) = req.fixture_id {
         let row = sqlx::query("SELECT id FROM markets WHERE market_id = $1")
             .bind(fid)
             .fetch_optional(&state.db_pool)
             .await
-            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            .map_err(|e| {
+                tracing::error!(target: "kmarket_backend", "create_frontend_position: DB query failed for fixture_id={}, error={:?}", fid, e);
+                actix_web::error::ErrorInternalServerError(e)
+            })?;
         match row { Some(r) => r.try_get("id").unwrap_or(0), None => {
             // fallback: create minimal market stub
             let _ = sqlx::query(r#"INSERT INTO markets (market_id, title, description, option_a, option_b, start_time, end_time, status) VALUES ($1, $2, NULL, $3, $4, NOW(), NOW() + interval '7 days', 'active') ON CONFLICT (market_id) DO NOTHING"#)
@@ -324,9 +331,21 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
         chrono::Utc::now().timestamp_millis()
     };
     let repo = OrderRepository::new(state.db_pool.clone());
+    tracing::info!(target: "kmarket_backend", "create_frontend_position: generated order_id={}, checking idempotency", order_id);
+
     // 幂等查重：若已存在同 order_id 的订单，则直接返回
-    if let Ok(Some(existing)) = repo.find_by_order_id(order_id).await {
-        return Ok(HttpResponse::Ok().json(ApiResponse::success(existing)));
+    match repo.find_by_order_id(order_id).await {
+        Ok(Some(existing)) => {
+            tracing::info!(target: "kmarket_backend", "create_frontend_position: idempotency hit, returning existing order_id={}", order_id);
+            return Ok(HttpResponse::Ok().json(ApiResponse::success(existing)));
+        },
+        Err(e) => {
+            tracing::error!(target: "kmarket_backend", "create_frontend_position: idempotency check failed, order_id={}, error={:?}", order_id, e);
+            return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("IDEMPOTENCY_CHECK_FAILED", &format!("{:?}", e))));
+        },
+        Ok(None) => {
+            tracing::info!(target: "kmarket_backend", "create_frontend_position: no existing order, proceeding with creation");
+        }
     }
     let audit_detail = serde_json::json!({
         "actor": req.wallet_address,
@@ -340,8 +359,10 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
         "idempotency_key": req.idempotency_key,
         "transaction_signature": req.transaction_signature,
     });
+    tracing::info!(target: "kmarket_backend", "create_frontend_position: attempting order creation, order_id={}, user_id={}, market_id={}, amount={}, odds={}", order_id, user.id, market_id, req.amount, odds);
     match repo.create_with_audit_detail(crate::repository::order_repo::CreateOrderRequest { order_id, user_id: user.id, market_id, amount: req.amount, odds, option }, audit_detail).await {
         Ok(order) => {
+            tracing::info!(target: "kmarket_backend", "create_frontend_position: order created successfully, id={}, order_id={}", order.id, order.order_id);
             // 写入签名与初始确认状态（若提供）
             if let Some(sig) = req.transaction_signature.as_ref() {
                 let _ = sqlx::query("UPDATE orders SET transaction_signature = $1, confirmation_status = 'pending' WHERE id = $2")
@@ -375,7 +396,10 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
             }
             Ok(HttpResponse::Ok().json(ApiResponse::success(resp)))
         },
-        Err(e) => Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("ORDER_CREATE_FAILED", &format!("{}", e))))
+        Err(e) => {
+            tracing::error!(target: "kmarket_backend", "create_frontend_position: ORDER_CREATE_FAILED - error={:?}, order_id={}, user_id={}, market_id={}, wallet={}, idempotency_key={:?}", e, order_id, user.id, market_id, req.wallet_address, req.idempotency_key);
+            Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("ORDER_CREATE_FAILED", &format!("{:?}", e))))
+        }
     }
 }
 

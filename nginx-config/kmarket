@@ -12,11 +12,9 @@ upstream backend_server {
 
 # 主服务器配置（HTTP - Certbot 会自动添加 HTTPS 配置）
 server {
-    listen 80;
-    listen [::]:80;
 
     # ⚠️ 重要：修改为你的实际域名
-    server_name kmarket.example.com www.kmarket.example.com;
+    server_name a.kmarket.xyz 173.208.162.190;
 
     # 日志配置
     access_log /var/log/nginx/kmarket-access.log;
@@ -66,7 +64,7 @@ server {
         proxy_buffers 8 4k;
     }
 
-    # API 通用请求（自动添加 /v1，兼容旧版前端）
+    # API 请求转发到后端
     location /api/ {
         # CORS 配置
         add_header Access-Control-Allow-Origin $http_origin always;
@@ -78,9 +76,8 @@ server {
         if ($request_method = 'OPTIONS') {
             return 204;
         }
-
-        # 路径重写：/api/* → /api/v1/* (只对非 v1 路径)
-        rewrite ^/api/(?!v1/)(.*)$ /api/v1/$1 break;
+        # 路径重写：/api/* → /api/v1/*
+        rewrite ^/api/(.*)$ /api/v1/$1 break;
 
         # 代理配置
         proxy_pass http://backend_server;
@@ -185,6 +182,14 @@ server {
         return 200 "healthy\n";
         add_header Content-Type text/plain;
     }
+
+    listen [::]:443 ssl ipv6only=on; # managed by Certbot
+    listen 443 ssl; # managed by Certbot
+    ssl_certificate /etc/letsencrypt/live/a.kmarket.xyz/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/a.kmarket.xyz/privkey.pem; # managed by Certbot
+    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem; # managed by Certbot
+
 }
 
 # ============================================================
@@ -204,3 +209,17 @@ server {
 # - SSL 安全设置
 #
 # ============================================================
+
+server {
+    if ($host = a.kmarket.xyz) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
+    listen 80;
+    listen [::]:80;
+    server_name a.kmarket.xyz 173.208.162.190;
+    return 404; # managed by Certbot
+
+
+}
