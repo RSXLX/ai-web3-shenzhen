@@ -224,15 +224,22 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
     let user_repo = UserRepository::new(state.db_pool.clone());
     let user = match user_repo.get_or_create_by_address(&req.wallet_address).await {
         Ok(u) => u,
-        Err(e) => return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("USER_CREATE_FAILED", &format!("{}", e))))
+        Err(e) => {
+            tracing::error!(target: "kmarket_backend", "create_frontend_position: USER_CREATE_FAILED, wallet={}, error={:?}", req.wallet_address, e);
+            return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("USER_CREATE_FAILED", &format!("{:?}", e))));
+        }
     };
     // 统一：优先使用业务ID fixture_id (market_id)，其次使用 market_address，再次解析 'market_<id>'
+    tracing::info!(target: "kmarket_backend", "create_frontend_position: resolving market, fixture_id={:?}, market_address={:?}", req.fixture_id, req.market_address);
     let market_id: i64 = if let Some(fid) = req.fixture_id {
         let row = sqlx::query("SELECT id FROM markets WHERE market_id = $1")
             .bind(fid)
             .fetch_optional(&state.db_pool)
             .await
-            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            .map_err(|e| {
+                tracing::error!(target: "kmarket_backend", "create_frontend_position: DB query failed for fixture_id={}, error={:?}", fid, e);
+                actix_web::error::ErrorInternalServerError(e)
+            })?;
         match row { Some(r) => r.try_get("id").unwrap_or(0), None => {
             // fallback: create minimal market stub
             let _ = sqlx::query(r#"INSERT INTO markets (market_id, title, description, option_a, option_b, start_time, end_time, status) VALUES ($1, $2, NULL, $3, $4, NOW(), NOW() + interval '7 days', 'active') ON CONFLICT (market_id) DO NOTHING"#)
