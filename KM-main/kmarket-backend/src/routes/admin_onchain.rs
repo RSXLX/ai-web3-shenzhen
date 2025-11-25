@@ -43,6 +43,29 @@ pub async fn create_market_onchain(
         ));
     }
 
+    // 2.5 时间安全调整 (防止 "start time in past" 错误)
+    let now_ts = chrono::Utc::now().timestamp();
+    let mut adjusted_start = p.start_time;
+    let mut adjusted_end = p.end_time;
+
+    // 如果 startTime 已经在过去或太接近当前时间 (< 30秒缓冲)
+    if adjusted_start < now_ts + 30 {
+        tracing::warn!(target: "kmarket_backend",
+            "⚠️ startTime {} is too close to current time {}, adjusting to now + 60 seconds",
+            adjusted_start, now_ts);
+
+        // 调整为当前时间 + 60秒 (给交易足够的打包时间)
+        adjusted_start = now_ts + 60;
+
+        // 调整 endTime (保持原有时长)
+        let original_duration = p.end_time - p.start_time;
+        adjusted_end = adjusted_start + original_duration;
+
+        tracing::info!(target: "kmarket_backend",
+            "✅ Adjusted times: startTime={}, endTime={}, duration={}s",
+            adjusted_start, adjusted_end, original_duration);
+    }
+
     // 3. 检查合约功能是否启用
     let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED")
         .ok()
@@ -81,9 +104,9 @@ pub async fn create_market_onchain(
         })?;
     tracing::info!(target: "kmarket_backend", "EthSettlementService created successfully");
 
-    // 7. 调用合约创建市场
-    let start_time_u256 = U256::from(p.start_time as u64);
-    let end_time_u256 = U256::from(p.end_time as u64);
+    // 7. 调用合约创建市场 (使用调整后的时间)
+    let start_time_u256 = U256::from(adjusted_start as u64);
+    let end_time_u256 = U256::from(adjusted_end as u64);
 
     tracing::info!(target: "kmarket_backend", "Calling contract createMarket with gas_limit={}, max_gas_price={}...",
         cfg.gas_limit, cfg.max_gas_price);
@@ -105,13 +128,41 @@ pub async fn create_market_onchain(
     tracing::info!(target: "kmarket_backend", "Market created on chain! tx_hash={}, market_id={}, block={}, gas_used={}",
         receipt.tx_hash, receipt.market_id, receipt.block_number, receipt.gas_used);
 
-    // 8. 🔧 修复: 不再直接插入数据库,只返回链上创建结果
-    //    数据库操作由 bind_onchain 接口负责,避免重复插入
     let market_id = receipt.market_id as i64;
+
+    // 8. 自动激活市场 (因为 startTime 已经设置为合适的值,满足合约要求)
+    tracing::info!(target: "kmarket_backend",
+        "Step 8: Auto-activating market {} after creation...", market_id);
+
+    let mut activated = false;
+    let activation_result = svc.update_market_status(
+        U256::from(market_id as u64),
+        MarketStatus::Active,
+        cfg.gas_limit,
+        cfg.max_gas_price
+    ).await;
+
+    match activation_result {
+        Ok(activate_receipt) => {
+            tracing::info!(target: "kmarket_backend",
+                "✅ Market {} activated successfully! tx_hash={:?}",
+                market_id, activate_receipt.transaction_hash);
+            activated = true;
+        }
+        Err(e) => {
+            tracing::error!(target: "kmarket_backend",
+                "⚠️ Failed to activate market {}: {:?}. Market created but remains Pending.",
+                market_id, e);
+            // 不中断流程,市场已创建成功,只是未能自动激活
+        }
+    }
+
+    // 9. 🔧 修复: 不再直接插入数据库,只返回链上创建结果
+    //    数据库操作由 bind_onchain 接口负责,避免重复插入
     tracing::info!(target: "kmarket_backend",
         "Market created on-chain successfully. Use bind_onchain API to link it to a local market.");
 
-    // 9. 审计日志
+    // 10. 审计日志
     let _ = sqlx::query(
         "INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json)
          VALUES ($1, $2, $3, $4, $5)"
@@ -124,17 +175,20 @@ pub async fn create_market_onchain(
         "tx_hash": receipt.tx_hash,
         "market_id": market_id,
         "block_number": receipt.block_number,
-        "gas_used": receipt.gas_used
+        "gas_used": receipt.gas_used,
+        "auto_activated": activated
     }))
     .execute(&state.db_pool)
     .await;
 
-    // 10. 返回结果
+    // 11. 返回结果
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
         "txHash": receipt.tx_hash,
         "marketId": market_id,
         "blockNumber": receipt.block_number,
-        "gasUsed": receipt.gas_used
+        "gasUsed": receipt.gas_used,
+        "autoActivated": activated,
+        "status": if activated { "active" } else { "pending" }
     }))))
 }
 
