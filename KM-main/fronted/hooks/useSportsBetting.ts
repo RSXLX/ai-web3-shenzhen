@@ -7,6 +7,7 @@ import { subscribeFixtureStream } from '@/lib/sports/liveClient';
 export interface Team {
   code: string;
   name: string;
+  teamId?: number;
 }
 
 export interface SportsOdds {
@@ -63,7 +64,7 @@ export function useSportsBetting(initialId?: string) {
     alpha: toNumber(process.env.NEXT_PUBLIC_EMA_ALPHA, 0.5),
   };
   const oddsOscRef = useRef<{ phase: number; ampBase: number; carry: number }>({ phase: 0, ampBase: 0.09, carry: 0 });
-  const mockOddsMode = (process.env.NEXT_PUBLIC_USE_ODDS_MOCK ?? 'true').toLowerCase() === 'true';
+  const mockOddsMode = (process.env.NEXT_PUBLIC_USE_ODDS_MOCK ?? 'false').toLowerCase() === 'true';
   const computeLiveOddsFromScore = ({ home, away, remainRatio, last, jumpSign }: { home: number; away: number; remainRatio: number; last: { home: number; away: number }; jumpSign?: number }): { home: number; away: number } => {
     const d = toNumber(home, 0) - toNumber(away, 0);
     const gamma = cfg.gamma;
@@ -125,6 +126,17 @@ export function useSportsBetting(initialId?: string) {
     awayScore: 0,
     simEndsAt: undefined,
   });
+
+  const nbaTeamsRef = useRef<any[]>([]);
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await apiClient.get('/api/v1/sports/nba/teams');
+        const list = res?.data?.teams || res?.teams || (Array.isArray(res?.data) ? res.data : []);
+        if (Array.isArray(list)) nbaTeamsRef.current = list;
+      } catch (e) { console.warn('Failed to fetch NBA teams', e); }
+    })();
+  }, []);
 
   const baseLiquidationRef = useRef<number>(0);
 
@@ -240,13 +252,41 @@ export function useSportsBetting(initialId?: string) {
       })();
       if (!alive) return;
       try { console.log('[markets/raw:init]', { fixtureId, status: row?.status, homeScore: row?.home_score, awayScore: row?.away_score, odds: { home: homeOdds, away: awayOdds }, simEndsAt: row?.sim_ends_at }); } catch (e) {}
+      
+      const findTeam = (name: string, code?: number | string) => {
+        if (code && Number(code) > 0) {
+          const byId = nbaTeamsRef.current.find(t => t.team_id === Number(code) || t.teamId === Number(code));
+          if (byId) return byId;
+        }
+        if (!name) return undefined;
+        const lower = name.toLowerCase();
+        return nbaTeamsRef.current.find(t => 
+          (t.fullName || t.full_name || '').toLowerCase() === lower || 
+          (t.abbreviation || '').toLowerCase() === lower ||
+          (t.city || '').toLowerCase() === lower ||
+          (t.nickname || '').toLowerCase() === lower
+        );
+      };
+      const homeName = String(row.home_name ?? 'Home');
+      const awayName = String(row.away_name ?? 'Away');
+      const homeTeamInfo = findTeam(homeName, row.home_code);
+      const awayTeamInfo = findTeam(awayName, row.away_code);
+
       setMatchData(prev => ({
         ...prev,
         matchId: fixtureId,
         marketAddress: `market_${tail}`,
         teams: {
-          home: { code: abbr(String(row.home_name ?? 'HOME')), name: String(row.home_name ?? 'Home') },
-          away: { code: abbr(String(row.away_name ?? 'AWAY')), name: String(row.away_name ?? 'Away') },
+          home: { 
+             code: abbr(String(row.home_name ?? 'HOME')), 
+             name: homeName,
+             teamId: homeTeamInfo?.teamId || homeTeamInfo?.team_id
+          },
+          away: { 
+             code: abbr(String(row.away_name ?? 'AWAY')), 
+             name: awayName,
+             teamId: awayTeamInfo?.teamId || awayTeamInfo?.team_id
+          },
         },
         odds: {
           home: homeOdds,
@@ -345,7 +385,7 @@ export function useSportsBetting(initialId?: string) {
           const nextT = last ? last.t + 1 : 1;
           const point: LivePoint = { t: nextT, ts, home: h, away: a };
           lastAppendTsRef.current = ts;
-          return [...prev.slice(-119), point];
+          return [...prev.slice(-499), point];
         });
       }
     }, () => { setSseConnected(true); }, () => { setSseConnected(false); }, () => { setSseConnected(false); });
