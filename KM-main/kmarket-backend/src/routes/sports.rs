@@ -185,3 +185,67 @@ pub async fn get_fixtures(state: web::Data<AppState>, query: web::Query<Fixtures
     });
     Ok(HttpResponse::Ok().json(ApiResponse::success(body)))
 }
+
+#[derive(Deserialize)]
+pub struct NbaTeamsQuery {
+    pub id: Option<i32>,
+}
+
+pub async fn get_nba_teams(state: web::Data<AppState>, query: web::Query<NbaTeamsQuery>) -> Result<HttpResponse> {
+    let mut sql = "SELECT team_id, full_name, abbreviation, city, conference, division FROM nba_teams".to_string();
+    if let Some(id) = query.id {
+        sql.push_str(&format!(" WHERE team_id = {}", id));
+    }
+    sql.push_str(" ORDER BY full_name");
+    
+    let rows = sqlx::query(&sql).fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let items: Vec<serde_json::Value> = rows.into_iter().map(|row| serde_json::json!({
+        "teamId": row.try_get::<i32, _>("team_id").unwrap_or(0),
+        "fullName": row.try_get::<String, _>("full_name").unwrap_or_default(),
+        "abbreviation": row.try_get::<String, _>("abbreviation").unwrap_or_default(),
+        "city": row.try_get::<Option<String>, _>("city").ok().flatten(),
+        "conference": row.try_get::<Option<String>, _>("conference").ok().flatten(),
+        "division": row.try_get::<Option<String>, _>("division").ok().flatten(),
+    })).collect();
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"teams": items}))))
+}
+
+#[derive(Deserialize)]
+pub struct NbaPlayersQuery {
+    pub team_id: Option<i32>,
+    pub player_id: Option<i32>,
+    pub active: Option<bool>,
+}
+
+pub async fn get_nba_players(state: web::Data<AppState>, query: web::Query<NbaPlayersQuery>) -> Result<HttpResponse> {
+    let mut qb = QueryBuilder::<sqlx::Postgres>::new("SELECT player_id, full_name, first_name, last_name, team_id, position, active FROM nba_players");
+    let mut has_where = false;
+    
+    if let Some(tid) = query.team_id {
+        if !has_where { qb.push(" WHERE "); has_where = true; } else { qb.push(" AND "); }
+        qb.push("team_id = ").push_bind(tid);
+    }
+    if let Some(pid) = query.player_id {
+        if !has_where { qb.push(" WHERE "); has_where = true; } else { qb.push(" AND "); }
+        qb.push("player_id = ").push_bind(pid);
+    }
+    if let Some(act) = query.active {
+        if !has_where { qb.push(" WHERE "); has_where = true; } else { qb.push(" AND "); }
+        qb.push("active = ").push_bind(act);
+    }
+    qb.push(" ORDER BY full_name LIMIT 500"); 
+    
+    let rows = qb.build().fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let items: Vec<serde_json::Value> = rows.into_iter().map(|row| serde_json::json!({
+        "playerId": row.try_get::<i32, _>("player_id").unwrap_or(0),
+        "fullName": row.try_get::<String, _>("full_name").unwrap_or_default(),
+        "firstName": row.try_get::<Option<String>, _>("first_name").ok().flatten(),
+        "lastName": row.try_get::<Option<String>, _>("last_name").ok().flatten(),
+        "teamId": row.try_get::<Option<i32>, _>("team_id").ok().flatten(),
+        "position": row.try_get::<Option<String>, _>("position").ok().flatten(),
+        "active": row.try_get::<Option<bool>, _>("active").ok().flatten().unwrap_or(false),
+    })).collect();
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"players": items}))))
+}

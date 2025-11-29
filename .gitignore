@@ -34,3 +34,4 @@ claudedocs/
 
 # 配置项
 server-config/
+.history/
