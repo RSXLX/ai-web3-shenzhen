@@ -40,7 +40,12 @@
       "mcp__serena__list_dir",
       "Bash(timeout 30 cargo check:*)",
       "Bash(chmod:*)",
-      "Bash(cargo run:*)"
+      "Bash(cargo run:*)",
+      "Bash(git push:*)",
+      "Bash(git stash:*)",
+      "Bash(git check-ignore:*)",
+      "Bash(docker exec:*)",
+      "mcp__serena__find_file"
     ],
     "deny": [],
     "ask": []
