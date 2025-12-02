@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity ^0.8.22;
 
 import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "./storage/PredictionMarketStorageV1.sol";
 
 /**
@@ -128,7 +129,7 @@ contract PredictionMarketV1 is
         __UUPSUpgradeable_init();
 
         // 初始化业务状态变量
-        _kmarkToken = IERC20Upgradeable(kmarkToken_);
+        _kmarkToken = IERC20(kmarkToken_);
         _platformFeeWallet = platformFeeWallet_;
         _defaultPlatformFeeRate = 250; // 2.5%
         _minBetAmount = 1 * 10**18; // 1 KMARK
@@ -649,7 +650,7 @@ contract PredictionMarketV1 is
         require(amount > 0, "PredictionMarket: zero amount");
 
         require(
-            IERC20Upgradeable(token).transfer(msg.sender, amount),
+            IERC20(token).transfer(msg.sender, amount),
             "PredictionMarket: transfer failed"
         );
 

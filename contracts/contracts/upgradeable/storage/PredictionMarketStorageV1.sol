@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity ^0.8.22;
 
-import "@openzeppelin/contracts-upgradeable/token/ERC20/IERC20Upgradeable.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /**
  * @title PredictionMarketStorageV1
@@ -36,7 +36,7 @@ abstract contract PredictionMarketStorageV1 {
     /// @custom:storage-location erc7201:prediction.market.storage.v1
 
     // Slot 54: KMARK代币合约
-    IERC20Upgradeable internal _kmarkToken;
+    IERC20 internal _kmarkToken;
 
     // Slot 55-56: 下一个市场ID
     uint256 internal _nextMarketId;
