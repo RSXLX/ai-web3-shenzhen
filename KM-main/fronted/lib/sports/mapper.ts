@@ -14,10 +14,10 @@ export function fixtureToLiveMatch(f: MockFixture | any): LiveMatch {
   const homeName = f.homeTeam ?? f.home_team ?? 'Home'
   const awayName = f.awayTeam ?? f.away_team ?? 'Away'
   const kickoff = f.kickoffTime ?? f.kickoff_time ?? new Date().toISOString()
-  const oddsRaw = f.liveOdds ?? f.live_odds ?? f.preOdds ?? f.pre_odds ?? undefined
   const { sport, league } = classifyFixtureTitle(String(f.title ?? ''), String(f.sport ?? 'Sports'))
   const norm = normalizeStatus(f.status)
   const isLive = norm === 'live'
+  const oddsRaw = isLive ? (f.liveOdds ?? f.live_odds ?? undefined) : (f.preOdds ?? f.pre_odds ?? undefined)
   const isFinal = norm === 'final'
   const phase = isFinal ? 'Full Time' : isLive ? 'In Play' : 'Scheduled'
   const startTime = typeof kickoff === 'string' ? kickoff : new Date(kickoff).toISOString()
@@ -33,13 +33,15 @@ export function fixtureToLiveMatch(f: MockFixture | any): LiveMatch {
     hs = undefined
     as = undefined
   }
+  const homeCode = (f.homeAbbr ?? f.home_abbr ?? undefined) || abbr(homeName)
+  const awayCode = (f.awayAbbr ?? f.away_abbr ?? undefined) || abbr(awayName)
   return {
     id: String(f.id),
     sport: sport || f.sport,
     league: league ?? f.league,
     teams: {
-      home: { name: homeName, code: abbr(homeName), score: typeof hs === 'number' ? hs : undefined },
-      away: { name: awayName, code: abbr(awayName), score: typeof as === 'number' ? as : undefined },
+      home: { name: homeName, code: homeCode, score: typeof hs === 'number' ? hs : undefined },
+      away: { name: awayName, code: awayCode, score: typeof as === 'number' ? as : undefined },
     },
     status: {
       time: isLive ? undefined : formatDateTime(startTime),

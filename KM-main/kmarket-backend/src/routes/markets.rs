@@ -45,10 +45,23 @@ pub struct CreateMarketBody {
     pub option_b: String,
     pub start_time: chrono::DateTime<chrono::Utc>,
     pub end_time: chrono::DateTime<chrono::Utc>,
+    pub status: Option<String>,
+    pub home_name: Option<String>,
+    pub away_name: Option<String>,
+    pub home_code: Option<i32>,
+    pub away_code: Option<i32>,
+    pub league: Option<String>,
 }
 
 pub async fn create_market(state: web::Data<AppState>, body: web::Json<CreateMarketBody>) -> Result<HttpResponse> {
     let repo = MarketRepository::new(state.db_pool.clone());
+    let status = match body.status.as_deref() {
+        Some("pending") | None => crate::models::market::MarketStatus::Pending,
+        Some("active") => crate::models::market::MarketStatus::Active,
+        Some("settled") => crate::models::market::MarketStatus::Settled,
+        Some("cancelled") => crate::models::market::MarketStatus::Cancelled,
+        _ => crate::models::market::MarketStatus::Pending,
+    };
     let created = repo.create(CreateMarketRequest {
         market_id: body.market_id,
         title: body.title.clone(),
@@ -57,12 +70,30 @@ pub async fn create_market(state: web::Data<AppState>, body: web::Json<CreateMar
         option_b: body.option_b.clone(),
         start_time: body.start_time,
         end_time: body.end_time,
+        status,
+        home_name: body.home_name.clone(),
+        away_name: body.away_name.clone(),
+        home_code: body.home_code,
+        away_code: body.away_code,
+        league: body.league.clone(),
     }).await.map_err(|e| actix_web::error::ErrorBadRequest(e))?;
     Ok(HttpResponse::Ok().json(ApiResponse::success(created)))
 }
 
 #[derive(Deserialize)]
-pub struct UpdateMarketStatusBody { pub expected_version: i32, pub status: String }
+pub struct UpdateMarketStatusBody {
+    pub expected_version: i32,
+    pub status: String,
+    pub end_time: Option<chrono::DateTime<chrono::Utc>>,
+    pub game_status_text: Option<String>,
+    pub period: Option<i32>,
+    pub clock_seconds: Option<i32>,
+    pub home_tricode: Option<String>,
+    pub away_tricode: Option<String>,
+    pub is_neutral: Option<bool>,
+    pub leaders: Option<serde_json::Value>,
+    pub periods: Option<serde_json::Value>,
+}
 
 pub async fn update_market_status(state: web::Data<AppState>, path: web::Path<i64>, body: web::Json<UpdateMarketStatusBody>) -> Result<HttpResponse> {
     let id = path.into_inner();
@@ -74,7 +105,20 @@ pub async fn update_market_status(state: web::Data<AppState>, path: web::Path<i6
         _ => return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_STATUS", "Unknown status"))),
     };
     let repo = MarketRepository::new(state.db_pool.clone());
-    let updated = repo.update_status_with_version(id, body.expected_version, new_status)
+    let updated = repo.update_status_with_version(
+        id,
+        body.expected_version,
+        new_status,
+        body.end_time,
+        body.game_status_text.clone(),
+        body.period,
+        body.clock_seconds,
+        body.home_tricode.clone(),
+        body.away_tricode.clone(),
+        body.is_neutral,
+        body.leaders.clone(),
+        body.periods.clone(),
+    )
         .await
         .map_err(|e| actix_web::error::ErrorConflict(e))?;
     Ok(HttpResponse::Ok().json(ApiResponse::success(updated)))

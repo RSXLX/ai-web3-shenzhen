@@ -225,21 +225,37 @@ export function useSportsBetting(initialId?: string) {
   const loadFixtureById = async (id: string, alive: boolean = true) => {
     try {
       const fid = normalizeId(id);
-      const fxRaw = await apiClient.get('/api/v1/markets/raw/by-market-id', { query: { market_id: fid, latest: true, limit: 1 }, timeoutMs: 8000 });
-      const list = Array.isArray(fxRaw?.data) ? fxRaw.data : (Array.isArray(fxRaw) ? fxRaw : []);
-      if (!list.length) throw new Error('fixture_not_found');
-      const row = list[0] || {};
+      // 优先使用视图的十进制 live_odds，避免误用 bps
+      let row: any = {};
+      try {
+        const viewRes = await apiClient.get('/api/v1/sports/live/view', { timeoutMs: 8000 });
+        const vitems = Array.isArray(viewRes?.data) ? viewRes.data : (Array.isArray(viewRes) ? viewRes : []);
+        const found = vitems.find((it: any) => String(it.market_id) === String(fid)) || {};
+        row = found;
+      } catch {}
+      if (!row || !row.market_id) {
+        const fxRaw = await apiClient.get('/api/v1/markets/raw/by-market-id', { query: { market_id: fid, latest: true, limit: 1 }, timeoutMs: 8000 });
+        const list = Array.isArray(fxRaw?.data) ? fxRaw.data : (Array.isArray(fxRaw) ? fxRaw : []);
+        if (!list.length) throw new Error('fixture_not_found');
+        row = list[0] || {};
+      }
       const bps = (n: any) => Number(n || 0);
       const num = (n: any, d = 0) => {
         const x = Number(n);
         return Number.isFinite(x) ? x : d;
       };
-      const preHome = bps(row.odds_home_bps) / 10000;
-      const preAway = bps(row.odds_away_bps) / 10000;
-      const liveHome = bps(row.live_odds_home_bps) / 10000;
-      const liveAway = bps(row.live_odds_away_bps) / 10000;
-      const homeOdds = mockOddsMode ? 2.65 : (liveHome > 0 ? liveHome : (preHome > 0 ? preHome : matchData.odds.home));
-      const awayOdds = mockOddsMode ? 1.35 : (liveAway > 0 ? liveAway : (preAway > 0 ? preAway : matchData.odds.away));
+      const lv = row.live_odds || row.liveOdds || undefined;
+      const pv = row.pre_odds || row.preOdds || undefined;
+      const liveHomeDec = num(lv?.home, 0);
+      const liveAwayDec = num(lv?.away, 0);
+      const preHomeDec = num(pv?.home, 0);
+      const preAwayDec = num(pv?.away, 0);
+      const bpsPreHome = bps(row.odds_home_bps) / 10000;
+      const bpsPreAway = bps(row.odds_away_bps) / 10000;
+      const bpsLiveHome = bps(row.live_odds_home_bps) / 10000;
+      const bpsLiveAway = bps(row.live_odds_away_bps) / 10000;
+      const homeOdds = mockOddsMode ? 2.65 : (liveHomeDec > 0 ? liveHomeDec : (bpsLiveHome > 0 ? bpsLiveHome : (preHomeDec > 0 ? preHomeDec : (bpsPreHome > 0 ? bpsPreHome : matchData.odds.home))));
+      const awayOdds = mockOddsMode ? 1.35 : (liveAwayDec > 0 ? liveAwayDec : (bpsLiveAway > 0 ? bpsLiveAway : (preAwayDec > 0 ? preAwayDec : (bpsPreAway > 0 ? bpsPreAway : matchData.odds.away))));
       const liquidationBase = parseFloat((Math.max(homeOdds, awayOdds) * 0.85 || 2.2).toFixed(2));
       baseLiquidationRef.current = liquidationBase;
       const fixtureId = String(row.market_id ?? fid);
@@ -420,8 +436,12 @@ export function useSportsBetting(initialId?: string) {
         if (!alive || !list.length) return;
         const row = list[0] || {};
         const bps = (n: any) => Number(n || 0);
-        const hRaw = Number((bps(row.live_odds_home_bps) || bps(row.odds_home_bps)) / 10000);
-        const aRaw = Number((bps(row.live_odds_away_bps) || bps(row.odds_away_bps)) / 10000);
+        const lv = (row.live_odds || row.liveOdds);
+        const pv = (row.pre_odds || row.preOdds);
+        const hRawDec = Number(lv?.home ?? pv?.home ?? 0);
+        const aRawDec = Number(lv?.away ?? pv?.away ?? 0);
+        const hRaw = hRawDec > 0 ? hRawDec : Number((bps(row.live_odds_home_bps) || bps(row.odds_home_bps)) / 10000);
+        const aRaw = aRawDec > 0 ? aRawDec : Number((bps(row.live_odds_away_bps) || bps(row.odds_away_bps)) / 10000);
         let h = hRaw > 0 ? hRaw : matchData.odds.home;
         let a = aRaw > 0 ? aRaw : matchData.odds.away;
         const prevH = Number(matchData.odds.home || 0);

@@ -182,6 +182,312 @@ pub async fn create_market_onchain(
     }))))
 }
 
+// ========== 创建市场 (上链) - 公共入口（受服务令牌与开关保护） ==========
+#[derive(Deserialize)]
+pub struct CreateMarketOnchainPublicPayload {
+    pub title: String,
+    pub description: Option<String>,
+    pub option_a: String,
+    pub option_b: String,
+    pub start_time: i64,
+    pub end_time: i64,
+}
+
+pub async fn create_market_onchain_public(
+    req: HttpRequest,
+    state: web::Data<AppState>,
+    payload: web::Json<CreateMarketOnchainPublicPayload>
+) -> Result<HttpResponse> {
+    // 安全开关
+    let enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if !enabled {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_public_disabled", "ONCHAIN_ETH_ENABLED is not true")));
+    }
+    // 简易服务令牌校验（避免开放无鉴权接口）
+    let expected = std::env::var("CONTRACT_ADDRESS").ok().unwrap_or_default();
+    let provided = req.headers().get("X-Service-Token").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if expected.is_empty() || provided != expected {
+        return Ok(HttpResponse::Unauthorized().json(ApiResponse::<()>::error("unauthorized", "invalid service token")));
+    }
+
+    let p = payload.into_inner();
+    if p.end_time <= p.start_time {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_time", "end_time must be after start_time")));
+    }
+
+    // 时间安全调整
+    let now_ts = chrono::Utc::now().timestamp();
+    let adjusted_start = now_ts + 60;
+    let original_duration = p.end_time - p.start_time;
+    let adjusted_end = adjusted_start + original_duration;
+
+    // 防重复校验：同队伍+开赛时间相近（±2h）的市场已存在则拒绝
+    let dupe = sqlx::query(
+        r#"SELECT id, market_address
+            FROM markets
+            WHERE lower(COALESCE(home_name, option_a)) = lower($1)
+              AND lower(COALESCE(away_name, option_b)) = lower($2)
+              AND ABS(EXTRACT(EPOCH FROM start_time) - $3) <= 7200
+            LIMIT 1"#
+    )
+        .bind(&p.option_a)
+        .bind(&p.option_b)
+        .bind(adjusted_start)
+        .fetch_optional(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    if let Some(r) = dupe {
+        let addr: Option<String> = r.try_get::<Option<String>, _>("market_address").ok().flatten();
+        return Ok(HttpResponse::Conflict().json(ApiResponse::<serde_json::Value>::error(
+            "duplicate_market",
+            &format!("existing market id={}, onchain={}", r.try_get::<i64, _>("id").unwrap_or(0), addr.unwrap_or_default())
+        )));
+    }
+
+    // 启用检查
+    let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if !onchain_enabled {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_disabled", "ONCHAIN_ETH_ENABLED is not true")));
+    }
+
+    // 合约地址与配置
+    let contract_addr = env_config::require_contract_address()
+        .map_err(|_| actix_web::error::ErrorInternalServerError("CONTRACT_ADDRESS not found"))?;
+    let cfg = EthConfig::from_env_for(&contract_addr)
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let svc = EthSettlementService::new(cfg.clone()).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 上链创建
+    let start_u256 = U256::from(adjusted_start as u64);
+    let end_u256 = U256::from(adjusted_end as u64);
+    let receipt = svc.create_market(
+        p.title.clone(),
+        p.description.clone().unwrap_or_default(),
+        p.option_a.clone(),
+        p.option_b.clone(),
+        start_u256,
+        end_u256,
+        cfg.gas_limit,
+        cfg.max_gas_price
+    ).await.map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to create market: {:?}", e)))?;
+
+    // 返回结果（不做数据库绑定，交由后续流程处理）
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "txHash": receipt.tx_hash,
+        "marketId": receipt.market_id,
+        "blockNumber": receipt.block_number,
+        "gasUsed": receipt.gas_used,
+        "status": "active"
+    }))))
+}
+
+#[derive(Deserialize)]
+pub struct PublicUpdateStatusPayload { pub status: String }
+
+pub async fn update_market_status_onchain_public(
+    req: HttpRequest,
+    state: web::Data<AppState>,
+    path: web::Path<i64>,
+    body: web::Json<PublicUpdateStatusPayload>
+) -> Result<HttpResponse> {
+    let enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if !enabled { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_public_disabled", "ONCHAIN_ETH_ENABLED is not true"))); }
+    let expected = std::env::var("CONTRACT_ADDRESS").ok().unwrap_or_default();
+    let provided = req.headers().get("X-Service-Token").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if expected.is_empty() || provided != expected { return Ok(HttpResponse::Unauthorized().json(ApiResponse::<()>::error("unauthorized", "invalid service token"))); }
+
+    let market_db_id = path.into_inner();
+    // 获取市场信息
+    let row = sqlx::query("SELECT onchain_market_id, market_address FROM markets WHERE id = $1")
+        .bind(market_db_id)
+        .fetch_optional(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let Some(r) = row else { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("market_not_found", ""))); };
+
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
+    let contract_addr: String = r.try_get("market_address").unwrap_or_default();
+    let cfg = EthConfig::from_env_for(&contract_addr).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 链上状态更新（预检）
+    let new_status = match body.status.as_str() { "pending" => MarketStatus::Pending, "active" => MarketStatus::Active, "settled" => MarketStatus::Settled, "cancelled" => MarketStatus::Cancelled, _ => MarketStatus::Pending };
+    match svc.get_market(U256::from(market_id as u64)).await {
+        Ok(mi) => tracing::info!(target: "kmarket_backend", "[precheck.public.update] local_id={} market_id={} chain_status={} chain_end_time={}", market_db_id, market_id, mi.status, mi.end_time),
+        Err(e) => tracing::warn!(target: "kmarket_backend", "[precheck.public.update] local_id={} market_id={} chain_query_error={:?}", market_db_id, market_id, e),
+    }
+    let receipt = svc.update_market_status(U256::from(market_id as u64), new_status, cfg.gas_limit, cfg.max_gas_price)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 同步数据库状态
+    let _ = sqlx::query("UPDATE markets SET status = $1 WHERE id = $2")
+        .bind(&body.status)
+        .bind(market_db_id)
+        .execute(&state.db_pool)
+        .await;
+
+    // 审计日志（公共服务令牌通路，actor_id 置 0）
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+        .bind(0_i64)
+        .bind("public.onchain_update_status")
+        .bind("markets")
+        .bind(market_db_id)
+        .bind(serde_json::json!({ "tx_hash": format!("{:?}", receipt.transaction_hash), "new_status": body.status }))
+        .execute(&state.db_pool)
+    .await;
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({ "txHash": format!("{:?}", receipt.transaction_hash), "status": body.status, "onchainMarketId": market_id }))))
+}
+
+pub async fn settle_market_onchain_public(
+    req: HttpRequest,
+    state: web::Data<AppState>,
+    path: web::Path<i64>
+) -> Result<HttpResponse> {
+    let enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if !enabled { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_public_disabled", "ONCHAIN_ETH_ENABLED is not true"))); }
+    let expected = std::env::var("CONTRACT_ADDRESS").ok().unwrap_or_default();
+    let provided = req.headers().get("X-Service-Token").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if expected.is_empty() || provided != expected { return Ok(HttpResponse::Unauthorized().json(ApiResponse::<()>::error("unauthorized", "invalid service token"))); }
+
+    let market_db_id = path.into_inner();
+    let row = sqlx::query("SELECT onchain_market_id, market_address, winning_option FROM markets WHERE id = $1")
+        .bind(market_db_id)
+        .fetch_optional(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let Some(r) = row else { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("market_not_found", ""))); };
+
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
+    let contract_addr: String = r.try_get("market_address").unwrap_or_default();
+    let winning_opt: Option<i16> = r.try_get::<Option<i16>, _>("winning_option").ok().flatten();
+    let Some(winning) = winning_opt else { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("winning_option_required", "winning_option not set for market"))); };
+
+    if market_id <= 0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("onchain_missing_market_id", "market_id not bound"))); }
+
+    tracing::info!(target: "kmarket_backend", "[public_settle] id={} market_id={} tx_or_addr={} winning_option={}", market_db_id, market_id, contract_addr, winning);
+
+    let env_contract = crate::utils::env_config::require_contract_address().map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let cfg = EthConfig::from_env_for(&env_contract).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 本地订单结算
+    let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let resolved_at = chrono::Utc::now();
+    let ords = sqlx::query("SELECT id, user_id, amount, odds, option FROM orders WHERE market_id = $1 AND status = 'placed'")
+        .bind(market_db_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let mut settled_count: i64 = 0;
+    let mut total_pnl: f64 = 0.0;
+    for r in ords {
+        let oid: i64 = r.try_get("id").unwrap_or_default();
+        let uid: i64 = r.try_get("user_id").unwrap_or_default();
+        let amount_dec: bigdecimal::BigDecimal = r.try_get("amount").unwrap_or_else(|_| bigdecimal::BigDecimal::from(0));
+        let amount = amount_dec.to_f64().unwrap_or(0.0);
+        let odds_dec: bigdecimal::BigDecimal = r.try_get("odds").unwrap_or_else(|_| bigdecimal::BigDecimal::from(1));
+        let odds = odds_dec.to_f64().unwrap_or(1.0);
+        let option: i16 = r.try_get("option").unwrap_or(0);
+        let is_draw = !(winning == 0 || winning == 1);
+        let is_win = !is_draw && (winning == option);
+        let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
+        let close_pnl = if is_draw { 0.0 } else { close_price - amount };
+        let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
+            .bind(resolved_at)
+            .bind(close_price)
+            .bind(close_pnl)
+            .bind(oid)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        let _ = sqlx::query("UPDATE users SET total_pnl = COALESCE(total_pnl, 0) + $1 WHERE id = $2")
+            .bind(close_pnl)
+            .bind(uid)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        settled_count += 1;
+        total_pnl += close_pnl;
+    }
+    tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 链上结算（预检）
+    let res_code = match winning { 0 => SettlementResult::OptionA, 1 => SettlementResult::OptionB, _ => SettlementResult::Draw };
+    match svc.get_market(U256::from(market_id as u64)).await {
+        Ok(mi) => tracing::info!(target: "kmarket_backend", "[precheck.public.settle] local_id={} market_id={} chain_status={} chain_end_time={}", market_db_id, market_id, mi.status, mi.end_time),
+        Err(e) => tracing::warn!(target: "kmarket_backend", "[precheck.public.settle] local_id={} market_id={} chain_query_error={:?}", market_db_id, market_id, e),
+    }
+    let settle_rc = svc.settle(U256::from(market_id as u64), res_code, cfg.gas_limit, cfg.max_gas_price).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 同步数据库状态
+    let _ = sqlx::query("UPDATE markets SET status = 'settled' WHERE id = $1")
+        .bind(market_db_id)
+        .execute(&state.db_pool)
+        .await;
+
+    // 审计日志（公共服务令牌通路，actor_id 置 0）
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+        .bind(0_i64)
+        .bind("public.onchain_settle")
+        .bind("markets")
+        .bind(market_db_id)
+        .bind(serde_json::json!({"tx_hash": settle_rc.transaction_hash, "block": settle_rc.block_number, "gas_used": settle_rc.gas_used}))
+        .execute(&state.db_pool)
+        .await;
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "status": "settled",
+        "settled_orders": settled_count,
+        "total_pnl": total_pnl,
+        "txHash": settle_rc.transaction_hash,
+        "block": settle_rc.block_number,
+        "gasUsed": settle_rc.gas_used
+    }))))
+}
+
+#[derive(Deserialize)]
+pub struct PublicBindPayload { pub contract_address: Option<String> }
+
+pub async fn bind_onchain_public(
+    req: HttpRequest,
+    state: web::Data<AppState>,
+    path: web::Path<i64>,
+    body: web::Json<PublicBindPayload>
+) -> Result<HttpResponse> {
+    let enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
+    if !enabled { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_public_disabled", "ONCHAIN_ETH_ENABLED is not true"))); }
+    let expected = std::env::var("CONTRACT_ADDRESS").ok().unwrap_or_default();
+    let provided = req.headers().get("X-Service-Token").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if expected.is_empty() || provided != expected { return Ok(HttpResponse::Unauthorized().json(ApiResponse::<()>::error("unauthorized", "invalid service token"))); }
+
+    let market_db_id = path.into_inner();
+    let addr = if let Some(a) = body.contract_address.clone() { a } else { env_config::require_contract_address().map_err(|_| actix_web::error::ErrorInternalServerError("CONTRACT_ADDRESS not found"))? };
+
+    let rows = sqlx::query("UPDATE markets SET market_address = $1 WHERE id = $2")
+        .bind(&addr)
+        .bind(market_db_id)
+        .execute(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?
+        .rows_affected();
+    if rows == 0 { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("market_not_found", ""))); }
+
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+        .bind(0_i64)
+        .bind("public.onchain_bind")
+        .bind("markets")
+        .bind(market_db_id)
+        .bind(serde_json::json!({"market_address": addr}))
+        .execute(&state.db_pool)
+        .await;
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"ok": true, "market_address": addr}))))
+}
+
 // ========== 更新市场状态 (上链) ==========
 #[derive(Deserialize)]
 pub struct UpdateMarketStatusPayload {
@@ -210,7 +516,7 @@ pub async fn update_market_status_onchain(
     };
 
     // 获取市场的market_id、contract_address、winning_option
-    let row = sqlx::query("SELECT market_id, market_address, winning_option FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address, winning_option FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -222,7 +528,7 @@ pub async fn update_market_status_onchain(
         ));
     };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
     let winning_opt: Option<i16> = r.try_get::<Option<i16>, _>("winning_option").ok().flatten();
 
@@ -232,6 +538,10 @@ pub async fn update_market_status_onchain(
     let svc = EthSettlementService::new(cfg.clone()).await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
 
+    match svc.get_market(U256::from(market_id as u64)).await {
+        Ok(mi) => tracing::info!(target: "kmarket_backend", "[precheck.admin.update] local_id={} market_id={} chain_status={} chain_end_time={}", market_db_id, market_id, mi.status, mi.end_time),
+        Err(e) => tracing::warn!(target: "kmarket_backend", "[precheck.admin.update] local_id={} market_id={} chain_query_error={:?}", market_db_id, market_id, e),
+    }
     let receipt = svc.update_market_status(
         U256::from(market_id as u64),
         new_status,
@@ -345,7 +655,8 @@ pub async fn update_market_status_onchain(
 
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
         "txHash": format!("{:?}", receipt.transaction_hash),
-        "status": p.new_status
+        "status": p.new_status,
+        "onchainMarketId": market_id
     }))))
 }
 
@@ -359,7 +670,7 @@ pub async fn cancel_market_onchain(
     let market_db_id = path.into_inner();
 
     // 获取市场信息
-    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -371,7 +682,7 @@ pub async fn cancel_market_onchain(
         ));
     };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
 
     // 调用合约
@@ -380,6 +691,10 @@ pub async fn cancel_market_onchain(
     let svc = EthSettlementService::new(cfg.clone()).await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
 
+    match svc.get_market(U256::from(market_id as u64)).await {
+        Ok(mi) => tracing::info!(target: "kmarket_backend", "[precheck.admin.cancel] local_id={} market_id={} chain_status={} chain_end_time={}", market_db_id, market_id, mi.status, mi.end_time),
+        Err(e) => tracing::warn!(target: "kmarket_backend", "[precheck.admin.cancel] local_id={} market_id={} chain_query_error={:?}", market_db_id, market_id, e),
+    }
     let receipt = svc.cancel_market(
         U256::from(market_id as u64),
         cfg.gas_limit,
@@ -409,7 +724,8 @@ pub async fn cancel_market_onchain(
 
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
         "txHash": format!("{:?}", receipt.transaction_hash),
-        "status": "cancelled"
+        "status": "cancelled",
+        "onchainMarketId": market_id
     }))))
 }
 
@@ -423,7 +739,7 @@ pub async fn withdraw_platform_fee_onchain(
     let market_db_id = path.into_inner();
 
     // 获取市场信息
-    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -435,7 +751,7 @@ pub async fn withdraw_platform_fee_onchain(
         ));
     };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
 
     // 调用合约
@@ -444,6 +760,10 @@ pub async fn withdraw_platform_fee_onchain(
     let svc = EthSettlementService::new(cfg.clone()).await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
 
+    match svc.get_market(U256::from(market_id as u64)).await {
+        Ok(mi) => tracing::info!(target: "kmarket_backend", "[precheck.admin.withdraw_fee] local_id={} market_id={} chain_status={} chain_end_time={}", market_db_id, market_id, mi.status, mi.end_time),
+        Err(e) => tracing::warn!(target: "kmarket_backend", "[precheck.admin.withdraw_fee] local_id={} market_id={} chain_query_error={:?}", market_db_id, market_id, e),
+    }
     let receipt = svc.withdraw_platform_fee(
         U256::from(market_id as u64),
         cfg.gas_limit,
@@ -466,7 +786,8 @@ pub async fn withdraw_platform_fee_onchain(
     .await;
 
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
-        "txHash": format!("{:?}", receipt.transaction_hash)
+        "txHash": format!("{:?}", receipt.transaction_hash),
+        "onchainMarketId": market_id
     }))))
 }
 
@@ -493,7 +814,7 @@ pub async fn settle_market_onchain(
     }
 
     // 获取市场信息
-    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -505,7 +826,7 @@ pub async fn settle_market_onchain(
         ));
     };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
 
     // 调用合约
@@ -524,6 +845,10 @@ pub async fn settle_market_onchain(
         )),
     };
 
+    match svc.get_market(U256::from(market_id as u64)).await {
+        Ok(mi) => tracing::info!(target: "kmarket_backend", "[precheck.admin.settle] local_id={} market_id={} chain_status={} chain_end_time={}", market_db_id, market_id, mi.status, mi.end_time),
+        Err(e) => tracing::warn!(target: "kmarket_backend", "[precheck.admin.settle] local_id={} market_id={} chain_query_error={:?}", market_db_id, market_id, e),
+    }
     let receipt = svc.settle(
         U256::from(market_id as u64),
         settlement_result,
@@ -557,7 +882,8 @@ pub async fn settle_market_onchain(
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
         "txHash": format!("{:?}", receipt.transaction_hash),
         "status": "settled",
-        "result": payload.result
+        "result": payload.result,
+        "onchainMarketId": market_id
     }))))
 }
 
@@ -832,8 +1158,9 @@ pub async fn create_nba_market_and_bind_onchain(
     // ========== STEP 3: 插入本地数据库 (直接绑定真实market_id) ==========
     tracing::info!(target: "kmarket_backend", "Step 3: Inserting local market with on-chain marketId {}...", onchain_market_id);
 
-    // 检查market_id是否已被占用 (防御性检查)
-    let existing = sqlx::query("SELECT id FROM markets WHERE market_id = $1")
+    // 检查同合约+链上ID是否已被占用 (防御性检查)
+    let existing = sqlx::query("SELECT id FROM markets WHERE market_address = $1 AND onchain_market_id = $2")
+        .bind(&contract_addr)
         .bind(onchain_market_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -859,7 +1186,7 @@ pub async fn create_nba_market_and_bind_onchain(
     // 一次性插入本地记录,直接绑定链上market_id和合约地址
     let local_id = sqlx::query(
         r#"INSERT INTO markets (
-            market_id, market_address,
+            market_id, onchain_market_id, market_address,
             title, option_a, option_b,
             start_time, end_time, status,
             odds_home_bps, odds_away_bps,
@@ -867,23 +1194,24 @@ pub async fn create_nba_market_and_bind_onchain(
             home_name, away_name,
             sport, league
         ) VALUES (
-            $1, $2,
-            $3, $4, $5,
-            $6, $7, $8,
-            $9, $10,
-            $11, $12,
-            $13, $14,
+            $1, $2, $3,
+            $4, $5, $6,
+            $7, $8, $9,
+            $10, $11,
+            $12, $13,
+            $14, $15,
             'nba', 'NBA'
         ) RETURNING id"#
     )
-        .bind(onchain_market_id)  // ✅ 直接使用链上market_id
-        .bind(&contract_addr)      // ✅ 直接绑定合约地址
+        .bind(onchain_market_id)   // 暂用链上ID填充业务ID以保持 NOT NULL
+        .bind(onchain_market_id)   // 链上ID
+        .bind(&contract_addr)
         .bind(&title)
         .bind(&home_name)
         .bind(&away_name)
         .bind(start_time)
         .bind(end_time)
-        .bind(local_status)        // ✅ 与链上状态同步
+        .bind(local_status)
         .bind(home_bps)
         .bind(away_bps)
         .bind(home_id)
@@ -935,7 +1263,8 @@ pub async fn create_nba_market_and_bind_onchain(
 
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
         "localId": local_id,
-        "marketId": onchain_market_id,
+        "onchainMarketId": onchain_market_id,
+        "businessMarketId": onchain_market_id,
         "txHash": receipt.tx_hash,
         "blockNumber": receipt.block_number,
         "gasUsed": receipt.gas_used,
@@ -943,7 +1272,7 @@ pub async fn create_nba_market_and_bind_onchain(
         "optionA": home_name,
         "optionB": away_name,
         "contractAddress": contract_addr,
-        "status": local_status,  // ✅ 返回最终状态
-        "activated": should_activate  // ✅ 是否已激活
+        "status": local_status,
+        "activated": should_activate
     }))))
 }

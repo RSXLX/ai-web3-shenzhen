@@ -197,12 +197,27 @@ async fn ensure_sports_fixtures_view(pool: &PgPool) -> Result<()> {
                 ELSE 'pre'
             END AS status,
             jsonb_build_object('home', COALESCE(m.odds_home_bps, 0) / 10000.0, 'away', COALESCE(m.odds_away_bps, 0) / 10000.0) AS pre_odds,
-            jsonb_build_object('home', COALESCE(m.live_odds_home_bps, m.odds_home_bps, 0) / 10000.0, 'away', COALESCE(m.live_odds_away_bps, m.odds_away_bps, 0) / 10000.0) AS live_odds,
+            jsonb_build_object(
+                'home', COALESCE(m.live_odds_home_dec, (COALESCE(m.live_odds_home_bps, m.odds_home_bps, 0) / 10000.0)),
+                'away', COALESCE(m.live_odds_away_dec, (COALESCE(m.live_odds_away_bps, m.odds_away_bps, 0) / 10000.0))
+            ) AS live_odds,
             COALESCE(m.home_score, 0) AS home_score,
             COALESCE(m.away_score, 0) AS away_score,
+            m.market_address AS market_address,
+            m.game_status_text AS game_status_text,
+            m.period AS period,
+            m.clock_seconds AS clock_seconds,
+            COALESCE(m.home_tricode, nh.abbreviation) AS home_tricode,
+            COALESCE(m.away_tricode, na.abbreviation) AS away_tricode,
+            CASE WHEN COALESCE(m.period, 0) > 4 THEN true ELSE false END AS is_overtime,
+            COALESCE(m.is_neutral, false) AS is_neutral,
+            m.leaders AS leaders,
+            m.periods AS periods,
             m.sim_started_at AS sim_started_at,
             m.sim_ends_at AS sim_ends_at
         FROM markets m
+        LEFT JOIN nba_teams nh ON nh.team_id = m.home_code
+        LEFT JOIN nba_teams na ON na.team_id = m.away_code
         WHERE m.status IN ('active','pending','settled','cancelled');
         "#
     )
@@ -219,6 +234,14 @@ async fn ensure_market_columns(pool: &PgPool) -> Result<()> {
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS away_code INT",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS home_name VARCHAR(128)",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS away_name VARCHAR(128)",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS game_status_text VARCHAR(64)",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS period INT",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS clock_seconds INT",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS home_tricode VARCHAR(16)",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS away_tricode VARCHAR(16)",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS is_neutral BOOLEAN DEFAULT false",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS leaders JSONB",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS periods JSONB",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS close_time TIMESTAMPTZ",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS state INT DEFAULT 1",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS result INT DEFAULT 0",
@@ -226,6 +249,8 @@ async fn ensure_market_columns(pool: &PgPool) -> Result<()> {
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS odds_away_bps INT",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS live_odds_home_bps INT",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS live_odds_away_bps INT",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS live_odds_home_dec NUMERIC(6,2)",
+        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS live_odds_away_dec NUMERIC(6,2)",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS live_odds_updated_at TIMESTAMPTZ",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS max_exposure NUMERIC(38,18) DEFAULT 0",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS current_exposure NUMERIC(38,18) DEFAULT 0",
