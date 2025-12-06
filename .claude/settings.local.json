@@ -45,7 +45,16 @@
       "Bash(git stash:*)",
       "Bash(git check-ignore:*)",
       "Bash(docker exec:*)",
-      "mcp__serena__find_file"
+      "mcp__serena__find_file",
+      "mcp__serena__write_memory",
+      "mcp__serena__activate_project",
+      "Bash(git restore:*)",
+      "SlashCommand(/sc:document 我在写简历，帮我生成一句话简要概述一下这个项目)",
+      "Bash(mkdir:*)",
+      "Bash(npx hardhat compile:*)",
+      "Bash(npx hardhat:*)",
+      "Bash(npm run type-check)",
+      "Bash(npx ts-node:*)"
     ],
     "deny": [],
     "ask": []
