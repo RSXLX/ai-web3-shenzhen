@@ -1,475 +1,475 @@
-# KMarket - 去中心化预测市场平台
+# KMarket - Decentralized Prediction Market Platform
 
-> 基于 BSC (Binance Smart Chain) 的去中心化预测市场平台
+> A Decentralized Prediction Market Platform Built on BSC (Binance Smart Chain)
 >
-> **作者**: Sue
+> **Author**: Sue
 > **GitHub**: https://github.com/Im-Sue/
 > **TG**: @Sue_muyu
 
 ---
 
-## 📋 目录
+## 📋 Table of Contents
 
-- [项目简介](#项目简介)
-- [用户旅程图](#用户旅程图)
-- [架构说明](#架构说明)
-- [开源依赖](#开源依赖)
-- [部署说明](#部署说明)
-- [快速开始](#快速开始)
-- [功能特性](#功能特性)
-- [技术栈](#技术栈)
-- [项目结构](#项目结构)
-- [贡献指南](#贡献指南)
-- [许可证](#许可证)
-
----
-
-## 🎯 项目简介
-
-KMarket 是一个基于 BSC 的去中心化预测市场平台,允许用户对各种事件进行预测和交易。平台采用前后端分离架构,使用智能合约管理市场逻辑,提供安全、透明、高效的预测市场体验。
-
-### 核心特性
-
-- ✅ **去中心化治理**: 基于智能合约的市场管理
-- ✅ **安全可靠**: 管理员私钥后端隔离,多重安全保障
-- ✅ **高性能**: Rust 后端 + Next.js 前端,优化的网络架构
-- ✅ **用户友好**: 直观的 UI/UX,支持主流钱包连接
-- ✅ **多链支持**: 当前支持 BSC,架构可扩展至其他链
+- [Project Overview](#project-overview)
+- [User Journey Diagram](#user-journey-diagram)
+- [Architecture](#architecture)
+- [Open-Source Dependencies](#open-source-dependencies)
+- [Deployment Instructions](#deployment-instructions)
+- [Quick Start](#quick-start)
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Contributing](#contributing)
+- [License](#license)
 
 ---
 
-## 🗺️ 用户旅程图
+## 🎯 Project Overview
 
-### 普通用户流程
+KMarket is a decentralized prediction market platform built on BSC, enabling users to predict and trade on various events. The platform adopts a frontend-backend separation architecture, using smart contracts for market logic management, providing a secure, transparent, and efficient prediction market experience.
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                       普通用户旅程                                │
-└─────────────────────────────────────────────────────────────────┘
+### Core Features
 
-  1. 访问平台                2. 连接钱包              3. 浏览市场
-     │                          │                        │
-     ├─> 打开网站              ├─> MetaMask            ├─> 查看活跃市场
-     └─> 浏览首页              ├─> WalletConnect       ├─> 筛选分类
-                               └─> 其他钱包            └─> 查看详情
-                                    │
-                                    ↓
-  4. 参与预测                5. 下注操作              6. 查看结果
-     │                          │                        │
-     ├─> 选择预测选项          ├─> 输入金额            ├─> 等待结算
-     ├─> 查看赔率              ├─> 钱包签名            ├─> 查看收益
-     └─> 确认下注              └─> 交易确认            └─> 领取奖励
-                                    │
-                                    ↓
-  7. 个人中心                8. 交易历史              9. 资产管理
-     │                          │                        │
-     ├─> 查看持仓              ├─> 查看记录            ├─> 查看余额
-     ├─> 管理订单              ├─> 下载报表            ├─> 提现资金
-     └─> 个人统计              └─> 分析收益            └─> 管理钱包
-```
+- ✅ **Decentralized Governance**: Smart contract-based market management
+- ✅ **Security & Reliability**: Admin private key isolation in backend, multiple security safeguards
+- ✅ **High Performance**: Rust backend + Next.js frontend, optimized network architecture
+- ✅ **User-Friendly**: Intuitive UI/UX with mainstream wallet support
+- ✅ **Multi-Chain Support**: Currently supports BSC, extensible to other chains
 
-### 管理员流程
+---
+
+## 🗺️ User Journey Diagram
+
+### End-User Flow
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                       管理员旅程                                  │
+│                       End-User Journey                           │
 └─────────────────────────────────────────────────────────────────┘
 
-  1. 登录系统                2. 创建市场              3. 市场管理
-     │                          │                        │
-     ├─> 管理员登录            ├─> 填写市场信息        ├─> 查看市场列表
-     ├─> JWT 认证              ├─> 设置预测选项        ├─> 修改市场状态
-     └─> 访问控制台            ├─> 配置时间参数        └─> 管理市场参数
-                               └─> 后端签名部署
+  1. Visit Platform          2. Connect Wallet          3. Browse Markets
+     │                          │                          │
+     ├─> Open website          ├─> MetaMask              ├─> View active markets
+     └─> Browse homepage       ├─> WalletConnect         ├─> Filter categories
+                               └─> Other wallets         └─> View details
                                     │
                                     ↓
-  4. 结算市场                5. 数据分析              6. 系统维护
-     │                          │                        │
-     ├─> 选择市场              ├─> 交易统计            ├─> 系统配置
-     ├─> 确认结果              ├─> 用户分析            ├─> 日志查看
-     ├─> 后端执行结算          ├─> 财务报表            └─> 性能监控
-     └─> 分配奖励              └─> 数据导出
+  4. Place Prediction        5. Betting Operations      6. View Results
+     │                          │                          │
+     ├─> Select option         ├─> Input amount          ├─> Wait for settlement
+     ├─> Check odds            ├─> Wallet signature      ├─> View earnings
+     └─> Confirm bet           └─> Transaction confirm   └─> Claim rewards
+                                    │
+                                    ↓
+  7. User Dashboard          8. Transaction History     9. Asset Management
+     │                          │                          │
+     ├─> View positions        ├─> View records          ├─> Check balance
+     ├─> Manage orders         ├─> Download reports      ├─> Withdraw funds
+     └─> Personal stats        └─> Analyze earnings      └─> Manage wallet
 ```
 
-### 技术交互流程
+### Admin Flow
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    系统交互流程                                   │
+│                       Admin Journey                              │
 └─────────────────────────────────────────────────────────────────┘
 
-用户下注流程 (C端):
-  浏览器 → 前端 → 用户钱包签名 → BSC 智能合约 → 链上存储
-     │                                              │
-     └──────── 查询余额 ←──────────────────────────┘
+  1. Login System            2. Create Market           3. Market Management
+     │                          │                          │
+     ├─> Admin login           ├─> Fill market info      ├─> View market list
+     ├─> JWT authentication    ├─> Set prediction opts   ├─> Modify market status
+     └─> Access console        ├─> Configure timing      └─> Manage parameters
+                               └─> Backend sign & deploy
+                                    │
+                                    ↓
+  4. Settle Market           5. Data Analysis           6. System Maintenance
+     │                          │                          │
+     ├─> Select market         ├─> Transaction stats     ├─> System config
+     ├─> Confirm results       ├─> User analysis         ├─> View logs
+     ├─> Backend settlement    ├─> Financial reports     └─> Performance monitor
+     └─> Distribute rewards    └─> Export data
+```
 
-管理员创建市场流程 (B端):
-  浏览器 → 前端 → 后端 API (JWT) → 后端私钥签名 → BSC 智能合约
+### Technical Interaction Flow
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    System Interaction Flow                       │
+└─────────────────────────────────────────────────────────────────┘
+
+User Betting Flow (C-Side):
+  Browser → Frontend → User Wallet Sign → BSC Smart Contract → On-Chain Storage
+     │                                                │
+     └──────── Query Balance ←────────────────────────┘
+
+Admin Market Creation Flow (B-Side):
+  Browser → Frontend → Backend API (JWT) → Backend Private Key Sign → BSC Smart Contract
                     ↓
-              数据库存储元数据
+              Database Stores Metadata
 
-市场结算流程:
-  管理员触发 → 后端 API → 后端签名 → 智能合约结算 → 奖励分配
+Market Settlement Flow:
+  Admin Triggers → Backend API → Backend Sign → Smart Contract Settlement → Reward Distribution
                   ↓
-            更新数据库状态
+            Update Database State
 ```
 
 ---
 
-## 🏗️ 架构说明
+## 🏗️ Architecture
 
-### 系统架构图
+### System Architecture Diagram
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│                         系统架构                                   │
+│                         System Architecture                       │
 └──────────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────────┐
-│                        浏览器客户端                               │
+│                        Browser Client                            │
 ├──────────────────────┬──────────────────────────────────────────┤
-│   C端用户界面        │        B端管理界面                         │
-│   ├─ 市场列表        │        ├─ 市场管理                         │
-│   ├─ 下注 (钱包)     │        ├─ 创建市场 (后端)                  │
-│   └─ 领取奖励        │        └─ 结算市场 (后端)                  │
+│   C-Side UI          │        B-Side Admin UI                    │
+│   ├─ Market List     │        ├─ Market Management               │
+│   ├─ Bet (Wallet)    │        ├─ Create Market (Backend)         │
+│   └─ Claim Rewards   │        └─ Settle Market (Backend)         │
 └──────┬───────────────┴──────────────┬───────────────────────────┘
        │                              │
        │ WebSocket/HTTP               │ HTTP + JWT
        │                              │
 ┌──────▼──────────────────────────────▼───────────────────────────┐
-│                   Next.js 前端应用 (3000)                         │
+│                   Next.js Frontend App (3000)                    │
 ├─────────────────────────────────────────────────────────────────┤
-│  ├─ React 18 组件                                                │
-│  ├─ TailwindCSS 样式                                             │
-│  ├─ Web3 集成 (wagmi + viem)                                    │
-│  ├─ API 客户端                                                   │
-│  └─ 状态管理 (React Query)                                       │
+│  ├─ React 18 Components                                         │
+│  ├─ TailwindCSS Styling                                         │
+│  ├─ Web3 Integration (wagmi + viem)                            │
+│  ├─ API Client                                                  │
+│  └─ State Management (React Query)                              │
 └──────┬──────────────────────────────────────────────────────────┘
        │
        │ HTTP API Calls
        │
 ┌──────▼──────────────────────────────────────────────────────────┐
-│                   Rust 后端服务 (8080)                            │
+│                   Rust Backend Service (8080)                    │
 ├─────────────────────────────────────────────────────────────────┤
-│  ├─ Actix-web Web 框架                                          │
-│  ├─ JWT 认证中间件                                               │
-│  ├─ CORS 安全配置                                                │
-│  ├─ Public API (无需认证)                                        │
-│  │   └─ /api/v1/markets (查询市场)                              │
-│  └─ Admin API (需要 JWT)                                         │
+│  ├─ Actix-web Web Framework                                     │
+│  ├─ JWT Authentication Middleware                               │
+│  ├─ CORS Security Configuration                                 │
+│  ├─ Public API (No Auth Required)                               │
+│  │   └─ /api/v1/markets (Query Markets)                        │
+│  └─ Admin API (JWT Required)                                    │
 │      ├─ /api/v1/admin/onchain/markets/create                   │
 │      ├─ /api/v1/admin/onchain/markets/{id}/settle              │
-│      └─ 其他管理端点                                             │
+│      └─ Other Admin Endpoints                                   │
 └──────┬────────────────────────┬─────────────────────────────────┘
        │                        │
        │ PostgreSQL             │ Ethers.rs
        │                        │
 ┌──────▼────────────┐   ┌───────▼─────────────────────────────────┐
-│   PostgreSQL      │   │       BSC 区块链                         │
-│   数据库          │   ├──────────────────────────────────────────┤
-├───────────────────┤   │  智能合约层                              │
-│ ├─ 市场元数据     │   │  ├─ KMARKToken.sol (BEP-20)             │
-│ ├─ 用户数据       │   │  │   └─ 平台代币合约                     │
-│ ├─ 订单记录       │   │  └─ PredictionMarket.sol                │
-│ └─ 统计数据       │   │      ├─ 市场创建/管理                    │
-│                   │   │      ├─ 下注逻辑                         │
-│                   │   │      ├─ 结算分配                         │
-│                   │   │      └─ 手续费管理                       │
+│   PostgreSQL      │   │       BSC Blockchain                     │
+│   Database        │   ├──────────────────────────────────────────┤
+├───────────────────┤   │  Smart Contract Layer                    │
+│ ├─ Market Metadata│   │  ├─ KMARKToken.sol (BEP-20)             │
+│ ├─ User Data      │   │  │   └─ Platform Token Contract         │
+│ ├─ Order Records  │   │  └─ PredictionMarket.sol                │
+│ └─ Statistics     │   │      ├─ Market Creation/Management      │
+│                   │   │      ├─ Betting Logic                    │
+│                   │   │      ├─ Settlement Distribution          │
+│                   │   │      └─ Fee Management                   │
 └───────────────────┘   └─────────────────────────────────────────┘
 ```
 
-### 架构设计原则
+### Architecture Design Principles
 
-#### 1. 前后端分离
+#### 1. Frontend-Backend Separation
 
-**设计理念**:
-- ✅ 前端 = 纯 UI 展示层,无业务逻辑
-- ✅ 后端 = 业务逻辑 + 合约交互 + 数据管理
-- ✅ 智能合约 = 核心资产和状态管理
+**Design Philosophy**:
+- ✅ Frontend = Pure UI presentation layer, no business logic
+- ✅ Backend = Business logic + Contract interaction + Data management
+- ✅ Smart Contracts = Core asset and state management
 
-**优势**:
-- 清晰的职责划分
-- 独立的开发和部署
-- 更好的可维护性
-- 提升安全性
+**Advantages**:
+- Clear separation of concerns
+- Independent development and deployment
+- Better maintainability
+- Enhanced security
 
-#### 2. 私钥隔离
+#### 2. Private Key Isolation
 
-**安全架构**:
+**Security Architecture**:
 ```
-管理员操作:
-  前端界面 → 后端 API (JWT 认证) → 后端使用私钥签名 → 链上执行
-  ✅ 私钥仅存在于后端服务器
-  ✅ 前端无法接触敏感私钥
+Admin Operations:
+  Frontend UI → Backend API (JWT Auth) → Backend Signs with Private Key → On-Chain Execution
+  ✅ Private key exists only on backend server
+  ✅ Frontend cannot access sensitive private keys
 
-用户操作:
-  前端界面 → 用户钱包 → 用户私钥签名 → 链上执行
-  ✅ 用户完全控制自己的资产
-  ✅ 平台无法触及用户私钥
-```
-
-**关键特性**:
-- 管理员私钥 (`ADMIN_PRIVATE_KEY`) 仅配置在后端 `.env`
-- 前端代码中无任何私钥或敏感信息
-- JWT token 认证确保管理端 API 安全
-- CORS 配置限制前端域名访问
-
-#### 3. 高性能优化
-
-**网络优化**:
-```
-优化前 (有代理):
-  浏览器 → Next.js API Route → Rust Backend
-  延迟: ~50-100ms (多一跳)
-
-优化后 (直连):
-  浏览器 → Rust Backend (CORS)
-  延迟: ~20-30ms
+User Operations:
+  Frontend UI → User Wallet → User Private Key Sign → On-Chain Execution
+  ✅ Users have full control of their assets
+  ✅ Platform cannot access user private keys
 ```
 
-**性能指标**:
-- API 响应时间: < 50ms (P95)
-- 页面加载时间: < 2s (首屏)
-- 数据库查询: < 10ms (索引优化)
-- 链上交易确认: ~3s (BSC 出块时间)
+**Key Features**:
+- Admin private key (`ADMIN_PRIVATE_KEY`) configured only in backend `.env`
+- No private keys or sensitive information in frontend code
+- JWT token authentication ensures admin API security
+- CORS configuration restricts frontend domain access
 
-#### 4. 可扩展性设计
+#### 3. High-Performance Optimization
 
-**水平扩展**:
-- 后端无状态设计,支持多实例部署
-- 数据库读写分离,支持主从复制
-- 前端静态资源 CDN 加速
+**Network Optimization**:
+```
+Before Optimization (with proxy):
+  Browser → Next.js API Route → Rust Backend
+  Latency: ~50-100ms (extra hop)
 
-**垂直扩展**:
-- 数据库连接池优化
-- Redis 缓存热点数据
-- 异步任务队列处理
+After Optimization (direct):
+  Browser → Rust Backend (CORS)
+  Latency: ~20-30ms
+```
+
+**Performance Metrics**:
+- API Response Time: < 50ms (P95)
+- Page Load Time: < 2s (first screen)
+- Database Query: < 10ms (with indexes)
+- On-Chain Transaction Confirmation: ~3s (BSC block time)
+
+#### 4. Scalability Design
+
+**Horizontal Scaling**:
+- Stateless backend design, supports multiple instances
+- Database read-write separation, supports master-slave replication
+- Frontend static assets served via CDN
+
+**Vertical Scaling**:
+- Database connection pool optimization
+- Redis caching for hot data
+- Asynchronous task queue processing
 
 ---
 
-## 📦 开源依赖
+## 📦 Open-Source Dependencies
 
-### 智能合约依赖
+### Smart Contract Dependencies
 
-| 依赖 | 版本 | 用途 | 许可证 |
-|------|------|------|--------|
-| **OpenZeppelin Contracts** | ^5.0.0 | ERC20 标准实现、访问控制、安全工具 | MIT |
-| **Hardhat** | ^2.19.0 | 智能合约开发框架、测试、部署 | MIT |
-| **Hardhat Toolbox** | ^4.0.0 | Hardhat 插件集合 | MIT |
-| **Hardhat Upgrades** | ^3.0.0 | 合约升级插件 | MIT |
+| Dependency | Version | Purpose | License |
+|------------|---------|---------|---------|
+| **OpenZeppelin Contracts** | ^5.0.0 | ERC20 standard implementation, access control, security tools | MIT |
+| **Hardhat** | ^2.19.0 | Smart contract development framework, testing, deployment | MIT |
+| **Hardhat Toolbox** | ^4.0.0 | Hardhat plugin collection | MIT |
+| **Hardhat Upgrades** | ^3.0.0 | Contract upgrade plugin | MIT |
 
-### 后端依赖 (Rust)
+### Backend Dependencies (Rust)
 
-| 依赖 | 版本 | 用途 | 许可证 |
-|------|------|------|--------|
-| **actix-web** | 4.4 | Web 框架 | MIT/Apache-2.0 |
-| **actix-cors** | 0.7 | CORS 中间件 | MIT/Apache-2.0 |
-| **tokio** | 1.35 | 异步运行时 | MIT |
-| **sqlx** | 0.7 | PostgreSQL 数据库驱动 | MIT/Apache-2.0 |
-| **serde** | 1.0 | 序列化/反序列化 | MIT/Apache-2.0 |
-| **ethers** | 2.0 | 以太坊交互库 | MIT/Apache-2.0 |
-| **jsonwebtoken** | 9 | JWT 认证 | MIT |
-| **argon2** | 0.5 | 密码哈希 | MIT/Apache-2.0 |
-| **tracing** | 0.1 | 日志追踪 | MIT |
-| **chrono** | 0.4 | 时间处理 | MIT/Apache-2.0 |
-| **uuid** | 1.6 | UUID 生成 | MIT/Apache-2.0 |
-| **reqwest** | 0.11 | HTTP 客户端 | MIT/Apache-2.0 |
-| **dotenv** | 0.15 | 环境变量管理 | MIT |
+| Dependency | Version | Purpose | License |
+|------------|---------|---------|---------|
+| **actix-web** | 4.4 | Web framework | MIT/Apache-2.0 |
+| **actix-cors** | 0.7 | CORS middleware | MIT/Apache-2.0 |
+| **tokio** | 1.35 | Async runtime | MIT |
+| **sqlx** | 0.7 | PostgreSQL database driver | MIT/Apache-2.0 |
+| **serde** | 1.0 | Serialization/deserialization | MIT/Apache-2.0 |
+| **ethers** | 2.0 | Ethereum interaction library | MIT/Apache-2.0 |
+| **jsonwebtoken** | 9 | JWT authentication | MIT |
+| **argon2** | 0.5 | Password hashing | MIT/Apache-2.0 |
+| **tracing** | 0.1 | Logging and tracing | MIT |
+| **chrono** | 0.4 | Date and time handling | MIT/Apache-2.0 |
+| **uuid** | 1.6 | UUID generation | MIT/Apache-2.0 |
+| **reqwest** | 0.11 | HTTP client | MIT/Apache-2.0 |
+| **dotenv** | 0.15 | Environment variable management | MIT |
 
-### 前端依赖 (Next.js)
+### Frontend Dependencies (Next.js)
 
-| 依赖 | 版本 | 用途 | 许可证 |
-|------|------|------|--------|
-| **next** | ^14.2.32 | React 全栈框架 | MIT |
-| **react** | ^18.3.1 | UI 框架 | MIT |
+| Dependency | Version | Purpose | License |
+|------------|---------|---------|---------|
+| **next** | ^14.2.32 | React full-stack framework | MIT |
+| **react** | ^18.3.1 | UI framework | MIT |
 | **wagmi** | ^2.19.4 | Web3 React Hooks | MIT |
-| **viem** | ^2.38.6 | 以太坊工具库 | MIT |
-| **@tanstack/react-query** | ^5.8.4 | 数据获取和状态管理 | MIT |
-| **tailwindcss** | ^3.3.6 | CSS 框架 | MIT |
-| **axios** | ^1.6.2 | HTTP 客户端 | MIT |
-| **framer-motion** | ^10.16.16 | 动画库 | MIT |
-| **recharts** | ^3.3.0 | 图表库 | MIT |
-| **lucide-react** | ^0.294.0 | 图标库 | ISC |
-| **date-fns** | ^2.30.0 | 日期处理 | MIT |
-| **react-hot-toast** | ^2.6.0 | 消息提示 | MIT |
-| **next-auth** | ^4.24.13 | 认证 | ISC |
-| **antd** | ^5.28.1 | UI 组件库 | MIT |
-| **@radix-ui/*** | 各版本 | 无障碍组件库 | MIT |
+| **viem** | ^2.38.6 | Ethereum utility library | MIT |
+| **@tanstack/react-query** | ^5.8.4 | Data fetching and state management | MIT |
+| **tailwindcss** | ^3.3.6 | CSS framework | MIT |
+| **axios** | ^1.6.2 | HTTP client | MIT |
+| **framer-motion** | ^10.16.16 | Animation library | MIT |
+| **recharts** | ^3.3.0 | Chart library | MIT |
+| **lucide-react** | ^0.294.0 | Icon library | ISC |
+| **date-fns** | ^2.30.0 | Date utilities | MIT |
+| **react-hot-toast** | ^2.6.0 | Toast notifications | MIT |
+| **next-auth** | ^4.24.13 | Authentication | ISC |
+| **antd** | ^5.28.1 | UI component library | MIT |
+| **@radix-ui/*** | Various | Accessible component library | MIT |
 
-### 开发工具依赖
+### Development Tool Dependencies
 
-| 工具 | 版本 | 用途 | 许可证 |
-|------|------|------|--------|
-| **TypeScript** | ^5.3.2 | 类型安全 | Apache-2.0 |
-| **ESLint** | ^8.55.0 | 代码检查 | MIT |
-| **Playwright** | ^1.56.1 | E2E 测试 | Apache-2.0 |
-| **Vitest** | ^4.0.8 | 单元测试 | MIT |
-| **Storybook** | ^8.6.14 | 组件开发 | MIT |
-| **PM2** | latest | 进程管理 | AGPL-3.0 |
+| Tool | Version | Purpose | License |
+|------|---------|---------|---------|
+| **TypeScript** | ^5.3.2 | Type safety | Apache-2.0 |
+| **ESLint** | ^8.55.0 | Code linting | MIT |
+| **Playwright** | ^1.56.1 | E2E testing | Apache-2.0 |
+| **Vitest** | ^4.0.8 | Unit testing | MIT |
+| **Storybook** | ^8.6.14 | Component development | MIT |
+| **PM2** | latest | Process management | AGPL-3.0 |
 
-### 完整依赖列表
+### Complete Dependency List
 
-详细的依赖配置请参考:
-- 智能合约: [`contracts/package.json`](contracts/package.json)
-- 后端: [`KM-main/kmarket-backend/Cargo.toml`](KM-main/kmarket-backend/Cargo.toml)
-- 前端: [`KM-main/fronted/package.json`](KM-main/fronted/package.json)
+For detailed dependency configurations, please refer to:
+- Smart Contracts: [`contracts/package.json`](contracts/package.json)
+- Backend: [`KM-main/kmarket-backend/Cargo.toml`](KM-main/kmarket-backend/Cargo.toml)
+- Frontend: [`KM-main/fronted/package.json`](KM-main/fronted/package.json)
 
 ---
 
-## 🚀 部署说明
+## 🚀 Deployment Instructions
 
-### 环境要求
+### Environment Requirements
 
-#### 系统要求
-- **操作系统**: Ubuntu 20.04+ / Debian 11+ / CentOS 8+ / Windows 10+ (WSL)
-- **内存**: 最少 2GB RAM (推荐 4GB+)
-- **磁盘**: 最少 5GB 可用空间
-- **网络**: 稳定的互联网连接
+#### System Requirements
+- **Operating System**: Ubuntu 20.04+ / Debian 11+ / CentOS 8+ / Windows 10+ (WSL)
+- **Memory**: Minimum 2GB RAM (Recommended 4GB+)
+- **Disk Space**: Minimum 5GB available
+- **Network**: Stable internet connection
 
-#### 软件依赖
-- **Node.js**: 18.0.0 或更高版本
-- **Rust**: 1.70.0 或更高版本
-- **PostgreSQL**: 12.0 或更高版本
-- **Git**: 2.x 或更高版本
-- **PM2**: 最新版本 (可选,用于进程管理)
+#### Software Dependencies
+- **Node.js**: 18.0.0 or higher
+- **Rust**: 1.70.0 or higher
+- **PostgreSQL**: 12.0 or higher
+- **Git**: 2.x or higher
+- **PM2**: Latest version (optional, for process management)
 
-### 部署步骤
+### Deployment Steps
 
-#### 1. 克隆代码仓库
+#### 1. Clone Repository
 
 ```bash
-# 克隆项目
+# Clone the project
 git clone https://github.com/your-repo/KMarket.git
 cd KMarket
 
-# 切换到生产分支 (如果使用重构分支)
+# Switch to production branch (if using refactor branch)
 git checkout refactor/frontend-backend-separation
 ```
 
-#### 2. 部署智能合约
+#### 2. Deploy Smart Contracts
 
 ```bash
-# 进入合约目录
+# Enter contracts directory
 cd contracts
 
-# 安装依赖
+# Install dependencies
 npm install
 
-# 配置环境变量
+# Configure environment variables
 cp .env.example .env
 nano .env
-# 配置以下参数:
-# - BSC_TESTNET_RPC_URL: BSC 测试网 RPC URL
-# - BSC_MAINNET_RPC_URL: BSC 主网 RPC URL
-# - PRIVATE_KEY: 部署者私钥
-# - BSCSCAN_API_KEY: BSCScan API Key (用于验证合约)
+# Configure the following parameters:
+# - BSC_TESTNET_RPC_URL: BSC testnet RPC URL
+# - BSC_MAINNET_RPC_URL: BSC mainnet RPC URL
+# - PRIVATE_KEY: Deployer private key
+# - BSCSCAN_API_KEY: BSCScan API Key (for contract verification)
 
-# 编译合约
+# Compile contracts
 npm run compile
 
-# 运行测试
+# Run tests
 npm run test
 
-# 部署到 BSC 测试网
+# Deploy to BSC testnet
 npm run deploy:testnet
 
-# 验证合约
+# Verify contracts
 npm run verify:testnet
 
-# 记录合约地址
-# - KMARKToken 地址: 0x...
-# - PredictionMarket 地址: 0x...
+# Record contract addresses
+# - KMARKToken Address: 0x...
+# - PredictionMarket Address: 0x...
 ```
 
-#### 3. 配置并部署后端
+#### 3. Configure and Deploy Backend
 
 ```bash
-# 进入后端目录
+# Enter backend directory
 cd ../KM-main/kmarket-backend
 
-# 安装 Rust (如果未安装)
+# Install Rust (if not installed)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source $HOME/.cargo/env
 
-# 安装 sqlx-cli
+# Install sqlx-cli
 cargo install sqlx-cli --no-default-features --features postgres
 
-# 配置数据库
-# 创建 PostgreSQL 数据库和用户
+# Configure database
+# Create PostgreSQL database and user
 sudo -u postgres psql
 CREATE DATABASE kmarket;
 CREATE USER kmarket_user WITH PASSWORD 'your_secure_password';
 GRANT ALL PRIVILEGES ON DATABASE kmarket TO kmarket_user;
 \q
 
-# 配置环境变量
+# Configure environment variables
 cp .env.example .env
 nano .env
-# 配置以下参数:
-# - DATABASE_URL: PostgreSQL 连接字符串
+# Configure the following parameters:
+# - DATABASE_URL: PostgreSQL connection string
 # - SERVER_ADDR: 0.0.0.0:8080
-# - ADMIN_PRIVATE_KEY: 管理员私钥 (⚠️ 重要)
+# - ADMIN_PRIVATE_KEY: Admin private key (⚠️ Important)
 # - RPC_URL: BSC RPC URL
-# - CHAIN_ID: 97 (测试网) 或 56 (主网)
-# - FRONTEND_URL: 前端域名 (生产环境)
+# - CHAIN_ID: 97 (testnet) or 56 (mainnet)
+# - FRONTEND_URL: Frontend domain (production)
 
-# 运行数据库迁移
+# Run database migrations
 sqlx migrate run
 
-# 编译 Release 版本
+# Compile release version
 cargo build --release
 
-# 启动服务 (使用 PM2)
+# Start service (using PM2)
 pm2 start target/release/kmarket-backend --name kmarket-backend
 
-# 验证服务
+# Verify service
 curl http://localhost:8080/health
-# 预期响应: {"status":"ok"}
+# Expected response: {"status":"ok"}
 ```
 
-#### 4. 配置并部署前端
+#### 4. Configure and Deploy Frontend
 
 ```bash
-# 进入前端目录
+# Enter frontend directory
 cd ../fronted
 
-# 安装依赖
+# Install dependencies
 npm install
 
-# 配置环境变量
+# Configure environment variables
 nano .env.local
-# 配置以下参数:
-# - NEXT_PUBLIC_API_BASE_URL: 后端 API 地址 (http://localhost:8080/api/v1)
-# - NEXT_PUBLIC_BSC_MARKET_ADDRESS: PredictionMarket 合约地址
-# - NEXT_PUBLIC_BSC_TOKEN_ADDRESS: KMARKToken 合约地址
-# - NEXT_PUBLIC_EVM_NETWORK: bsctestnet 或 bscmainnet
+# Configure the following parameters:
+# - NEXT_PUBLIC_API_BASE_URL: Backend API address (http://localhost:8080/api/v1)
+# - NEXT_PUBLIC_BSC_MARKET_ADDRESS: PredictionMarket contract address
+# - NEXT_PUBLIC_BSC_TOKEN_ADDRESS: KMARKToken contract address
+# - NEXT_PUBLIC_EVM_NETWORK: bsctestnet or bscmainnet
 
-# 构建生产版本
+# Build production version
 npm run build
 
-# 启动服务 (使用 PM2)
+# Start service (using PM2)
 pm2 start npm --name kmarket-frontend -- start
 
-# 保存 PM2 配置
+# Save PM2 configuration
 pm2 save
 pm2 startup
 ```
 
-#### 5. 配置 Nginx 反向代理 (可选)
+#### 5. Configure Nginx Reverse Proxy (Optional)
 
 ```bash
-# 安装 Nginx
+# Install Nginx
 sudo apt install nginx
 
-# 创建配置文件
+# Create configuration file
 sudo nano /etc/nginx/sites-available/kmarket
 
-# 配置内容:
+# Configuration content:
 server {
     listen 80;
     server_name your-domain.com;
 
-    # 前端
+    # Frontend
     location / {
         proxy_pass http://localhost:3000;
         proxy_http_version 1.1;
@@ -479,7 +479,7 @@ server {
         proxy_cache_bypass $http_upgrade;
     }
 
-    # 后端 API
+    # Backend API
     location /api/ {
         proxy_pass http://localhost:8080;
         proxy_http_version 1.1;
@@ -489,390 +489,390 @@ server {
     }
 }
 
-# 启用配置
+# Enable configuration
 sudo ln -s /etc/nginx/sites-available/kmarket /etc/nginx/sites-enabled/
 sudo nginx -t
 sudo systemctl reload nginx
 
-# 配置 SSL (可选)
+# Configure SSL (optional)
 sudo apt install certbot python3-certbot-nginx
 sudo certbot --nginx -d your-domain.com
 ```
 
-#### 6. 验证部署
+#### 6. Verify Deployment
 
 ```bash
-# 检查服务状态
+# Check service status
 pm2 status
 
-# 检查后端健康
+# Check backend health
 curl http://localhost:8080/health
 
-# 检查前端
+# Check frontend
 curl http://localhost:3000
 
-# 查看日志
+# View logs
 pm2 logs kmarket-backend
 pm2 logs kmarket-frontend
 
-# 测试管理端 API (需要 JWT token)
+# Test admin API (requires JWT token)
 curl -X POST http://localhost:8080/api/v1/admin/onchain/markets/create \
   -H "Authorization: Bearer YOUR_JWT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "title": "测试市场",
-    "option_a": "选项A",
-    "option_b": "选项B",
+    "title": "Test Market",
+    "option_a": "Option A",
+    "option_b": "Option B",
     "start_time": 1735660800,
     "end_time": 1767196800
   }'
 ```
 
-### 部署检查清单
+### Deployment Checklist
 
-#### 智能合约部署 ✅
-- [ ] 合约编译成功
-- [ ] 测试网部署成功
-- [ ] 合约验证成功
-- [ ] 记录合约地址
+#### Smart Contract Deployment ✅
+- [ ] Contracts compiled successfully
+- [ ] Testnet deployment successful
+- [ ] Contract verification successful
+- [ ] Contract addresses recorded
 
-#### 后端服务部署 ✅
-- [ ] 数据库创建成功
-- [ ] 数据库迁移完成
-- [ ] 环境变量配置正确
-- [ ] 后端编译成功
-- [ ] 服务启动成功 (监听 8080)
-- [ ] 健康检查通过
-- [ ] 管理员私钥已配置
+#### Backend Service Deployment ✅
+- [ ] Database created successfully
+- [ ] Database migrations completed
+- [ ] Environment variables configured correctly
+- [ ] Backend compiled successfully
+- [ ] Service started successfully (listening on 8080)
+- [ ] Health check passed
+- [ ] Admin private key configured
 
-#### 前端部署 ✅
-- [ ] 依赖安装成功
-- [ ] 环境变量配置正确
-- [ ] 构建成功
-- [ ] 服务启动成功 (监听 3000)
-- [ ] API 连接正常
-- [ ] 无 CORS 错误
+#### Frontend Deployment ✅
+- [ ] Dependencies installed successfully
+- [ ] Environment variables configured correctly
+- [ ] Build successful
+- [ ] Service started successfully (listening on 3000)
+- [ ] API connection working
+- [ ] No CORS errors
 
-#### 安全检查 ✅
-- [ ] 前端代码无私钥泄露
-- [ ] 后端 .env 权限正确 (600)
-- [ ] .gitignore 保护生效
-- [ ] CORS 配置正确
-- [ ] JWT 认证正常
+#### Security Check ✅
+- [ ] No private key leakage in frontend code
+- [ ] Backend .env permissions correct (600)
+- [ ] .gitignore protection active
+- [ ] CORS configured correctly
+- [ ] JWT authentication working
 
-#### 功能测试 ✅
-- [ ] 管理员登录成功
-- [ ] 创建市场功能正常
-- [ ] 用户下注功能正常
-- [ ] 市场结算功能正常
-- [ ] 数据显示正确
+#### Functional Testing ✅
+- [ ] Admin login successful
+- [ ] Market creation working
+- [ ] User betting working
+- [ ] Market settlement working
+- [ ] Data display correct
 
-### 故障排查
+### Troubleshooting
 
-详细的故障排查指南请参考: [`SERVER-DEPLOYMENT-GUIDE.md`](SERVER-DEPLOYMENT-GUIDE.md)
+For detailed troubleshooting guide, please refer to: [`SERVER-DEPLOYMENT-GUIDE.md`](SERVER-DEPLOYMENT-GUIDE.md)
 
-常见问题:
-- **后端连接数据库失败**: 检查 `DATABASE_URL` 配置和数据库状态
-- **CORS 错误**: 检查后端 `FRONTEND_URL` 配置
-- **合约交互失败**: 检查 `RPC_URL` 和合约地址配置
-- **服务启动失败**: 查看日志 `pm2 logs`
+Common issues:
+- **Backend database connection failed**: Check `DATABASE_URL` configuration and database status
+- **CORS error**: Check backend `FRONTEND_URL` configuration
+- **Contract interaction failed**: Check `RPC_URL` and contract address configuration
+- **Service startup failed**: View logs with `pm2 logs`
 
 ---
 
-## 🚦 快速开始
+## 🚦 Quick Start
 
-### 本地开发环境搭建
+### Local Development Environment Setup
 
-#### 1. 启动本地区块链 (可选)
+#### 1. Start Local Blockchain (Optional)
 
 ```bash
-# 使用 Hardhat 本地节点
+# Use Hardhat local node
 cd contracts
 npx hardhat node
-# 保持终端运行
+# Keep terminal running
 ```
 
-#### 2. 启动后端服务
+#### 2. Start Backend Service
 
 ```bash
-# 新终端
+# New terminal
 cd KM-main/kmarket-backend
 
-# 配置开发环境
+# Configure development environment
 cp .env.example .env
-# 编辑 .env,配置本地数据库
+# Edit .env, configure local database
 
-# 运行数据库迁移
+# Run database migrations
 sqlx migrate run
 
-# 启动开发服务器
+# Start development server
 cargo run
-# 监听: http://localhost:8080
+# Listening on: http://localhost:8080
 ```
 
-#### 3. 启动前端服务
+#### 3. Start Frontend Service
 
 ```bash
-# 新终端
+# New terminal
 cd KM-main/fronted
 
-# 配置开发环境
+# Configure development environment
 cp .env.example .env.local
-# 编辑 .env.local,配置后端地址
+# Edit .env.local, configure backend address
 
-# 安装依赖
+# Install dependencies
 npm install
 
-# 启动开发服务器
+# Start development server
 npm run dev
-# 访问: http://localhost:3000
+# Access: http://localhost:3000
 ```
 
-#### 4. 访问应用
+#### 4. Access Application
 
-- **前端首页**: http://localhost:3000
-- **管理后台**: http://localhost:3000/admin
-- **后端 API**: http://localhost:8080/api/v1
-- **API 文档**: http://localhost:8080/docs (如果启用)
-
----
-
-## ✨ 功能特性
-
-### 用户端功能
-
-- ✅ **钱包连接**: 支持 MetaMask、WalletConnect 等主流钱包
-- ✅ **市场浏览**: 查看活跃市场、历史市场、热门市场
-- ✅ **市场筛选**: 按类别、状态、时间筛选市场
-- ✅ **实时赔率**: 动态显示当前赔率和流动性
-- ✅ **下注操作**: 选择预测选项,输入金额,钱包签名
-- ✅ **订单管理**: 查看持仓、历史订单、收益统计
-- ✅ **奖励领取**: 市场结算后自动计算和领取奖励
-- ✅ **个人中心**: 资产管理、交易历史、个人统计
-
-### 管理端功能
-
-- ✅ **市场创建**: 填写市场信息,后端签名部署到链上
-- ✅ **市场管理**: 查看所有市场,修改状态,管理参数
-- ✅ **市场结算**: 确认结果,后端执行结算,分配奖励
-- ✅ **数据分析**: 交易统计、用户分析、财务报表
-- ✅ **系统配置**: 平台参数配置、手续费设置
-- ✅ **日志查看**: 操作日志、系统日志、错误日志
-- ✅ **用户管理**: 用户列表、权限管理、黑名单
-
-### 智能合约功能
-
-- ✅ **代币管理**: BEP-20 标准代币,铸造、销毁、转账
-- ✅ **市场创建**: 创建预测市场,设置参数
-- ✅ **下注逻辑**: 用户下注,记录仓位
-- ✅ **结算分配**: 市场结算,计算奖励,分配收益
-- ✅ **手续费管理**: 收取手续费,提现手续费
-- ✅ **访问控制**: 基于角色的权限管理
-- ✅ **安全机制**: 重入保护、溢出保护、暂停机制
+- **Frontend Homepage**: http://localhost:3000
+- **Admin Dashboard**: http://localhost:3000/admin
+- **Backend API**: http://localhost:8080/api/v1
+- **API Documentation**: http://localhost:8080/docs (if enabled)
 
 ---
 
-## 💻 技术栈
+## ✨ Features
 
-### 区块链层
+### End-User Features
+
+- ✅ **Wallet Connection**: Support for MetaMask, WalletConnect and other mainstream wallets
+- ✅ **Market Browsing**: View active markets, historical markets, trending markets
+- ✅ **Market Filtering**: Filter by category, status, time
+- ✅ **Real-Time Odds**: Dynamic display of current odds and liquidity
+- ✅ **Betting Operations**: Select prediction option, input amount, wallet signature
+- ✅ **Order Management**: View positions, order history, earnings statistics
+- ✅ **Reward Claiming**: Automatic calculation and claim rewards after market settlement
+- ✅ **User Dashboard**: Asset management, transaction history, personal statistics
+
+### Admin Features
+
+- ✅ **Market Creation**: Fill market information, backend signs and deploys on-chain
+- ✅ **Market Management**: View all markets, modify status, manage parameters
+- ✅ **Market Settlement**: Confirm results, backend executes settlement, distribute rewards
+- ✅ **Data Analysis**: Transaction statistics, user analysis, financial reports
+- ✅ **System Configuration**: Platform parameter configuration, fee settings
+- ✅ **Log Viewing**: Operation logs, system logs, error logs
+- ✅ **User Management**: User list, permission management, blacklist
+
+### Smart Contract Features
+
+- ✅ **Token Management**: BEP-20 standard token, mint, burn, transfer
+- ✅ **Market Creation**: Create prediction markets, set parameters
+- ✅ **Betting Logic**: User betting, record positions
+- ✅ **Settlement Distribution**: Market settlement, calculate rewards, distribute earnings
+- ✅ **Fee Management**: Collect fees, withdraw fees
+- ✅ **Access Control**: Role-based permission management
+- ✅ **Security Mechanisms**: Reentrancy protection, overflow protection, pause mechanism
+
+---
+
+## 💻 Tech Stack
+
+### Blockchain Layer
 - **Solidity**: ^0.8.19
 - **OpenZeppelin**: ^5.0.0
 - **Hardhat**: ^2.19.0
 - **BSC**: Binance Smart Chain
 
-### 后端层
+### Backend Layer
 - **Rust**: 1.70+
-- **Actix-web**: 4.4 (Web 框架)
-- **SQLx**: 0.7 (PostgreSQL 驱动)
-- **Ethers.rs**: 2.0 (区块链交互)
-- **PostgreSQL**: 12+ (数据库)
+- **Actix-web**: 4.4 (Web framework)
+- **SQLx**: 0.7 (PostgreSQL driver)
+- **Ethers.rs**: 2.0 (Blockchain interaction)
+- **PostgreSQL**: 12+ (Database)
 
-### 前端层
-- **Next.js**: 14.2+ (React 框架)
+### Frontend Layer
+- **Next.js**: 14.2+ (React framework)
 - **React**: 18.3+
 - **TypeScript**: 5.3+
-- **TailwindCSS**: 3.3+ (样式)
-- **wagmi + viem**: Web3 集成
-- **React Query**: 数据获取和状态管理
+- **TailwindCSS**: 3.3+ (Styling)
+- **wagmi + viem**: Web3 integration
+- **React Query**: Data fetching and state management
 
-### 开发工具
-- **PM2**: 进程管理
-- **Nginx**: 反向代理
-- **Git**: 版本控制
-- **ESLint**: 代码检查
-- **Playwright**: E2E 测试
+### Development Tools
+- **PM2**: Process management
+- **Nginx**: Reverse proxy
+- **Git**: Version control
+- **ESLint**: Code linting
+- **Playwright**: E2E testing
 
 ---
 
-## 📁 项目结构
+## 📁 Project Structure
 
 ```
 KMarket/
-├── contracts/                      # 智能合约子项目
-│   ├── KMARKToken.sol             # BEP-20 代币合约
-│   ├── PredictionMarket.sol       # 预测市场核心合约
-│   ├── hardhat.config.js          # Hardhat 配置
-│   ├── scripts/                   # 部署脚本
+├── contracts/                      # Smart contracts subproject
+│   ├── KMARKToken.sol             # BEP-20 token contract
+│   ├── PredictionMarket.sol       # Prediction market core contract
+│   ├── hardhat.config.js          # Hardhat configuration
+│   ├── scripts/                   # Deployment scripts
 │   │   ├── deploy.js
 │   │   ├── verify.js
 │   │   └── mint.js
-│   ├── test/                      # 合约测试
-│   └── docs/                      # 合约文档
+│   ├── test/                      # Contract tests
+│   └── docs/                      # Contract documentation
 │
 ├── KM-main/
-│   ├── kmarket-backend/           # Rust 后端子项目
+│   ├── kmarket-backend/           # Rust backend subproject
 │   │   ├── src/
-│   │   │   ├── main.rs           # 主入口
-│   │   │   ├── lib.rs            # 库入口
-│   │   │   ├── routes/           # API 路由
-│   │   │   ├── handlers/         # 请求处理器
-│   │   │   ├── models/           # 数据模型
-│   │   │   ├── onchain/          # 区块链交互
-│   │   │   │   └── eth.rs       # 以太坊交互模块
-│   │   │   └── utils/            # 工具函数
-│   │   ├── Cargo.toml            # Rust 依赖配置
-│   │   ├── migrations/           # 数据库迁移
-│   │   └── .env.example          # 环境变量模板
+│   │   │   ├── main.rs           # Main entry point
+│   │   │   ├── lib.rs            # Library entry point
+│   │   │   ├── routes/           # API routes
+│   │   │   ├── handlers/         # Request handlers
+│   │   │   ├── models/           # Data models
+│   │   │   ├── onchain/          # Blockchain interaction
+│   │   │   │   └── eth.rs       # Ethereum interaction module
+│   │   │   └── utils/            # Utility functions
+│   │   ├── Cargo.toml            # Rust dependency configuration
+│   │   ├── migrations/           # Database migrations
+│   │   └── .env.example          # Environment variables template
 │   │
-│   └── fronted/                   # Next.js 前端子项目
+│   └── fronted/                   # Next.js frontend subproject
 │       ├── app/                   # Next.js App Router
-│       │   ├── page.tsx          # 首页
-│       │   ├── markets/          # 市场页面
-│       │   ├── admin/            # 管理后台
-│       │   └── api/              # API Routes (仅保留必要)
-│       ├── components/            # React 组件
-│       ├── lib/                   # 工具库
-│       │   ├── api/              # API 客户端
-│       │   ├── contracts/        # 合约 ABI
-│       │   └── utils/            # 工具函数
+│       │   ├── page.tsx          # Homepage
+│       │   ├── markets/          # Markets pages
+│       │   ├── admin/            # Admin dashboard
+│       │   └── api/              # API Routes (minimal)
+│       ├── components/            # React components
+│       ├── lib/                   # Utility libraries
+│       │   ├── api/              # API client
+│       │   ├── contracts/        # Contract ABIs
+│       │   └── utils/            # Utility functions
 │       ├── hooks/                 # React Hooks
-│       ├── styles/                # 样式文件
-│       ├── public/                # 静态资源
-│       └── package.json           # 前端依赖配置
+│       ├── styles/                # Style files
+│       ├── public/                # Static assets
+│       └── package.json           # Frontend dependencies
 │
-├── docs/                          # 项目文档
-│   ├── ARCHITECTURE.md           # 架构文档
-│   ├── API.md                    # API 文档
-│   └── DEPLOYMENT.md             # 部署文档
+├── docs/                          # Project documentation
+│   ├── ARCHITECTURE.md           # Architecture documentation
+│   ├── API.md                    # API documentation
+│   └── DEPLOYMENT.md             # Deployment documentation
 │
-├── nginx-config/                  # Nginx 配置
-├── SERVER-DEPLOYMENT-GUIDE.md    # 服务器部署指南
-├── REFACTOR-SUMMARY.md           # 重构总结
-└── README.md                      # 本文件
+├── nginx-config/                  # Nginx configuration
+├── SERVER-DEPLOYMENT-GUIDE.md    # Server deployment guide
+├── REFACTOR-SUMMARY.md           # Refactoring summary
+└── README.md                      # This file
 ```
 
 ---
 
-## 🤝 贡献指南
+## 🤝 Contributing
 
-我们欢迎所有形式的贡献!
+We welcome all forms of contribution!
 
-### 如何贡献
+### How to Contribute
 
-1. **Fork 本仓库**
-2. **创建功能分支**: `git checkout -b feature/AmazingFeature`
-3. **提交更改**: `git commit -m 'Add some AmazingFeature'`
-4. **推送到分支**: `git push origin feature/AmazingFeature`
-5. **提交 Pull Request**
+1. **Fork this repository**
+2. **Create a feature branch**: `git checkout -b feature/AmazingFeature`
+3. **Commit your changes**: `git commit -m 'Add some AmazingFeature'`
+4. **Push to the branch**: `git push origin feature/AmazingFeature`
+5. **Submit a Pull Request**
 
-### 代码规范
+### Code Standards
 
-- **Rust**: 遵循 `rustfmt` 和 `clippy` 规范
-- **TypeScript**: 遵循 ESLint 配置
-- **Solidity**: 遵循 Solidity Style Guide
-- **提交信息**: 使用语义化提交信息 (Conventional Commits)
+- **Rust**: Follow `rustfmt` and `clippy` standards
+- **TypeScript**: Follow ESLint configuration
+- **Solidity**: Follow Solidity Style Guide
+- **Commit Messages**: Use semantic commit messages (Conventional Commits)
 
-### 开发流程
+### Development Workflow
 
-1. 创建 Issue 描述问题或功能
-2. 讨论技术方案
-3. 开发并编写测试
-4. 提交 PR 并等待 Review
-5. 合并到主分支
-
----
-
-## 📄 许可证
-
-本项目采用 MIT 许可证 - 详见 [LICENSE](LICENSE) 文件
+1. Create an Issue describing the problem or feature
+2. Discuss technical approach
+3. Develop and write tests
+4. Submit PR and wait for review
+5. Merge to main branch
 
 ---
 
-## 📞 联系方式
+## 📄 License
 
-- **作者**: Sue
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details
+
+---
+
+## 📞 Contact
+
+- **Author**: Sue
 - **GitHub**: https://github.com/Im-Sue/
 - **Telegram**: @Sue_muyu
-- **项目主页**: https://github.com/Im-Sue/KMarket
+- **Project Homepage**: https://github.com/Im-Sue/KMarket
 
 ---
 
-## 🙏 致谢
+## 🙏 Acknowledgments
 
-感谢以下开源项目和工具:
+Thanks to the following open-source projects and tools:
 
-- [OpenZeppelin](https://openzeppelin.com/) - 智能合约安全库
-- [Hardhat](https://hardhat.org/) - 智能合约开发框架
-- [Actix-web](https://actix.rs/) - Rust Web 框架
-- [Next.js](https://nextjs.org/) - React 全栈框架
+- [OpenZeppelin](https://openzeppelin.com/) - Smart contract security library
+- [Hardhat](https://hardhat.org/) - Smart contract development framework
+- [Actix-web](https://actix.rs/) - Rust web framework
+- [Next.js](https://nextjs.org/) - React full-stack framework
 - [wagmi](https://wagmi.sh/) - Web3 React Hooks
 - [BSC](https://www.bnbchain.org/) - Binance Smart Chain
 
 ---
 
-## 📊 项目状态
+## 📊 Project Status
 
-- ✅ **智能合约**: 开发完成,测试中
-- ✅ **后端服务**: Phase 1+2+3 完成,生产就绪
-- ✅ **前端应用**: 核心功能完成,持续优化
-- 🚧 **测试网部署**: 进行中
-- 🚧 **主网部署**: 计划中
-
----
-
-## 🗺️ 路线图
-
-### Phase 1: 智能合约 (已完成 ✅)
-- [x] KMARKToken 代币合约
-- [x] PredictionMarket 市场合约
-- [x] 单元测试
-- [x] 测试网部署
-
-### Phase 2: 后端服务 (已完成 ✅)
-- [x] 后端合约 API 完善
-- [x] JWT 认证
-- [x] CORS 配置
-- [x] 数据库设计
-- [x] API 开发
-
-### Phase 3: 前端应用 (已完成 ✅)
-- [x] 前端 API 清理
-- [x] 环境变量迁移
-- [x] UI/UX 设计
-- [x] Web3 集成
-- [x] 功能开发
-
-### Phase 4: 测试验证 (进行中 🚧)
-- [x] 功能测试
-- [x] 安全审计
-- [ ] 性能测试
-- [ ] E2E 测试
-
-### Phase 5: 生产部署 (计划中 📅)
-- [ ] 主网部署
-- [ ] 监控系统
-- [ ] 备份方案
-- [ ] 运维文档
-
-### 未来计划
-- [ ] 多链支持 (以太坊、Polygon)
-- [ ] 移动端应用
-- [ ] 社交功能
-- [ ] 高级分析工具
-- [ ] DAO 治理
+- ✅ **Smart Contracts**: Development complete, testing in progress
+- ✅ **Backend Service**: Phase 1+2+3 complete, production ready
+- ✅ **Frontend Application**: Core features complete, continuous optimization
+- 🚧 **Testnet Deployment**: In progress
+- 🚧 **Mainnet Deployment**: Planned
 
 ---
 
-**最后更新**: 2025-12-06
-**作者**: Sue
-**版本**: 1.0.0
+## 🗺️ Roadmap
+
+### Phase 1: Smart Contracts (Completed ✅)
+- [x] KMARKToken token contract
+- [x] PredictionMarket market contract
+- [x] Unit tests
+- [x] Testnet deployment
+
+### Phase 2: Backend Service (Completed ✅)
+- [x] Backend contract API enhancement
+- [x] JWT authentication
+- [x] CORS configuration
+- [x] Database design
+- [x] API development
+
+### Phase 3: Frontend Application (Completed ✅)
+- [x] Frontend API cleanup
+- [x] Environment variable migration
+- [x] UI/UX design
+- [x] Web3 integration
+- [x] Feature development
+
+### Phase 4: Testing & Validation (In Progress 🚧)
+- [x] Functional testing
+- [x] Security audit
+- [ ] Performance testing
+- [ ] E2E testing
+
+### Phase 5: Production Deployment (Planned 📅)
+- [ ] Mainnet deployment
+- [ ] Monitoring system
+- [ ] Backup strategy
+- [ ] Operations documentation
+
+### Future Plans
+- [ ] Multi-chain support (Ethereum, Polygon)
+- [ ] Mobile application
+- [ ] Social features
+- [ ] Advanced analytics tools
+- [ ] DAO governance
+
+---
+
+**Last Updated**: 2025-12-06
+**Author**: Sue
+**Version**: 1.0.0
