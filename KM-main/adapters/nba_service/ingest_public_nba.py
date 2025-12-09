@@ -366,7 +366,6 @@ def run_once_public(source: str | None, date: str | None) -> None:
             status = 'active'
         payload = {
             'market_id': mid_num,
-            'api_match_id': mid_num,
             'title': f"{home} vs {away}",
             'description': f"{home} vs {away}",
             'option_a': home,
@@ -524,23 +523,6 @@ def run_once_public(source: str | None, date: str | None) -> None:
                             print(f"[onchain.bind.admin] internal_id={internal_id} onchain_market_id={on_id}")
                             rb = admin_bind_onchain(int(internal_id), int(on_id))
                             print(f"[onchain.bind.admin] resp ok={rb.get('ok')} status={rb.get('status')} body={rb.get('body')}")
-                            try:
-                                if (not bool(rb.get('ok'))) and int(rb.get('status') or 0) == 401 and SVC_TOKEN:
-                                    u_pid = BASE.replace('/api/v1', '') + f"/api/v1/onchain/public/markets/{internal_id}/bind-id"
-                                    hs_pid = {'content-type': 'application/json', 'X-Service-Token': SVC_TOKEN}
-                                    body_pid = {'onchain_market_id': int(on_id), 'contract_address': str(SVC_TOKEN)}
-                                    r_pid = requests.post(u_pid, data=json.dumps(body_pid), headers=hs_pid, timeout=12)
-                                    b_pid = (r_pid.json() if 'application/json' in (r_pid.headers.get('content-type') or '') else r_pid.text)
-                                    print(f"[onchain.bind.public-id] status={r_pid.status_code} ok={r_pid.ok} body={b_pid}")
-                                elif not ADMIN and SVC_TOKEN:
-                                    u_pid = BASE.replace('/api/v1', '') + f"/api/v1/onchain/public/markets/{internal_id}/bind-id"
-                                    hs_pid = {'content-type': 'application/json', 'X-Service-Token': SVC_TOKEN}
-                                    body_pid = {'onchain_market_id': int(on_id), 'contract_address': str(SVC_TOKEN)}
-                                    r_pid = requests.post(u_pid, data=json.dumps(body_pid), headers=hs_pid, timeout=12)
-                                    b_pid = (r_pid.json() if 'application/json' in (r_pid.headers.get('content-type') or '') else r_pid.text)
-                                    print(f"[onchain.bind.public-id] status={r_pid.status_code} ok={r_pid.ok} body={b_pid}")
-                            except Exception as e:
-                                print(f"[onchain.bind.public-id] error={e}")
                         else:
                             print("[onchain.bind.admin] skip: onchain marketId missing")
                 except Exception as e:

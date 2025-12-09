@@ -323,42 +323,8 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
     tracing::info!(target: "kmarket_backend", "create_frontend_position: resolved market_id={}", market_id);
     if market_id == 0 { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("MARKET_NOT_FOUND", "market_address not found"))); }
     let mut odds = (req.multiplier_bps as f64) / 10000.0;
-    let mut odds_source = "multiplier_bps".to_string();
-    if req.selected_team == 1 {
-        if let Some(bps) = req.odds_home_bps {
-            odds = (bps as f64) / 10000.0;
-            odds_source = "req_odds_home_bps".to_string();
-        }
-    }
-    if req.selected_team == 2 {
-        if let Some(bps) = req.odds_away_bps {
-            odds = (bps as f64) / 10000.0;
-            odds_source = "req_odds_away_bps".to_string();
-        }
-    }
-    if odds <= 1.0 {
-        if let Ok(rowo) = sqlx::query("SELECT odds_home_bps, odds_away_bps FROM markets WHERE id = $1")
-            .bind(market_id)
-            .fetch_optional(&state.db_pool)
-            .await
-        {
-            if let Some(ro) = rowo {
-                if req.selected_team == 1 {
-                    let hb: Option<i32> = ro.try_get("odds_home_bps").ok();
-                    if let Some(v) = hb {
-                        odds = (v as f64) / 10000.0;
-                        odds_source = "market_odds_home_bps".to_string();
-                    }
-                } else {
-                    let ab: Option<i32> = ro.try_get("odds_away_bps").ok();
-                    if let Some(v) = ab {
-                        odds = (v as f64) / 10000.0;
-                        odds_source = "market_odds_away_bps".to_string();
-                    }
-                }
-            }
-        }
-    }
+    if req.selected_team == 1 { if let Some(bps) = req.odds_home_bps { odds = (bps as f64) / 10000.0; }}
+    if req.selected_team == 2 { if let Some(bps) = req.odds_away_bps { odds = (bps as f64) / 10000.0; }}
     let option: i16 = if req.selected_team == 1 { 0 } else { 1 };
     // 幂等：优先使用 idempotency_key，其次使用交易签名；否则退化为当前时间戳
     let order_id: i64 = if let Some(key) = &req.idempotency_key {
@@ -385,8 +351,6 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
             tracing::info!(target: "kmarket_backend", "create_frontend_position: no existing order, proceeding with creation");
         }
     }
-    tracing::info!(target: "kmarket_backend", "create_frontend_position: odds trace wallet={}, team={}, amount={}, req.multiplier_bps={}, req.odds_home_bps={:?}, req.odds_away_bps={:?}, final_odds={}, odds_source={}",
-        req.wallet_address, req.selected_team, req.amount, req.multiplier_bps, req.odds_home_bps, req.odds_away_bps, odds, odds_source);
     let audit_detail = serde_json::json!({
         "actor": req.wallet_address,
         "market_id": market_id,
@@ -394,11 +358,7 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
         "market_address": req.market_address,
         "selected_team": req.selected_team,
         "amount": req.amount,
-        "req_multiplier_bps": req.multiplier_bps,
-        "req_odds_home_bps": req.odds_home_bps,
-        "req_odds_away_bps": req.odds_away_bps,
-        "final_odds": odds,
-        "odds_source": odds_source,
+        "odds": odds,
         "multiplier_bps": req.multiplier_bps,
         "idempotency_key": req.idempotency_key,
         "transaction_signature": req.transaction_signature,
