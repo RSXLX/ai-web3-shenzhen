@@ -11,6 +11,9 @@ fronted/storybook-static/
 fronted/playwright-report/
 fronted/test-results/
 
+# Admin frontend build artifacts
+admin-frontend/.next/
+
 # Rust build artifacts
 kmarket-backend/target/
 
