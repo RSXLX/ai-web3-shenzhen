@@ -438,7 +438,7 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
                         {
                             if let Some(rfix) = row_fix {
                                 let pj: serde_json::Value = rfix.try_get("payload_json").unwrap_or(serde_json::json!({}));
-                                if let Some(new_mid) = pj.get("onchain_market_id").and_then(|v| v.as_i64()) {
+                                if let Some(new_mid) = pj.get("market_id").and_then(|v| v.as_i64()) {
                                     let _ = sqlx::query("UPDATE markets SET market_id = $1 WHERE id = $2")
                                         .bind(new_mid)
                                         .bind(id)
@@ -783,18 +783,18 @@ pub async fn onchain_withdraw_fee(req: HttpRequest, state: web::Data<AppState>, 
 }
 
 #[derive(Deserialize)]
-pub struct BindOnchainPayload { pub onchain_market_id: i64, pub contract_address: String, pub state: Option<i32> }
+pub struct BindOnchainPayload { pub market_id: i64, pub contract_address: String, pub state: Option<i32> }
 
 pub async fn bind_onchain(req: HttpRequest, state: web::Data<AppState>, path: web::Path<i64>, payload: web::Json<BindOnchainPayload>) -> Result<HttpResponse> {
     let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
     let id = path.into_inner();
     let p = payload.into_inner();
-    if p.onchain_market_id <= 0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_onchain_id", "onchain_market_id must be positive"))); }
+    if p.market_id <= 0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_onchain_id", "market_id must be positive"))); }
     if p.contract_address.trim().is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_address", "contract_address is required"))); }
 
-    // 🔧 修复: 检查 onchain_market_id 是否已被其他记录占用
+    // 🔧 修复: 检查 market_id 是否已被其他记录占用
     let existing = sqlx::query("SELECT id FROM markets WHERE market_id = $1 AND id != $2")
-        .bind(p.onchain_market_id)
+        .bind(p.market_id)
         .bind(id)
         .fetch_optional(&state.db_pool)
         .await
@@ -804,11 +804,11 @@ pub async fn bind_onchain(req: HttpRequest, state: web::Data<AppState>, path: we
         let existing_id: i64 = existing_rec.try_get("id").unwrap_or(0);
         tracing::warn!(target: "kmarket_backend",
             "⚠️ Attempted to bind market_id={} to local_id={}, but it's already bound to local_id={}",
-            p.onchain_market_id, id, existing_id);
+            p.market_id, id, existing_id);
         return Ok(HttpResponse::Conflict().json(
             ApiResponse::<()>::error(
                 "market_id_already_bound",
-                &format!("market_id {} is already bound to another local market (id={})", p.onchain_market_id, existing_id)
+                &format!("market_id {} is already bound to another local market (id={})", p.market_id, existing_id)
             )
         ));
     }
@@ -816,7 +816,7 @@ pub async fn bind_onchain(req: HttpRequest, state: web::Data<AppState>, path: we
     let rec = sqlx::query(
         r#"UPDATE markets SET market_id = $1, market_address = $2, state = COALESCE($3, state), close_time = COALESCE(close_time, end_time) WHERE id = $4 RETURNING id"#
     )
-        .bind(p.onchain_market_id)
+        .bind(p.market_id)
         .bind(p.contract_address.clone())
         .bind(p.state)
         .bind(id)
@@ -830,11 +830,11 @@ pub async fn bind_onchain(req: HttpRequest, state: web::Data<AppState>, path: we
         .bind("admin.market_bind_onchain")
         .bind("markets")
         .bind(rid)
-        .bind(serde_json::json!({"onchain_market_id": p.onchain_market_id, "contract_address": p.contract_address.clone(), "state": p.state}))
+        .bind(serde_json::json!({"market_id": p.market_id, "contract_address": p.contract_address.clone(), "state": p.state}))
         .execute(&state.db_pool)
         .await;
 
-    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": rid, "market_id": p.onchain_market_id, "market_address": p.contract_address}))))
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": rid, "market_id": p.market_id, "market_address": p.contract_address}))))
 }
 
 #[derive(Deserialize)]

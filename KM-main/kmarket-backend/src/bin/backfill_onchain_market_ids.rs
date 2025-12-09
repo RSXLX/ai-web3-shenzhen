@@ -13,7 +13,7 @@ async fn main() -> Result<()> {
         r#"SELECT id, title, option_a, option_b, EXTRACT(EPOCH FROM start_time) AS start_ts,
             EXTRACT(EPOCH FROM end_time) AS end_ts, market_address
            FROM markets
-           WHERE market_address IS NOT NULL AND onchain_market_id IS NULL"#
+           WHERE market_address IS NOT NULL AND market_id IS NULL"#
     )
     .fetch_all(&app.db_pool)
     .await?;
@@ -63,12 +63,12 @@ async fn main() -> Result<()> {
         for (id, title, a, b, _start_ts, end_ts) in items.into_iter() {
             let key = (String::new(), String::new(), String::new(), 0, end_ts);
             if let Some(onchain_id) = map.get(&key) {
-                let rows = sqlx::query("UPDATE markets SET onchain_market_id = $1 WHERE id = $2")
+                let rows = sqlx::query("UPDATE markets SET market_id = $1 WHERE id = $2")
                     .bind(*onchain_id)
                     .bind(id)
                     .execute(&app.db_pool)
                     .await?;
-                println!("[backfill] set onchain_market_id={} for local id={} (title='{}', {} vs {}) rows={}", onchain_id, id, title, a, b, rows.rows_affected());
+                println!("[backfill] set market_id={} for local id={} (title='{}', {} vs {}) rows={}", onchain_id, id, title, a, b, rows.rows_affected());
             } else {
                 println!("[backfill] no match for local id={} (title='{}', {} vs {})", id, title, a, b);
             }
