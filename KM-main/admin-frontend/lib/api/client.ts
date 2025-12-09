@@ -1,0 +1,12 @@
+import { apiClient } from '../apiClient'
+export const API_CONFIG = { BASE_PATH: '/api/v1', TIMEOUT: { DEFAULT: 10000, ONCHAIN: 60000, LONG: 120000 }, RETRY: { MAX_ATTEMPTS: 3, DELAY: 1000 } }
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
+export interface RequestOptions { timeout?: number; headers?: Record<string,string>; query?: Record<string, any>; skipAuth?: boolean }
+function buildPath(endpoint: string): string { if (endpoint.startsWith('/api/v1/')) return endpoint; if (endpoint.startsWith('/api/')) return endpoint; const clean = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint; return `${API_CONFIG.BASE_PATH}/${clean}` }
+async function request<T = any>(method: HttpMethod, endpoint: string, data?: any, options: RequestOptions = {}): Promise<T> { const path = buildPath(endpoint); const headers: Record<string,string> = { 'Content-Type': 'application/json', Accept: 'application/json', ...options.headers }; const timeout = options.timeout || API_CONFIG.TIMEOUT.DEFAULT; try { let response: any; if (method === 'GET' || method === 'DELETE') { response = await apiClient.request(method, path, { headers, query: options.query, timeoutMs: timeout }) } else { response = await apiClient.request(method, path, { headers, body: data, query: options.query, timeoutMs: timeout }) } return response as T } catch (error: any) { console.error(`[API Error] ${method} ${path}:`, error); if (error.status === 401) throw new Error('未授权访问,请重新登录'); if (error.status === 403) throw new Error('无权限执行此操作'); if (error.status === 404) throw new Error('请求的资源不存在'); if (error.status >= 500) throw new Error('服务器错误,请稍后重试'); throw error } }
+export function get<T = any>(endpoint: string, query?: Record<string, any>, options?: RequestOptions): Promise<T> { return request<T>('GET', endpoint, undefined, { ...options, query }) }
+export function post<T = any>(endpoint: string, data?: any, options?: RequestOptions): Promise<T> { return request<T>('POST', endpoint, data, options) }
+export function put<T = any>(endpoint: string, data?: any, options?: RequestOptions): Promise<T> { return request<T>('PUT', endpoint, data, options) }
+export function del<T = any>(endpoint: string, options?: RequestOptions): Promise<T> { return request<T>('DELETE', endpoint, undefined, options) }
+export function patch<T = any>(endpoint: string, data?: any, options?: RequestOptions): Promise<T> { return request<T>('PATCH', endpoint, data, options) }
+export const client = { get, post, put, delete: del, patch, request }

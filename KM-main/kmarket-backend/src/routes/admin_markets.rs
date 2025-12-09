@@ -6,7 +6,10 @@ use crate::state::AppState;
 use crate::utils::response::ApiResponse;
 use bigdecimal::ToPrimitive;
 use crate::onchain::eth::{EthConfig, EthSettlementService, SettlementResult, MarketStatus, parse_evm_address};
-use ethers::types::U256;
+use ethers::types::{U256, H256};
+use ethers::providers::{Provider, Http};
+use ethers::providers::Middleware;
+use std::time::Duration;
 
 #[derive(Deserialize)]
 pub struct AdminMarketsQuery {
@@ -890,4 +893,318 @@ mod tests {
         let p = serde_json::from_str::<SettleAndOrdersPayload>(r#"{"result":1}"#).unwrap();
         assert!(p.winning_option.is_none());
     }
+}
+
+#[derive(Deserialize)]
+pub struct CreateNbaManualBody {
+    pub market_id: Option<i64>,
+    pub title: String,
+    pub description: Option<String>,
+    pub option_a: String,
+    pub option_b: String,
+    pub start_time: chrono::DateTime<chrono::Utc>,
+    pub end_time: Option<chrono::DateTime<chrono::Utc>>,
+    pub status: Option<String>,
+    pub league: Option<String>,
+    pub home_name: Option<String>,
+    pub away_name: Option<String>,
+    pub home_code: Option<i32>,
+    pub away_code: Option<i32>,
+    pub home_tricode: Option<String>,
+    pub away_tricode: Option<String>,
+    pub is_neutral: Option<bool>,
+    pub game_status_text: Option<String>,
+    pub period: Option<i32>,
+    pub clock_seconds: Option<i32>,
+    pub leaders: Option<serde_json::Value>,
+    pub periods: Option<serde_json::Value>,
+    pub pre_odds_home: Option<f64>,
+    pub pre_odds_away: Option<f64>,
+    pub live_odds_home: Option<f64>,
+    pub live_odds_away: Option<f64>,
+    pub onchain: Option<bool>,
+    pub note: Option<String>,
+    pub auto_activate: Option<bool>,
+}
+
+pub async fn create_nba_manual(req: HttpRequest, state: web::Data<AppState>, payload: web::Json<CreateNbaManualBody>) -> Result<HttpResponse> {
+    let actor_id = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let p = payload.into_inner();
+    if let Some(et) = p.end_time { if et <= p.start_time { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_time", "end_time must be after start_time"))); } }
+    let status = p.status.unwrap_or_else(|| "pending".to_string());
+    if !["pending","active","settled","cancelled"].contains(&status.as_str()) {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_status", "status must be one of pending/active/settled/cancelled")));
+    }
+    let league = p.league.unwrap_or_else(|| "NBA".to_string());
+
+    // resolve team info from nba_teams if not provided
+    let (mut home_code, mut away_code) = (p.home_code, p.away_code);
+    let (mut home_name, mut away_name) = (p.home_name.clone(), p.away_name.clone());
+    if home_code.is_none() || home_name.as_ref().map(|s| s.is_empty()).unwrap_or(true) {
+        let abbr = home_name.as_ref().map(|s| s.trim().to_uppercase()).unwrap_or_default();
+        let like = home_name.as_ref().map(|s| format!("%{}%", s.trim())).unwrap_or("%".to_string());
+        if let Ok(row) = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE abbreviation = $1 OR full_name ILIKE $2 LIMIT 1")
+            .bind(abbr)
+            .bind(like)
+            .fetch_optional(&state.db_pool).await {
+            if let Some(r) = row { home_code = Some(r.try_get::<i32,_>("team_id").unwrap_or(0)); home_name = Some(r.try_get::<String,_>("full_name").unwrap_or_else(|_| home_name.clone().unwrap_or_else(|| "Home".to_string()))); }
+        }
+    }
+    if away_code.is_none() || away_name.as_ref().map(|s| s.is_empty()).unwrap_or(true) {
+        let abbr = away_name.as_ref().map(|s| s.trim().to_uppercase()).unwrap_or_default();
+        let like = away_name.as_ref().map(|s| format!("%{}%", s.trim())).unwrap_or("%".to_string());
+        if let Ok(row) = sqlx::query("SELECT team_id, full_name FROM nba_teams WHERE abbreviation = $1 OR full_name ILIKE $2 LIMIT 1")
+            .bind(abbr)
+            .bind(like)
+            .fetch_optional(&state.db_pool).await {
+            if let Some(r) = row { away_code = Some(r.try_get::<i32,_>("team_id").unwrap_or(0)); away_name = Some(r.try_get::<String,_>("full_name").unwrap_or_else(|_| away_name.clone().unwrap_or_else(|| "Away".to_string()))); }
+        }
+    }
+
+    let mut market_id = p.market_id.unwrap_or_else(|| chrono::Utc::now().timestamp() as i64);
+    let end_time = p.end_time.unwrap_or_else(|| p.start_time + chrono::Duration::hours(3));
+    let mut local_status = status.clone();
+    let mut onchain_info: Option<serde_json::Value> = None;
+
+    if p.onchain.unwrap_or(true) && std::env::var("ONCHAIN_ETH_ENABLED").unwrap_or_default() == "true" {
+        let contract_addr = match crate::utils::env_config::require_contract_address() {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!(target: "kmarket_backend", "[create-nba] contract address missing: {:?}", e);
+                return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("contract_address_not_set", e)));
+            }
+        };
+        let cfg = match EthConfig::from_env_for(&contract_addr) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!(target: "kmarket_backend", "[create-nba] onchain config error: {:?}", e);
+                return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_config_error", &format!("{:?}", e))));
+            }
+        };
+        let svc = match EthSettlementService::new(cfg.clone()).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!(target: "kmarket_backend", "[create-nba] onchain init failed: {:?}", e);
+                return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_init_failed", &format!("{:?}", e))));
+            }
+        };
+
+        let now_sec = chrono::Utc::now().timestamp();
+        let mut start_sec = p.start_time.timestamp();
+        if start_sec <= now_sec { start_sec = now_sec + 60; }
+        let end_sec = end_time.timestamp();
+
+        let tx_hash = match svc.submit_market_tx(
+            p.title.clone(),
+            p.description.clone().unwrap_or_default(),
+            p.option_a.clone(),
+            p.option_b.clone(),
+            U256::from(start_sec as u64),
+            U256::from(end_sec as u64),
+            cfg.gas_limit,
+            cfg.max_gas_price
+        ).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!(target: "kmarket_backend", "[create-nba] submit tx failed: {:?}", e);
+                return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_submit_failed", &format!("{:?}", e))));
+            }
+        };
+
+        let state_clone = state.clone();
+        let title_clone = p.title.clone();
+        let desc_clone = p.description.clone();
+        let opt_a = p.option_a.clone();
+        let opt_b = p.option_b.clone();
+        let home_name_clone = home_name.clone();
+        let away_name_clone = away_name.clone();
+        let home_code_clone = home_code;
+        let away_code_clone = away_code;
+        let home_tri = p.home_tricode.clone();
+        let away_tri = p.away_tricode.clone();
+        let is_neutral = p.is_neutral;
+        let game_status_text = p.game_status_text.clone();
+        let period = p.period;
+        let clock_seconds = p.clock_seconds;
+        let leaders = p.leaders.clone();
+        let periods = p.periods.clone();
+        let odds_home_bps = p.pre_odds_home.map(|d| (d * 10000.0).round() as i32);
+        let odds_away_bps = p.pre_odds_away.map(|d| (d * 10000.0).round() as i32);
+        let live_home = p.live_odds_home;
+        let live_away = p.live_odds_away;
+        let league_clone = league.clone();
+        let start_time_clone = p.start_time;
+        let end_time_clone = end_time;
+
+        let contract_addr_clone = contract_addr.clone();
+        let tx_hash_bg = tx_hash.clone();
+        let auto_activate = p.auto_activate.unwrap_or(true);
+        let cfg_clone = cfg.clone();
+        tokio::spawn(async move {
+            let provider = Provider::<Http>::try_from(&cfg.rpc_url);
+            if provider.is_err() { return; }
+            let provider = provider.unwrap();
+            let h256_opt = tx_hash_bg.parse::<H256>().ok();
+            if h256_opt.is_none() { return; }
+            let h256 = h256_opt.unwrap();
+            loop {
+                let rc = provider.get_transaction_receipt(h256).await.ok().flatten();
+                if let Some(receipt) = rc {
+                    if let Ok(mid) = crate::onchain::eth::parse_market_id_from_receipt_pub(&receipt) {
+                        let _ = sqlx::query(
+                            r#"INSERT INTO markets (
+                                market_id, title, description, option_a, option_b, start_time, end_time, status,
+                                league, home_name, away_name, home_code, away_code, home_tricode, away_tricode, is_neutral,
+                                game_status_text, period, clock_seconds, leaders, periods,
+                                odds_home_bps, odds_away_bps, live_odds_home_dec, live_odds_away_dec, market_address
+                            ) VALUES (
+                                $1,$2,$3,$4,$5,$6,$7,$8,
+                                $9,$10,$11,$12,$13,$14,$15,COALESCE($16,false),
+                                $17,$18,$19,$20,$21,
+                                $22,$23,$24,$25,$26
+                            ) RETURNING id"#
+                        )
+                            .bind(mid as i64)
+                            .bind(&title_clone)
+                            .bind(&desc_clone)
+                            .bind(&opt_a)
+                            .bind(&opt_b)
+                            .bind(start_time_clone)
+                            .bind(end_time_clone)
+                            .bind("pending")
+                            .bind(&league_clone)
+                            .bind(&home_name_clone)
+                            .bind(&away_name_clone)
+                            .bind(home_code_clone)
+                            .bind(away_code_clone)
+                            .bind(&home_tri)
+                            .bind(&away_tri)
+                            .bind(is_neutral)
+                            .bind(&game_status_text)
+                            .bind(period)
+                            .bind(clock_seconds)
+                            .bind(&leaders)
+                            .bind(&periods)
+                            .bind(odds_home_bps)
+                            .bind(odds_away_bps)
+                            .bind(live_home)
+                            .bind(live_away)
+                            .bind(contract_addr_clone)
+                            .fetch_one(&state_clone.db_pool)
+                            .await;
+
+                        if auto_activate {
+                            if let Ok(svc2) = EthSettlementService::new(cfg_clone.clone()).await {
+                                let _ = svc2.update_market_status(
+                                    U256::from(mid as u64),
+                                    MarketStatus::Active,
+                                    cfg_clone.gas_limit,
+                                    cfg_clone.max_gas_price
+                                ).await;
+                            }
+                        }
+
+                        let _ = sqlx::query(
+                            "INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)"
+                        )
+                            .bind(actor_id)
+                            .bind("admin.market.create_onchain_async")
+                            .bind("markets")
+                            .bind(mid as i64)
+                            .bind(serde_json::json!({"txHash": tx_hash_bg, "blockNumber": receipt.block_number, "gasUsed": receipt.gas_used, "onchainMarketId": mid, "autoActivate": auto_activate}))
+                            .execute(&state_clone.db_pool)
+                            .await;
+                    }
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+
+        let tx_hash_return = tx_hash.clone();
+        return Ok(HttpResponse::Accepted().json(ApiResponse::success(serde_json::json!({
+            "status": "onchain_pending",
+            "txHash": tx_hash_return
+        }))));
+    }
+
+    // pre_odds → bps
+    let odds_home_bps = p.pre_odds_home.map(|d| (d * 10000.0).round() as i32);
+    let odds_away_bps = p.pre_odds_away.map(|d| (d * 10000.0).round() as i32);
+
+    let rec = sqlx::query(
+        r#"INSERT INTO markets (
+            market_id, title, description, option_a, option_b, start_time, end_time, status,
+            league, home_name, away_name, home_code, away_code, home_tricode, away_tricode, is_neutral,
+            game_status_text, period, clock_seconds, leaders, periods,
+            odds_home_bps, odds_away_bps, live_odds_home_dec, live_odds_away_dec, market_address
+        ) VALUES (
+            $1,$2,$3,$4,$5,$6,$7,$8,
+            $9,$10,$11,$12,$13,$14,$15,COALESCE($16,false),
+            $17,$18,$19,$20,$21,
+            $22,$23,$24,$25,$26
+        ) RETURNING id"#
+    )
+        .bind(market_id)
+        .bind(&p.title)
+        .bind(&p.description)
+        .bind(&p.option_a)
+        .bind(&p.option_b)
+        .bind(p.start_time)
+        .bind(end_time)
+        .bind(&local_status)
+        .bind(&league)
+        .bind(&home_name)
+        .bind(&away_name)
+        .bind(home_code)
+        .bind(away_code)
+        .bind(&p.home_tricode)
+        .bind(&p.away_tricode)
+        .bind(p.is_neutral)
+        .bind(&p.game_status_text)
+        .bind(p.period)
+        .bind(p.clock_seconds)
+        .bind(&p.leaders)
+        .bind(&p.periods)
+        .bind(odds_home_bps)
+        .bind(odds_away_bps)
+        .bind(p.live_odds_home)
+        .bind(p.live_odds_away)
+        .bind(serde_json::json!({"note": p.note}).to_string())
+        .fetch_one(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let internal_id: i64 = rec.try_get("id").unwrap_or_default();
+
+    // Insert initial odds_ticks record if live_odds provided
+    if let (Some(h), Some(a)) = (p.live_odds_home, p.live_odds_away) {
+        let _ = sqlx::query(
+            r#"INSERT INTO public.odds_ticks (match_id, ts, home_odds, away_odds, source, period, clock_seconds, meta)
+                VALUES ($1, NOW(), $2, $3, 'admin_manual', $4, $5, $6)"#
+        )
+            .bind(market_id.to_string())
+            .bind(h)
+            .bind(a)
+            .bind(p.period)
+            .bind(p.clock_seconds)
+            .bind(serde_json::json!({"note": p.note}))
+            .execute(&state.db_pool)
+            .await;
+    }
+
+    // Audit
+    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
+        .bind(actor_id)
+        .bind("admin.market.create_manual")
+        .bind("markets")
+        .bind(internal_id)
+        .bind(serde_json::json!({"market_id": market_id, "title": p.title, "league": league, "onchain": onchain_info }))
+        .execute(&state.db_pool)
+        .await;
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "internal_id": internal_id,
+        "market_id": market_id,
+        "onchain": onchain_info,
+    }))))
 }

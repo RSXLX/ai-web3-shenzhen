@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import React, { useMemo, useState, useEffect } from 'react';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Brush } from 'recharts';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { useSimpleTranslation } from '@/lib/i18n-simple';
 import { LiveMatchTicker } from '@/components/sports/LiveMatchTicker';
 import { format } from 'date-fns';
+import { Button } from '@/components/ui/button';
 
 interface ProbabilityChartProps {
   homeCode: string;
@@ -35,6 +36,8 @@ export function ProbabilityChart({ homeCode, awayCode, data, selectedTeam, fixtu
   }, [data]);
 
   const [hoverData, setHoverData] = useState<any>(null);
+  const [mounted, setMounted] = useState<boolean>(false);
+  useEffect(() => { setMounted(true); }, []);
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
@@ -59,6 +62,16 @@ export function ProbabilityChart({ homeCode, awayCode, data, selectedTeam, fixtu
   const currentHome = chartData.length ? chartData[chartData.length-1].homeProb : 0;
   const currentAway = chartData.length ? chartData[chartData.length-1].awayProb : 0;
 
+  const [xDomain, setXDomain] = useState<[number, number]>([0, 0]);
+  const [autoFollow, setAutoFollow] = useState<boolean>(true);
+  const minTs = chartData.length ? chartData[0].ts : 0;
+  const maxTs = chartData.length ? chartData[chartData.length - 1].ts : 0;
+  useEffect(() => {
+    if (autoFollow) {
+      setXDomain([minTs, maxTs]);
+    }
+  }, [minTs, maxTs, autoFollow]);
+
   return (
     <Card className="tech-card w-full min-w-0 border-none shadow-none bg-transparent">
       <CardHeader className="pb-0 px-0 pt-2">
@@ -78,7 +91,10 @@ export function ProbabilityChart({ homeCode, awayCode, data, selectedTeam, fixtu
                     )}
                  </div>
             </div>
-             {fixtureId && isLive && <LiveMatchTicker fixtureId={fixtureId} />}
+             <div className="flex items-center gap-2">
+               {fixtureId && isLive && <LiveMatchTicker fixtureId={fixtureId} />}
+               <Button size="sm" variant="secondary" onClick={() => { setAutoFollow(true); setXDomain([minTs, maxTs]); }}>重置视窗</Button>
+             </div>
         </div>
         <div className="flex items-center gap-6 px-4 pb-2">
             <div className="flex flex-col">
@@ -96,8 +112,9 @@ export function ProbabilityChart({ homeCode, awayCode, data, selectedTeam, fixtu
         </div>
       </CardHeader>
       <CardContent className="p-0">
-        <div className="h-[320px] w-full mt-2">
-          <ResponsiveContainer width="100%" height="100%">
+        <div className="h-[320px] w-full mt-2 min-w-0">
+          {mounted ? (
+          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <LineChart
               data={chartData}
               margin={{ top: 5, right: 0, left: 0, bottom: 0 }}
@@ -112,7 +129,7 @@ export function ProbabilityChart({ homeCode, awayCode, data, selectedTeam, fixtu
               <XAxis
                 dataKey="ts"
                 type="number"
-                domain={['dataMin', 'dataMax']}
+                domain={xDomain}
                 tickFormatter={(ts) => format(new Date(ts), 'HH:mm')}
                 axisLine={false}
                 tickLine={false}
@@ -152,10 +169,42 @@ export function ProbabilityChart({ homeCode, awayCode, data, selectedTeam, fixtu
                 isAnimationActive={false}
                 opacity={selectedTeam && selectedTeam !== 'away' ? 0.3 : 1}
               />
+              <Brush
+                dataKey="ts"
+                height={24}
+                travellerWidth={12}
+                stroke={"hsl(var(--ring))"}
+                fill={"hsl(var(--secondary) / 0.35)"}
+                traveller={<TravellerHandle />}
+                onChange={(range: any) => {
+                  if (!range) return;
+                  const start = typeof range.startIndex === 'number' ? chartData[range.startIndex]?.ts ?? xDomain[0] : xDomain[0];
+                  const end = typeof range.endIndex === 'number' ? chartData[range.endIndex]?.ts ?? xDomain[1] : xDomain[1];
+                  if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+                    setXDomain([start, end]);
+                    setAutoFollow(false);
+                  }
+                }}
+              />
             </LineChart>
           </ResponsiveContainer>
+          ) : null}
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function TravellerHandle(props: any) {
+  const { x, y, width, height } = props;
+  const bars = [ -5, -1, 3 ];
+  const r = 6;
+  return (
+    <g transform={`translate(${x},${y})`} className="recharts-brush-traveller">
+      <rect width={width} height={height} rx={r} fill={'hsl(var(--primary))'} stroke={'hsl(var(--ring))'} />
+      {bars.map((dx: number, i: number) => (
+        <rect key={i} x={width / 2 + dx} y={6} width={2} height={height - 12} fill={'hsl(var(--primary-foreground))'} opacity={0.6} />
+      ))}
+    </g>
   );
 }

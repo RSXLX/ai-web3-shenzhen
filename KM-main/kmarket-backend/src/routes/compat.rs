@@ -61,7 +61,7 @@ pub async fn get_frontend_positions_by_query(state: web::Data<AppState>, query: 
     let page = query.page.unwrap_or(1).max(1);
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let repo = OrderRepository::new(state.db_pool.clone());
-    let (positions, total) = repo.get_frontend_positions(&addr, query.status.clone(), query.fixture_id.clone(), page, limit)
+    let (positions, total) = repo.get_frontend_positions(&addr_norm, query.status.clone(), query.fixture_id.clone(), page, limit)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
@@ -87,8 +87,10 @@ pub async fn get_frontend_positions_by_wallet(state: web::Data<AppState>, query:
     let mut count_sql = String::from("SELECT COUNT(*) AS total FROM orders o JOIN users u ON u.id = o.user_id LEFT JOIN markets m ON m.id = o.market_id WHERE u.address = $1");
     let mut idx = 2;
     if let Some(mid) = query.market_id.as_ref() { count_sql.push_str(&format!(" AND m.id = ${}", idx)); idx += 1; }
+    if let Some(fid) = query.fixture_id.as_ref() { count_sql.push_str(&format!(" AND (m.market_id = ${} OR m.api_match_id = ${})", idx, idx)); idx += 1; }
     let mut qc = sqlx::query(&count_sql).bind(&addr_norm);
     if let Some(mid) = &query.market_id { qc = qc.bind(*mid); }
+    if let Some(fid) = &query.fixture_id { if let Ok(n) = fid.parse::<i64>() { qc = qc.bind(n); } }
     tracing::info!(target: "kmarket_backend", "compat.by_wallet.count_sql={}, addr_raw={}, addr_norm={}, market_id={:?}", count_sql, addr, addr_norm, query.market_id);
     let row = qc.fetch_one(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let total: i64 = row.try_get("total").unwrap_or(0);
@@ -122,10 +124,12 @@ pub async fn get_frontend_positions_by_wallet(state: web::Data<AppState>, query:
     );
     let mut didx = 2;
     if let Some(_mid) = query.market_id.as_ref() { data_sql.push_str(&format!(" AND m.id = ${}", didx)); didx += 1; }
+    if let Some(_fid) = query.fixture_id.as_ref() { data_sql.push_str(&format!(" AND (m.market_id = ${} OR m.api_match_id = ${})", didx, didx)); didx += 1; }
     data_sql.push_str(" ORDER BY o.created_at DESC LIMIT $"); data_sql.push_str(&(didx.to_string())); data_sql.push_str(" OFFSET $"); data_sql.push_str(&(didx + 1).to_string());
 
     let mut qd = sqlx::query(&data_sql).bind(&addr_norm);
     if let Some(mid) = &query.market_id { qd = qd.bind(*mid); }
+    if let Some(fid) = &query.fixture_id { if let Ok(n) = fid.parse::<i64>() { qd = qd.bind(n); } }
     qd = qd.bind(limit).bind(offset);
     tracing::info!(target: "kmarket_backend", "compat.by_wallet.data_sql={}, addr_raw={}, addr_norm={}, market_id={:?}, limit={}, offset={}", data_sql, addr, addr_norm, query.market_id, limit, offset);
     let rows = qd.fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
@@ -319,8 +323,42 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
     tracing::info!(target: "kmarket_backend", "create_frontend_position: resolved market_id={}", market_id);
     if market_id == 0 { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("MARKET_NOT_FOUND", "market_address not found"))); }
     let mut odds = (req.multiplier_bps as f64) / 10000.0;
-    if req.selected_team == 1 { if let Some(bps) = req.odds_home_bps { odds = (bps as f64) / 10000.0; }}
-    if req.selected_team == 2 { if let Some(bps) = req.odds_away_bps { odds = (bps as f64) / 10000.0; }}
+    let mut odds_source = "multiplier_bps".to_string();
+    if req.selected_team == 1 {
+        if let Some(bps) = req.odds_home_bps {
+            odds = (bps as f64) / 10000.0;
+            odds_source = "req_odds_home_bps".to_string();
+        }
+    }
+    if req.selected_team == 2 {
+        if let Some(bps) = req.odds_away_bps {
+            odds = (bps as f64) / 10000.0;
+            odds_source = "req_odds_away_bps".to_string();
+        }
+    }
+    if odds <= 1.0 {
+        if let Ok(rowo) = sqlx::query("SELECT odds_home_bps, odds_away_bps FROM markets WHERE id = $1")
+            .bind(market_id)
+            .fetch_optional(&state.db_pool)
+            .await
+        {
+            if let Some(ro) = rowo {
+                if req.selected_team == 1 {
+                    let hb: Option<i32> = ro.try_get("odds_home_bps").ok();
+                    if let Some(v) = hb {
+                        odds = (v as f64) / 10000.0;
+                        odds_source = "market_odds_home_bps".to_string();
+                    }
+                } else {
+                    let ab: Option<i32> = ro.try_get("odds_away_bps").ok();
+                    if let Some(v) = ab {
+                        odds = (v as f64) / 10000.0;
+                        odds_source = "market_odds_away_bps".to_string();
+                    }
+                }
+            }
+        }
+    }
     let option: i16 = if req.selected_team == 1 { 0 } else { 1 };
     // 幂等：优先使用 idempotency_key，其次使用交易签名；否则退化为当前时间戳
     let order_id: i64 = if let Some(key) = &req.idempotency_key {
@@ -347,6 +385,8 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
             tracing::info!(target: "kmarket_backend", "create_frontend_position: no existing order, proceeding with creation");
         }
     }
+    tracing::info!(target: "kmarket_backend", "create_frontend_position: odds trace wallet={}, team={}, amount={}, req.multiplier_bps={}, req.odds_home_bps={:?}, req.odds_away_bps={:?}, final_odds={}, odds_source={}",
+        req.wallet_address, req.selected_team, req.amount, req.multiplier_bps, req.odds_home_bps, req.odds_away_bps, odds, odds_source);
     let audit_detail = serde_json::json!({
         "actor": req.wallet_address,
         "market_id": market_id,
@@ -354,7 +394,11 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
         "market_address": req.market_address,
         "selected_team": req.selected_team,
         "amount": req.amount,
-        "odds": odds,
+        "req_multiplier_bps": req.multiplier_bps,
+        "req_odds_home_bps": req.odds_home_bps,
+        "req_odds_away_bps": req.odds_away_bps,
+        "final_odds": odds,
+        "odds_source": odds_source,
         "multiplier_bps": req.multiplier_bps,
         "idempotency_key": req.idempotency_key,
         "transaction_signature": req.transaction_signature,

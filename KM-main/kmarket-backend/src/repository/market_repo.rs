@@ -122,20 +122,26 @@ impl MarketRepository {
         if m.market_id <= 0 || m.title.trim().is_empty() { return Err(DataAccessError::InvalidArgument("market fields".into())); }
         let rec = sqlx::query(
             r#"
-            INSERT INTO markets (market_id, title, description, option_a, option_b, start_time, end_time, status)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+            INSERT INTO markets (market_id, api_match_id, title, description, option_a, option_b, start_time, end_time, status, home_name, away_name, home_code, away_code, league)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10, $11, $12, $13)
             RETURNING id, market_id, title, description, option_a, option_b,
                       start_time, end_time, status::TEXT AS status_text, winning_option, version,
                       created_at, updated_at
             "#
         )
         .bind(m.market_id)
+        .bind(m.api_match_id)
         .bind(m.title)
         .bind(m.description)
         .bind(m.option_a)
         .bind(m.option_b)
         .bind(m.start_time)
         .bind(m.end_time)
+        .bind(m.home_name)
+        .bind(m.away_name)
+        .bind(m.home_code)
+        .bind(m.away_code)
+        .bind(m.league)
         .fetch_one(&self.db_pool)
         .await
         .map_err(translate_sqlx_error)?;
@@ -159,21 +165,41 @@ impl MarketRepository {
         })
     }
 
-    pub async fn update_status_with_version(&self, id: i64, expected_version: i32, new_status: MarketStatus) -> Result<Market, DataAccessError> {
+    pub async fn update_status_with_version(&self, id: i64, expected_version: i32, new_status: MarketStatus, end_time: Option<chrono::DateTime<chrono::Utc>>, game_status_text: Option<String>, period: Option<i32>, clock_seconds: Option<i32>, home_tricode: Option<String>, away_tricode: Option<String>, is_neutral: Option<bool>, leaders: Option<serde_json::Value>, periods: Option<serde_json::Value>) -> Result<Market, DataAccessError> {
         if id <= 0 { return Err(DataAccessError::InvalidArgument("id".into())); }
+        let status_str = match new_status { MarketStatus::Active => "active", MarketStatus::Settled => "settled", MarketStatus::Cancelled => "cancelled", _ => "pending" };
         let rec = sqlx::query(
             r#"
             UPDATE markets
-            SET status = $1, version = version + 1
+            SET status = $1,
+                version = version + 1,
+                end_time = COALESCE($4, end_time),
+                game_status_text = COALESCE($5, game_status_text),
+                period = COALESCE($6, period),
+                clock_seconds = COALESCE($7, clock_seconds),
+                home_tricode = COALESCE($8, home_tricode),
+                away_tricode = COALESCE($9, away_tricode),
+                is_neutral = COALESCE($10, is_neutral),
+                leaders = COALESCE($11, leaders),
+                periods = COALESCE($12, periods)
             WHERE id = $2 AND version = $3
             RETURNING id, market_id, title, description, option_a, option_b,
                       start_time, end_time, status::TEXT AS status_text, winning_option, version,
                       created_at, updated_at
             "#
         )
-        .bind(new_status)
+        .bind(status_str)
         .bind(id)
         .bind(expected_version)
+        .bind(end_time)
+        .bind(game_status_text)
+        .bind(period)
+        .bind(clock_seconds)
+        .bind(home_tricode)
+        .bind(away_tricode)
+        .bind(is_neutral)
+        .bind(leaders)
+        .bind(periods)
         .fetch_optional(&self.db_pool)
         .await
         .map_err(translate_sqlx_error)?
@@ -273,10 +299,17 @@ impl MarketRepository {
 #[derive(Debug, Clone)]
 pub struct CreateMarketRequest {
     pub market_id: i64,
+    pub api_match_id: Option<i64>,
     pub title: String,
     pub description: Option<String>,
     pub option_a: String,
     pub option_b: String,
     pub start_time: chrono::DateTime<chrono::Utc>,
     pub end_time: chrono::DateTime<chrono::Utc>,
+    pub status: crate::models::market::MarketStatus,
+    pub home_name: Option<String>,
+    pub away_name: Option<String>,
+    pub home_code: Option<i32>,
+    pub away_code: Option<i32>,
+    pub league: Option<String>,
 }

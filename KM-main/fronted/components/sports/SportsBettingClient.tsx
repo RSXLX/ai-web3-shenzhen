@@ -125,7 +125,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
       <div className="container mx-auto px-4 py-8 mt-16">
         {/* Content Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-2 min-w-0">
             {(() => {
               const hasHistory = liveChartData.length > 0;
               let displayData = hasHistory ? liveChartData : [];
