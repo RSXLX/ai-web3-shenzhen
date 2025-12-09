@@ -1186,7 +1186,7 @@ pub async fn create_nba_market_and_bind_onchain(
     // 一次性插入本地记录,直接绑定链上market_id和合约地址
     let local_id = sqlx::query(
         r#"INSERT INTO markets (
-            market_id, market_id, market_address,
+            market_id, market_address,
             title, option_a, option_b,
             start_time, end_time, status,
             odds_home_bps, odds_away_bps,
@@ -1194,17 +1194,16 @@ pub async fn create_nba_market_and_bind_onchain(
             home_name, away_name,
             sport, league
         ) VALUES (
-            $1, $2, $3,
-            $4, $5, $6,
-            $7, $8, $9,
-            $10, $11,
-            $12, $13,
-            $14, $15,
+            $1, $2,
+            $3, $4, $5,
+            $6, $7, $8,
+            $9, $10,
+            $11, $12,
+            $13, $14,
             'nba', 'NBA'
         ) RETURNING id"#
     )
-        .bind(market_id)   // 暂用链上ID填充业务ID以保持 NOT NULL
-        .bind(market_id)   // 链上ID
+        .bind(market_id)   // 链上ID作为业务ID
         .bind(&contract_addr)
         .bind(&title)
         .bind(&home_name)
