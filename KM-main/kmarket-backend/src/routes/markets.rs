@@ -39,6 +39,7 @@ pub async fn get_market_stats(state: web::Data<AppState>, path: web::Path<i64>) 
 #[derive(Deserialize)]
 pub struct CreateMarketBody {
     pub market_id: i64,
+    pub api_match_id: Option<i64>,
     pub title: String,
     pub description: Option<String>,
     pub option_a: String,
@@ -64,6 +65,7 @@ pub async fn create_market(state: web::Data<AppState>, body: web::Json<CreateMar
     };
     let created = repo.create(CreateMarketRequest {
         market_id: body.market_id,
+        api_match_id: body.api_match_id,
         title: body.title.clone(),
         description: body.description.clone(),
         option_a: body.option_a.clone(),

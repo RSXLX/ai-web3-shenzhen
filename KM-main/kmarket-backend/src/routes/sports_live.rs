@@ -20,7 +20,7 @@ fn sse_format(event: &str, data: &str) -> String { format!("event: {}\ndata: {}\
 
 pub async fn post_scores(state: web::Data<AppState>, body: web::Json<ScoresBody>) -> HttpResponse {
     let fid = body.market_id.clone().or(body.fixture_id.clone()).unwrap_or_default();
-    let id_row = sqlx::query("SELECT id FROM markets WHERE CAST(market_id AS TEXT) = $1 ORDER BY id DESC LIMIT 1")
+    let id_row = sqlx::query("SELECT id FROM markets WHERE CAST(market_id AS TEXT) = $1 OR CAST(api_match_id AS TEXT) = $1 ORDER BY id DESC LIMIT 1")
         .bind(&fid)
         .fetch_optional(&state.db_pool)
         .await
@@ -46,7 +46,7 @@ pub async fn post_scores(state: web::Data<AppState>, body: web::Json<ScoresBody>
 pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) -> HttpResponse {
     // Persist live odds into markets for consistent view/stream consumption
     let fid2 = body.market_id.clone().or(body.fixture_id.clone()).unwrap_or_default();
-    let id_row = sqlx::query("SELECT id FROM markets WHERE CAST(market_id AS TEXT) = $1 ORDER BY id DESC LIMIT 1")
+    let id_row = sqlx::query("SELECT id FROM markets WHERE CAST(market_id AS TEXT) = $1 OR CAST(api_match_id AS TEXT) = $1 ORDER BY id DESC LIMIT 1")
         .bind(&fid2)
         .fetch_optional(&state.db_pool)
         .await
@@ -206,9 +206,11 @@ pub async fn get_history_odds(state: web::Data<AppState>, query: web::Query<std:
     let (rows, last_sql) = if bucket_sec <= 1 {
         let mut sql = String::from(r#"
 WITH ordered AS (
-  SELECT ts, home_odds, away_odds,
+  SELECT ts,
+         home_odds::DOUBLE PRECISION AS home_odds,
+         away_odds::DOUBLE PRECISION AS away_odds,
          CASE WHEN ts - LAG(ts) OVER (ORDER BY ts) > INTERVAL '2 hours' THEN 1 ELSE 0 END AS new_seg
-  FROM public.odds_ticks WHERE match_id = $1"#);
+  FROM public.odds_ticks WHERE match_id = $1 AND home_odds >= 1.01 AND away_odds >= 1.01"#);
         let mut idx = 2;
         if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
         if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
@@ -217,7 +219,7 @@ WITH ordered AS (
   SELECT ts, home_odds, away_odds,
          SUM(new_seg) OVER (ORDER BY ts ROWS UNBOUNDED PRECEDING) AS segment_id
   FROM ordered
-), maxseg AS (SELECT MAX(segment_id) AS max_id FROM seg)
+) , maxseg AS (SELECT MAX(segment_id) AS max_id FROM seg)
 SELECT ts, home_odds, away_odds FROM seg, maxseg
 WHERE seg.segment_id = maxseg.max_id
 ORDER BY ts ASC LIMIT $"#);
@@ -230,8 +232,11 @@ ORDER BY ts ASC LIMIT $"#);
     } else {
         let mut sql = String::from(r#"
 WITH src AS (
-  SELECT to_timestamp(floor(extract(epoch from ts)::int / $2) * $2) AS bucket_ts, ts, home_odds, away_odds
-  FROM public.odds_ticks WHERE match_id = $1"#);
+  SELECT to_timestamp(floor(extract(epoch from ts)::int / $2) * $2) AS bucket_ts,
+         ts,
+         home_odds::DOUBLE PRECISION AS home_odds,
+         away_odds::DOUBLE PRECISION AS away_odds
+  FROM public.odds_ticks WHERE match_id = $1 AND home_odds >= 1.01 AND away_odds >= 1.01"#);
         let mut idx = 3;
         if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
         if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
@@ -278,7 +283,7 @@ ORDER BY ts ASC LIMIT $"#);
         },
         Err(e) => {
             tracing::error!(target: "sports_history_odds", "query_failed sql_len={} err={}", last_sql.len(), e);
-            let mut sql = String::from("SELECT ts, home_odds, away_odds FROM public.odds_ticks WHERE match_id = $1");
+            let mut sql = String::from("SELECT ts, home_odds::DOUBLE PRECISION AS home_odds, away_odds::DOUBLE PRECISION AS away_odds FROM public.odds_ticks WHERE match_id = $1 AND home_odds >= 1.01 AND away_odds >= 1.01");
             let mut idx = 2;
             if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
             if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
@@ -330,7 +335,7 @@ pub async fn get_odds_ticks_history(state: web::Data<AppState>, query: web::Quer
     let from_ts: Option<DateTime<ChronoUtc>> = from_q.and_then(|s| s.parse::<DateTime<ChronoUtc>>().ok());
     let to_ts: Option<DateTime<ChronoUtc>> = to_q.and_then(|s| s.parse::<DateTime<ChronoUtc>>().ok());
 
-    let mut sql = String::from("SELECT ts, home_odds, away_odds, liquidation FROM public.odds_ticks WHERE match_id = $1");
+    let mut sql = String::from("SELECT ts, home_odds::DOUBLE PRECISION AS home_odds, away_odds::DOUBLE PRECISION AS away_odds, liquidation::DOUBLE PRECISION AS liquidation FROM public.odds_ticks WHERE match_id = $1");
     let mut idx = 2;
     if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
     if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
@@ -369,7 +374,7 @@ pub async fn get_odds_ticks_latest(state: web::Data<AppState>, query: web::Query
         let s3 = s2.split('&').next().unwrap_or("");
         s3.to_string()
     };
-    let row = sqlx::query("SELECT ts, home_odds, away_odds, liquidation FROM public.odds_ticks WHERE match_id = $1 ORDER BY ts DESC LIMIT 1")
+    let row = sqlx::query("SELECT ts, home_odds::DOUBLE PRECISION AS home_odds, away_odds::DOUBLE PRECISION AS away_odds, liquidation::DOUBLE PRECISION AS liquidation FROM public.odds_ticks WHERE match_id = $1 ORDER BY ts DESC LIMIT 1")
         .bind(&fid)
         .fetch_optional(&state.db_pool)
         .await;
@@ -445,11 +450,11 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
         "SELECT id, market_id, title, option_a, option_b, home_name, away_name, home_code, away_code, odds_home_bps, odds_away_bps, status, start_time, end_time,
                 COALESCE(home_score,0) AS home_score,
                 COALESCE(away_score,0) AS away_score,
-                COALESCE(NULLIF(live_odds_home_bps,0), odds_home_bps) AS live_odds_home_bps,
-                COALESCE(NULLIF(live_odds_away_bps,0), odds_away_bps) AS live_odds_away_bps,
+                COALESCE(live_odds_home_dec, (COALESCE(NULLIF(live_odds_home_bps,0), odds_home_bps)::DOUBLE PRECISION) / 10000.0) AS live_odds_home_dec,
+                COALESCE(live_odds_away_dec, (COALESCE(NULLIF(live_odds_away_bps,0), odds_away_bps)::DOUBLE PRECISION) / 10000.0) AS live_odds_away_dec,
                 sim_started_at, sim_ends_at
          FROM markets
-         WHERE CAST(market_id AS TEXT) = $1
+         WHERE CAST(market_id AS TEXT) = $1 OR CAST(api_match_id AS TEXT) = $1
          ORDER BY (sim_started_at IS NOT NULL AND NOW() BETWEEN sim_started_at AND sim_ends_at) DESC,
                   sim_started_at DESC NULLS LAST,
                   id DESC
@@ -470,8 +475,8 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
             let away_code: Option<i32> = r.try_get("away_code").ok();
             let odds_home_bps: i64 = r.try_get("odds_home_bps").unwrap_or(0);
             let odds_away_bps: i64 = r.try_get("odds_away_bps").unwrap_or(0);
-            let live_odds_home_bps: i64 = r.try_get("live_odds_home_bps").unwrap_or(0);
-            let live_odds_away_bps: i64 = r.try_get("live_odds_away_bps").unwrap_or(0);
+            let live_odds_home_dec: f64 = r.try_get("live_odds_home_dec").unwrap_or(0.0);
+            let live_odds_away_dec: f64 = r.try_get("live_odds_away_dec").unwrap_or(0.0);
             let status_raw: String = r.try_get("status").unwrap_or_else(|_| "pre".to_string());
             let kickoff_time: Option<chrono::DateTime<chrono::Utc>> = r.try_get("start_time").ok();
             let end_time: Option<chrono::DateTime<chrono::Utc>> = r.try_get("end_time").ok();
@@ -484,14 +489,14 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
             let sim_ends_at: Option<chrono::DateTime<chrono::Utc>> = r.try_get("sim_ends_at").ok();
             if is_dev {
                 tracing::info!(target: "sports_live_view",
-                    "row fixture_id={} id={} status_raw={} home_score={} away_score={} odds_home_bps={} odds_away_bps={} live_home_bps={} live_away_bps={} kickoff_time={:?} end_time={:?} sim_started_at={:?} sim_ends_at={:?}",
-                    fixture_id, id_sel, status_raw, home_score, away_score, odds_home_bps, odds_away_bps, live_odds_home_bps, live_odds_away_bps, kickoff_time, end_time, sim_started_at, sim_ends_at
+                    "row fixture_id={} id={} status_raw={} home_score={} away_score={} odds_home_bps={} odds_away_bps={} live_home_dec={:.4} live_away_dec={:.4} kickoff_time={:?} end_time={:?} sim_started_at={:?} sim_ends_at={:?}",
+                    fixture_id, id_sel, status_raw, home_score, away_score, odds_home_bps, odds_away_bps, live_odds_home_dec, live_odds_away_dec, kickoff_time, end_time, sim_started_at, sim_ends_at
                 );
             }
             let mut home_odds = (odds_home_bps as f64) / 10000.0;
             let mut away_odds = (odds_away_bps as f64) / 10000.0;
-            let mut live_home_odds = (live_odds_home_bps as f64) / 10000.0;
-            let mut live_away_odds = (live_odds_away_bps as f64) / 10000.0;
+            let mut live_home_odds = live_odds_home_dec;
+            let mut live_away_odds = live_odds_away_dec;
             if home_odds <= 0.0 && away_odds <= 0.0 {
                 home_odds = 1.9;
                 away_odds = 1.95;

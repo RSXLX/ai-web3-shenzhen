@@ -174,6 +174,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/onchain/public/markets/{id}/status", web::put().to(routes::admin_onchain::update_market_status_onchain_public))
                     .route("/onchain/public/markets/{id}/settle", web::post().to(routes::admin_onchain::settle_market_onchain_public))
                     .route("/onchain/public/markets/{id}/bind", web::post().to(routes::admin_onchain::bind_onchain_public))
+                    .route("/onchain/public/markets/{id}/bind-id", web::post().to(routes::admin_onchain::bind_onchain_id_public))
                     // Admin NBA import
                     .route("/admin/nba/teams/import", web::post().to(routes::admin_nba::import_teams))
                     .route("/admin/nba/players/import", web::post().to(routes::admin_nba::import_players))
