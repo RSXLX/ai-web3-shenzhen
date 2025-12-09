@@ -47,7 +47,7 @@ export function Sidebar({ isCollapsed = false, onToggle, onClose }: SidebarProps
     { id: 'home', label: t('navigation.home'), href: '/', icon: 'Home' },
     { id: 'account-bets', label: t('navigation.accountBets'), href: '/account/bets', icon: 'BarChart3' },
     { id: 'leaderboard', label: t('navigation.leaderboard'), href: '/leaderboard', icon: 'Trophy' },
-    { id: 'admin', label: t('navigation.admin'), href: '/admin', icon: 'LogIn' },
+    // { id: 'admin', label: t('navigation.admin'), href: '/admin', icon: 'LogIn' },
   ];
 
 
