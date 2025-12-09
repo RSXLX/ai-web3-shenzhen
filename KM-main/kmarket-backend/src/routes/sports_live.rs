@@ -429,18 +429,33 @@ pub async fn stream(state: web::Data<AppState>, query: web::Query<std::collectio
 }
 
 pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections::HashMap<String, String>>) -> HttpResponse {
-    let fixture_id = query.get("market_id").cloned().or_else(|| query.get("fixture_id").cloned()).unwrap_or_default();
+    // 📋 记录原始请求参数
+    tracing::info!(target: "sports_live_view", "📥 Incoming request - query_params: {:?}", query.0);
+
+    let raw_fixture_id = query.get("market_id").cloned().or_else(|| query.get("fixture_id").cloned()).unwrap_or_default();
+    tracing::info!(target: "sports_live_view", "🔍 Raw fixture_id extracted: '{}'", raw_fixture_id);
+
     let fixture_id = {
-        let s = fixture_id.replace("%3F", "?");
+        let s = raw_fixture_id.replace("%3F", "?");
         let s2 = s.split('?').next().unwrap_or("");
         let s3 = s2.split('&').next().unwrap_or("");
-        s3.to_string()
+        let cleaned = s3.to_string();
+        tracing::info!(target: "sports_live_view", "🧹 Cleaned fixture_id: '{}' (original: '{}')", cleaned, raw_fixture_id);
+        cleaned
     };
+
     let is_dev = std::env::var("APP_DEBUG").unwrap_or_else(|_| "false".to_string()) == "true";
-    if is_dev { tracing::info!(target: "sports_live_view", "request fixture_id={}", fixture_id); }
+
     if fixture_id.is_empty() {
-        return HttpResponse::BadRequest().json(serde_json::json!({"ok": false, "error": "fixture_id_required"}));
+        tracing::warn!(target: "sports_live_view", "❌ 400 Bad Request - fixture_id is empty. Query params: {:?}", query.0);
+        return HttpResponse::BadRequest().json(serde_json::json!({
+            "ok": false,
+            "error": "fixture_id_required",
+            "details": "Missing 'market_id' or 'fixture_id' parameter"
+        }));
     }
+
+    tracing::info!(target: "sports_live_view", "✅ Valid fixture_id: '{}', querying database...", fixture_id);
     let row = sqlx::query(
         "SELECT id, market_id, title, option_a, option_b, home_name, away_name, home_code, away_code, odds_home_bps, odds_away_bps, status, start_time, end_time,
                 COALESCE(home_score,0) AS home_score,
@@ -458,8 +473,12 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
         .bind(&fixture_id)
         .fetch_optional(&state.db_pool)
         .await;
+
+    tracing::info!(target: "sports_live_view", "🗄️ Database query executed for fixture_id: '{}'", fixture_id);
+
     match row {
         Ok(Some(r)) => {
+            tracing::info!(target: "sports_live_view", "✅ Found market record for fixture_id: '{}'", fixture_id);
             let id_sel: i64 = r.try_get("id").unwrap_or(0);
             let title: String = r.try_get("title").unwrap_or_else(|_| "Fixture".to_string());
             let option_a: String = r.try_get("option_a").unwrap_or_else(|_| "Home".to_string());
@@ -558,10 +577,25 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
                 "highlights": serde_json::json!([]),
                 "stats": serde_json::Value::Null,
             });
+            tracing::info!(target: "sports_live_view", "📤 200 OK - Returning view response for fixture_id: '{}'", fixture_id);
             HttpResponse::Ok().json(resp)
         }
-        Ok(None) => HttpResponse::NotFound().json(serde_json::json!({"ok": false, "error": "fixture_not_found"})),
-        Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({"ok": false, "error": e.to_string()})),
+        Ok(None) => {
+            tracing::warn!(target: "sports_live_view", "❌ 404 Not Found - No market found for fixture_id: '{}'", fixture_id);
+            HttpResponse::NotFound().json(serde_json::json!({
+                "ok": false,
+                "error": "fixture_not_found",
+                "details": format!("No market found with market_id or api_match_id = '{}'", fixture_id)
+            }))
+        }
+        Err(e) => {
+            tracing::error!(target: "sports_live_view", "❌ 500 Database Error for fixture_id: '{}' - Error: {}", fixture_id, e);
+            HttpResponse::InternalServerError().json(serde_json::json!({
+                "ok": false,
+                "error": "database_error",
+                "details": e.to_string()
+            }))
+        }
     }
 }
 

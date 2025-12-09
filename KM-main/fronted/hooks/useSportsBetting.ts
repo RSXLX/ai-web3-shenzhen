@@ -228,11 +228,16 @@ export function useSportsBetting(initialId?: string) {
       // 优先使用视图的十进制 live_odds，避免误用 bps
       let row: any = {};
       try {
-        const viewRes = await apiClient.get('/api/v1/sports/live/view', { timeoutMs: 8000 });
-        const vitems = Array.isArray(viewRes?.data) ? viewRes.data : (Array.isArray(viewRes) ? viewRes : []);
-        const found = vitems.find((it: any) => String(it.market_id) === String(fid)) || {};
-        row = found;
-      } catch {}
+        // ✅ 修复：添加 fixture_id 查询参数
+        const viewRes = await apiClient.get('/api/v1/sports/live/view', {
+          query: { fixture_id: fid },
+          timeoutMs: 8000
+        });
+        // ✅ 修复：接口返回单个对象，直接使用
+        row = viewRes || {};
+      } catch (err) {
+        console.warn('[loadFixtureById] view API failed, using fallback:', err);
+      }
       if (!row || !row.market_id) {
         const fxRaw = await apiClient.get('/api/v1/markets/raw/by-market-id', { query: { market_id: fid, latest: true, limit: 1 }, timeoutMs: 8000 });
         const list = Array.isArray(fxRaw?.data) ? fxRaw.data : (Array.isArray(fxRaw) ? fxRaw : []);
@@ -351,7 +356,8 @@ export function useSportsBetting(initialId?: string) {
     return () => { stop = true; };
   }, [matchData.matchId]);
 
-  
+
+
 
   useEffect(() => {
     const fid = normalizeId(String(matchData.matchId || ''));
@@ -407,7 +413,7 @@ export function useSportsBetting(initialId?: string) {
     }, () => { setSseConnected(true); }, () => { setSseConnected(false); }, () => { setSseConnected(false); });
     return () => { if (stop) stop(); setSseConnected(false); };
   }, [useSse, isLive, matchData.matchId]);
-  // 轮询视图（后端数据存在时更新 UI；本地模拟时不覆盖比分）
+  // 轮询视图（后端数据存在时更新 UI；本地模拟时不覆盖比分和赔率）
   useEffect(() => {
     const fid = normalizeId(String(matchData.matchId || ''));
     if (mockOddsMode) { return; }
@@ -477,15 +483,34 @@ export function useSportsBetting(initialId?: string) {
         if (prevStatusRef.current !== 'live' && status === 'live') {
           await fetchHistory();
         }
+
+        // ✅ 前端模拟模式：直接在轮询回调中生成模拟赔率覆盖后端数据
+        let finalHomeOdds = h;
+        let finalAwayOdds = a;
+
+        if (simMode === 'on' && status === 'live') {
+          // 使用模拟算法生成赔率
+          const homeScore = Number(row?.home_score ?? matchData.homeScore ?? 0);
+          const awayScore = Number(row?.away_score ?? matchData.awayScore ?? 0);
+          const now = Date.now();
+          const se = matchData.simEndsAt || (now + 60 * 60 * 1000);
+          const remainRatio = Math.max(0, Math.min(1, (se - now) / (60 * 60 * 1000)));
+          const last = { home: Number(matchData.odds.home || h || 2.65), away: Number(matchData.odds.away || a || 1.35) };
+          const jumpSign = Math.sign(homeScore - awayScore) || (Math.random() < 0.5 ? -1 : 1);
+          const simulatedOdds = computeLiveOddsFromScore({ home: homeScore, away: awayScore, remainRatio, last, jumpSign });
+          finalHomeOdds = simulatedOdds.home;
+          finalAwayOdds = simulatedOdds.away;
+        }
+
         setMatchData(prev => {
-          const payout = calculatePayout(prev.wager.amount, prev.wager.multiplier, prev.wager.selectedTeam, { home: h, away: a });
+          const payout = calculatePayout(prev.wager.amount, prev.wager.multiplier, prev.wager.selectedTeam, { home: finalHomeOdds, away: finalAwayOdds });
           const homeScore = localSimRef.current ? Number(prev.homeScore ?? 0) : Number(row?.home_score ?? prev.homeScore ?? 0);
           const awayScore = localSimRef.current ? Number(prev.awayScore ?? 0) : Number(row?.away_score ?? prev.awayScore ?? 0);
           const simEndsAt = (() => { try { const se = row?.sim_ends_at; return se ? new Date(se).getTime() : prev.simEndsAt; } catch (e) { return prev.simEndsAt; } })();
           return {
             ...prev,
             teams: { home: { code: abbr(homeName), name: homeName }, away: { code: abbr(awayName), name: awayName } },
-            odds: { ...prev.odds, home: h, away: a },
+            odds: { ...prev.odds, home: finalHomeOdds, away: finalAwayOdds },
             wager: { ...prev.wager, payout },
             kickoffAt: prev.kickoffAt || (status === 'live' ? Date.now() : prev.kickoffAt),
             homeScore,
@@ -501,10 +526,12 @@ export function useSportsBetting(initialId?: string) {
           const canAppendByTime = ts - (lastAppendTsRef.current || 0) >= APPEND_INTERVAL_MS;
           setLiveSeries(prev => {
             const last = prev[prev.length - 1];
-            const deltaOk = !last || (Math.abs(last.home - h) >= DELTA_THRESHOLD || Math.abs(last.away - a) >= DELTA_THRESHOLD);
+            // ✅ 使用最终赔率（模拟或后端）进行Delta检查
+            const deltaOk = !last || (Math.abs(last.home - finalHomeOdds) >= DELTA_THRESHOLD || Math.abs(last.away - finalAwayOdds) >= DELTA_THRESHOLD);
             if (!canAppendByTime && !deltaOk) return prev;
             const nextT = last ? last.t + 1 : 1;
-            const point: LivePoint = { t: nextT, ts, home: h, away: a };
+            // ✅ K线数据点使用最终赔率
+            const point: LivePoint = { t: nextT, ts, home: finalHomeOdds, away: finalAwayOdds };
             lastAppendTsRef.current = ts;
             return [...prev.slice(-119), point];
           });
@@ -524,10 +551,11 @@ export function useSportsBetting(initialId?: string) {
           lastOddsRef.current = { h, a };
           if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; }
         }
-        // 关闭前端本地赔率模拟（仅消费后端事件/视图）
-        if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; }
-        // 关闭前端本地比分模拟（仅消费后端事件/视图）
-        if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; }
+        // ✅ 仅在非模拟模式下关闭前端模拟（simMode !== 'on' 时消费后端事件/视图）
+        if (simMode !== 'on') {
+          if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; }
+          if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; }
+        }
         prevStatusRef.current = status;
       } catch (e) {
         // 轮询失败不影响页面，静默忽略
@@ -587,7 +615,8 @@ export function useSportsBetting(initialId?: string) {
       simEndsAt: Date.now() + 60 * 60 * 1000,
       odds: { ...prev.odds, home: 2.65, away: 1.35, liquidation: computeLiquidation(Math.max(2.65, 1.35) * 0.85, prev.wager.multiplier) }
     }));
-    if (mockOddsMode) {
+    // ✅ 前端赔率模拟：通过 NEXT_PUBLIC_SIMULATE_LIVE_ODDS 环境变量控制
+    if (simMode === 'on') {
       if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; }
       const scheduleScoreTick = () => {
         const gap = Math.abs(Number(matchData.homeScore || 0) - Number(matchData.awayScore || 0));
