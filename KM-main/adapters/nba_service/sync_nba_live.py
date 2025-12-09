@@ -411,6 +411,7 @@ def run_once(source: str | None, date: str | None, dry: bool = False) -> None:
         away_score = g['awayScore']
         period = g['period']
         clock = g['clock_seconds']
+        print(f"[id.source] gid={gid} api_match_id={mid_num} home_code={g.get('homeId')} away_code={g.get('awayId')} status={status} period={period} clock={clock}")
         
         # Refine status based on game state if not explicitly settled
         if status == 'pending' and period >= 1 and (home_score > 0 or away_score > 0):
@@ -418,6 +419,7 @@ def run_once(source: str | None, date: str | None, dry: bool = False) -> None:
              
         create_payload = {
             'market_id': mid_num,
+            'api_match_id': mid_num,
             'title': f"{home} vs {away}",
             'description': f"{home} vs {away}",
             'option_a': home,
@@ -457,6 +459,11 @@ def run_once(source: str | None, date: str | None, dry: bool = False) -> None:
                     update_status_retry(mid_str, internal_id, status)
             else:
                 update_status_retry(mid_str, internal_id, status)
+            try:
+                snap = get_market_info(mid_str)
+                print(f"[id.snapshot.local] market_id={mid_str} internal_id={internal_id} api_match_id={snap.get('api_match_id')} addr={snap.get('market_address')} title={snap.get('title')}")
+            except Exception as e:
+                print(f"[id.snapshot.local] error={e}")
             # On-chain create & bind if not bound
             try:
                 info = get_market_info(mid_str)
@@ -503,6 +510,28 @@ def run_once(source: str | None, date: str | None, dry: bool = False) -> None:
                         print(f"[onchain.bind.admin] internal_id={internal_id} onchain_market_id={on_id}")
                         rb = admin_bind_onchain(int(internal_id), int(on_id), SVC_TOKEN)
                         print(f"[onchain.bind.admin] resp ok={rb.get('ok')} status={rb.get('status')} body={rb.get('body')}")
+                        try:
+                            if (not bool(rb.get('ok'))) and int(rb.get('status') or 0) == 401 and SVC_TOKEN:
+                                u_pid = BASE.replace('/api/v1', '') + f"/api/v1/onchain/public/markets/{internal_id}/bind-id"
+                                hs_pid = {'content-type': 'application/json', 'X-Service-Token': SVC_TOKEN}
+                                body_pid = {'onchain_market_id': int(on_id), 'contract_address': str(SVC_TOKEN)}
+                                r_pid = requests.post(u_pid, data=json.dumps(body_pid), headers=hs_pid, timeout=12)
+                                b_pid = (r_pid.json() if 'application/json' in (r_pid.headers.get('content-type') or '') else r_pid.text)
+                                print(f"[onchain.bind.public-id] status={r_pid.status_code} ok={r_pid.ok} body={b_pid}")
+                            elif not ADMIN and SVC_TOKEN:
+                                u_pid = BASE.replace('/api/v1', '') + f"/api/v1/onchain/public/markets/{internal_id}/bind-id"
+                                hs_pid = {'content-type': 'application/json', 'X-Service-Token': SVC_TOKEN}
+                                body_pid = {'onchain_market_id': int(on_id), 'contract_address': str(SVC_TOKEN)}
+                                r_pid = requests.post(u_pid, data=json.dumps(body_pid), headers=hs_pid, timeout=12)
+                                b_pid = (r_pid.json() if 'application/json' in (r_pid.headers.get('content-type') or '') else r_pid.text)
+                                print(f"[onchain.bind.public-id] status={r_pid.status_code} ok={r_pid.ok} body={b_pid}")
+                        except Exception as e:
+                            print(f"[onchain.bind.public-id] error={e}")
+                        try:
+                            snap2 = get_market_info(mid_str)
+                            print(f"[id.snapshot.onchain] internal_id={internal_id} market_id={mid_str} onchain_market_id={on_id} api_match_id={snap2.get('api_match_id')} addr={snap2.get('market_address')} contract={SVC_TOKEN}")
+                        except Exception as e:
+                            print(f"[id.snapshot.onchain] error={e}")
                     elif not on_id:
                         print("[onchain.bind.admin] skip: onchain marketId missing")
                 elif not addr:
