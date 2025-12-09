@@ -83,10 +83,7 @@ export async function GET(req: NextRequest) {
     if (fixtureId) qs.append('fixture_id', fixtureId);
     try {
       const headers = await getAuthHeaders();
-      if (!headers || Object.keys(headers).length === 0) {
-        return NextResponse.json({ ok: false, error: 'unauthenticated' }, { status: 401 });
-      }
-      const raw: any = await apiClient.get(`${base}/compat/users/${encodeURIComponent(walletAddress)}/positions`, { query: Object.fromEntries(qs.entries()), timeoutMs: 10000, headers });
+      const raw: any = await apiClient.get(`${base}/compat/users/${encodeURIComponent(walletAddress)}/positions`, { query: Object.fromEntries(qs.entries()), timeoutMs: 10000, headers: headers || {} });
       const data = raw?.data ?? raw ?? {};
       const positions = data?.positions ?? [];
       const total = Number(data?.pagination?.total ?? positions.length);

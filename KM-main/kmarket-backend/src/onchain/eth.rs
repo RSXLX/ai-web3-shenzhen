@@ -183,25 +183,6 @@ impl EthSettlementService {
         })
     }
 
-    pub async fn submit_market_tx(
-        &self,
-        title: String,
-        description: String,
-        option_a: String,
-        option_b: String,
-        start_time: U256,
-        end_time: U256,
-        gas_limit: U256,
-        gas_price: U256,
-    ) -> Result<String> {
-        let tx = self.contract
-            .create_market(title, description, option_a, option_b, start_time, end_time)
-            .gas(gas_limit)
-            .gas_price(gas_price);
-        let pending = tx.send().await.context("Failed to send create market tx")?;
-        Ok(format!("{:?}", pending.tx_hash()))
-    }
-
     /// 从交易Receipt的事件日志中解析MarketCreated事件的marketId
     fn parse_market_id_from_receipt(&self, receipt: &TransactionReceipt) -> Result<u64> {
         use ethers::core::utils::keccak256;
@@ -243,7 +224,6 @@ impl EthSettlementService {
             receipt.logs.len()
         ))
     }
-
 
     pub async fn update_market_status(
         &self,
@@ -305,22 +285,6 @@ pub struct MarketInfo { pub status: u8, pub end_time: U256 }
 
 pub fn parse_evm_address(addr: &str) -> Option<Address> {
     if addr.len() == 42 && addr.starts_with("0x") { addr.parse().ok() } else { None }
-}
-
-pub fn parse_market_id_from_receipt_pub(receipt: &TransactionReceipt) -> Result<u64> {
-    use ethers::core::utils::keccak256;
-    let event_signature = keccak256("MarketCreated(uint256,string,string,string,uint256,uint256)");
-    for log in &receipt.logs {
-        if let Some(topic0) = log.topics.get(0) {
-            if topic0.as_bytes() == &event_signature {
-                if let Some(market_id_topic) = log.topics.get(1) {
-                    let market_id = U256::from(market_id_topic.as_bytes()).as_u64();
-                    return Ok(market_id);
-                }
-            }
-        }
-    }
-    Err(anyhow::anyhow!("MarketCreated event not found"))
 }
 
 pub struct KmarkTokenService {

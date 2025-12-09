@@ -23,10 +23,7 @@ export async function GET(req: NextRequest) {
 
     const base = getBackendBase();
     const headers = await getAuthHeaders();
-    if (!headers || Object.keys(headers).length === 0) {
-      return NextResponse.json({ ok: false, error: 'unauthenticated' }, { status: 401 });
-    }
-    const resp = await fetch(`${base}/users/${encodeURIComponent(walletAddress)}/stats`, { cache: 'no-store', headers });
+    const resp = await fetch(`${base}/users/${encodeURIComponent(walletAddress)}/stats`, { cache: 'no-store', headers: headers || {} });
     const ct = resp.headers.get('content-type') || '';
     let raw: any = null;
     try {

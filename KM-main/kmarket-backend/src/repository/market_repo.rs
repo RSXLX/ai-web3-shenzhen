@@ -122,15 +122,14 @@ impl MarketRepository {
         if m.market_id <= 0 || m.title.trim().is_empty() { return Err(DataAccessError::InvalidArgument("market fields".into())); }
         let rec = sqlx::query(
             r#"
-            INSERT INTO markets (market_id, api_match_id, title, description, option_a, option_b, start_time, end_time, status, home_name, away_name, home_code, away_code, league)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10, $11, $12, $13)
+            INSERT INTO markets (market_id, title, description, option_a, option_b, start_time, end_time, status, home_name, away_name, home_code, away_code, league)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9, $10, $11, $12)
             RETURNING id, market_id, title, description, option_a, option_b,
                       start_time, end_time, status::TEXT AS status_text, winning_option, version,
                       created_at, updated_at
             "#
         )
         .bind(m.market_id)
-        .bind(m.api_match_id)
         .bind(m.title)
         .bind(m.description)
         .bind(m.option_a)
@@ -299,7 +298,6 @@ impl MarketRepository {
 #[derive(Debug, Clone)]
 pub struct CreateMarketRequest {
     pub market_id: i64,
-    pub api_match_id: Option<i64>,
     pub title: String,
     pub description: Option<String>,
     pub option_a: String,

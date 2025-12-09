@@ -230,7 +230,6 @@ async fn ensure_market_columns(pool: &PgPool) -> Result<()> {
     // Defensive: add missing columns required by compat outputs
     let stmts = [
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS market_address VARCHAR(128)",
-        "ALTER TABLE markets ADD COLUMN IF NOT EXISTS api_match_id BIGINT",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS home_code INT",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS away_code INT",
         "ALTER TABLE markets ADD COLUMN IF NOT EXISTS home_name VARCHAR(128)",

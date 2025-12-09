@@ -42,25 +42,101 @@ pub async fn get_user_orders(state: web::Data<AppState>, path: web::Path<Address
 }
 
 pub async fn get_user_stats(state: web::Data<AppState>, path: web::Path<AddressPath>) -> Result<HttpResponse> {
-    let repo = OrderRepository::new(state.db_pool.clone());
-    let stats = repo.get_user_stats(&path.address).await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-    Ok(HttpResponse::Ok().json(ApiResponse::success(stats)))
+    let addr = path.address.trim().to_ascii_lowercase();
+    if addr.is_empty() {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("INVALID_ARGS", "wallet_address required")));
+    }
+    let row = sqlx::query(
+        r#"
+        SELECT
+            COUNT(*) FILTER (WHERE o.status = 'placed') AS placed,
+            COUNT(*) FILTER (WHERE o.status = 'cancelled') AS cancelled,
+            COUNT(*) FILTER (WHERE o.status = 'settled') AS settled,
+            COALESCE(SUM(o.amount) FILTER (WHERE o.status = 'placed'), 0)::TEXT AS amount_placed,
+            COALESCE(SUM(o.amount) FILTER (WHERE o.status = 'settled'), 0)::TEXT AS amount_settled,
+            COUNT(*) FILTER (WHERE o.status = 'settled' AND COALESCE(o.close_pnl, 0) > 0) AS won_positions,
+            COUNT(*) FILTER (WHERE o.status = 'settled' AND COALESCE(o.close_pnl, 0) <= 0) AS lost_positions,
+            COALESCE(SUM(o.amount), 0)::DOUBLE PRECISION AS total_volume,
+            COALESCE(SUM(o.close_pnl), 0)::DOUBLE PRECISION AS total_pnl,
+            0.0::DOUBLE PRECISION AS total_fees_paid,
+            CASE WHEN COUNT(*) = 0 THEN 0.0
+                 ELSE (COUNT(*) FILTER (WHERE o.status = 'settled' AND COALESCE(o.close_pnl, 0) > 0))::DOUBLE PRECISION / COUNT(*)::DOUBLE PRECISION
+            END AS win_rate
+        FROM orders o
+        JOIN users u ON u.id = o.user_id
+        WHERE LOWER(u.address) = LOWER($1)
+        "#
+    )
+    .bind(&addr)
+    .fetch_one(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    let stats = serde_json::json!({
+        "placed": row.try_get::<i64, _>("placed").unwrap_or(0),
+        "cancelled": row.try_get::<i64, _>("cancelled").unwrap_or(0),
+        "settled": row.try_get::<i64, _>("settled").unwrap_or(0),
+        "amount_placed": row.try_get::<String, _>("amount_placed").unwrap_or_else(|_| "0".into()),
+        "amount_settled": row.try_get::<String, _>("amount_settled").unwrap_or_else(|_| "0".into()),
+        "won_positions": row.try_get::<i64, _>("won_positions").unwrap_or(0),
+        "lost_positions": row.try_get::<i64, _>("lost_positions").unwrap_or(0),
+        "total_volume": row.try_get::<f64, _>("total_volume").unwrap_or(0.0),
+        "total_pnl": row.try_get::<f64, _>("total_pnl").unwrap_or(0.0),
+        "total_fees_paid": row.try_get::<f64, _>("total_fees_paid").unwrap_or(0.0),
+        "win_rate": row.try_get::<f64, _>("win_rate").unwrap_or(0.0),
+    });
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({ "stats": stats }))))
 }
 
 #[derive(Deserialize)]
 pub struct StatsQuery { pub wallet_address: Option<String> }
 
 pub async fn get_user_stats_by_query(state: web::Data<AppState>, query: web::Query<StatsQuery>) -> Result<HttpResponse> {
-    let addr = query.wallet_address.clone().unwrap_or_default();
-    let addr = addr.trim().to_string();
+    let addr_raw = query.wallet_address.clone().unwrap_or_default();
+    let addr = addr_raw.trim().to_ascii_lowercase();
     if addr.is_empty() {
         return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("INVALID_ARGS", "wallet_address required")));
     }
-    let repo = OrderRepository::new(state.db_pool.clone());
-    let stats = repo.get_user_stats(&addr).await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-    Ok(HttpResponse::Ok().json(ApiResponse::success(stats)))
+    let row = sqlx::query(
+        r#"
+        SELECT
+            COUNT(*) FILTER (WHERE o.status = 'placed') AS placed,
+            COUNT(*) FILTER (WHERE o.status = 'cancelled') AS cancelled,
+            COUNT(*) FILTER (WHERE o.status = 'settled') AS settled,
+            COALESCE(SUM(o.amount) FILTER (WHERE o.status = 'placed'), 0)::TEXT AS amount_placed,
+            COALESCE(SUM(o.amount) FILTER (WHERE o.status = 'settled'), 0)::TEXT AS amount_settled,
+            COUNT(*) FILTER (WHERE o.status = 'settled' AND COALESCE(o.close_pnl, 0) > 0) AS won_positions,
+            COUNT(*) FILTER (WHERE o.status = 'settled' AND COALESCE(o.close_pnl, 0) <= 0) AS lost_positions,
+            COALESCE(SUM(o.amount), 0)::DOUBLE PRECISION AS total_volume,
+            COALESCE(SUM(o.close_pnl), 0)::DOUBLE PRECISION AS total_pnl,
+            0.0::DOUBLE PRECISION AS total_fees_paid,
+            CASE WHEN COUNT(*) = 0 THEN 0.0
+                 ELSE (COUNT(*) FILTER (WHERE o.status = 'settled' AND COALESCE(o.close_pnl, 0) > 0))::DOUBLE PRECISION / COUNT(*)::DOUBLE PRECISION
+            END AS win_rate
+        FROM orders o
+        JOIN users u ON u.id = o.user_id
+        WHERE LOWER(u.address) = LOWER($1)
+        "#
+    )
+    .bind(&addr)
+    .fetch_one(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    let stats = serde_json::json!({
+        "placed": row.try_get::<i64, _>("placed").unwrap_or(0),
+        "cancelled": row.try_get::<i64, _>("cancelled").unwrap_or(0),
+        "settled": row.try_get::<i64, _>("settled").unwrap_or(0),
+        "amount_placed": row.try_get::<String, _>("amount_placed").unwrap_or_else(|_| "0".into()),
+        "amount_settled": row.try_get::<String, _>("amount_settled").unwrap_or_else(|_| "0".into()),
+        "won_positions": row.try_get::<i64, _>("won_positions").unwrap_or(0),
+        "lost_positions": row.try_get::<i64, _>("lost_positions").unwrap_or(0),
+        "total_volume": row.try_get::<f64, _>("total_volume").unwrap_or(0.0),
+        "total_pnl": row.try_get::<f64, _>("total_pnl").unwrap_or(0.0),
+        "total_fees_paid": row.try_get::<f64, _>("total_fees_paid").unwrap_or(0.0),
+        "win_rate": row.try_get::<f64, _>("win_rate").unwrap_or(0.0),
+    });
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({ "stats": stats }))))
 }
 
 #[derive(Deserialize)]

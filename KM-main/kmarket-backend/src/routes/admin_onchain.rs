@@ -299,14 +299,14 @@ pub async fn update_market_status_onchain_public(
 
     let market_db_id = path.into_inner();
     // 获取市场信息
-    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let Some(r) = row else { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("market_not_found", ""))); };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
     let cfg = EthConfig::from_env_for(&contract_addr).map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let svc = EthSettlementService::new(cfg.clone()).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
@@ -353,14 +353,14 @@ pub async fn settle_market_onchain_public(
     if expected.is_empty() || provided != expected { return Ok(HttpResponse::Unauthorized().json(ApiResponse::<()>::error("unauthorized", "invalid service token"))); }
 
     let market_db_id = path.into_inner();
-    let row = sqlx::query("SELECT market_id, market_address, winning_option FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address, winning_option FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let Some(r) = row else { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("market_not_found", ""))); };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
     let winning_opt: Option<i16> = r.try_get::<Option<i16>, _>("winning_option").ok().flatten();
     let Some(winning) = winning_opt else { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()> ::error("winning_option_required", "winning_option not set for market"))); };
@@ -488,61 +488,6 @@ pub async fn bind_onchain_public(
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"ok": true, "market_address": addr}))))
 }
 
-#[derive(Deserialize)]
-pub struct PublicBindIdPayload { pub onchain_market_id: i64, pub contract_address: Option<String>, pub state: Option<i32> }
-
-pub async fn bind_onchain_id_public(
-    req: HttpRequest,
-    state: web::Data<AppState>,
-    path: web::Path<i64>,
-    body: web::Json<PublicBindIdPayload>
-) -> Result<HttpResponse> {
-    let enabled = std::env::var("ONCHAIN_ETH_ENABLED").ok().map(|v| v == "true").unwrap_or(false);
-    if !enabled { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("onchain_public_disabled", "ONCHAIN_ETH_ENABLED is not true"))); }
-    let expected = std::env::var("CONTRACT_ADDRESS").ok().unwrap_or_default();
-    let provided = req.headers().get("X-Service-Token").and_then(|v| v.to_str().ok()).unwrap_or("");
-    if expected.is_empty() || provided != expected { return Ok(HttpResponse::Unauthorized().json(ApiResponse::<()>::error("unauthorized", "invalid service token"))); }
-
-    let market_db_id = path.into_inner();
-    let p = body.into_inner();
-    if p.onchain_market_id <= 0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("invalid_onchain_id", "onchain_market_id must be positive"))); }
-    let addr = if let Some(a) = p.contract_address.clone() { a } else { env_config::require_contract_address().map_err(|_| actix_web::error::ErrorInternalServerError("CONTRACT_ADDRESS not found"))? };
-
-    let existing = sqlx::query("SELECT id FROM markets WHERE market_id = $1 AND id != $2")
-        .bind(p.onchain_market_id)
-        .bind(market_db_id)
-        .fetch_optional(&state.db_pool)
-        .await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-    if let Some(rec) = existing {
-        let eid: i64 = rec.try_get("id").unwrap_or(0);
-        return Ok(HttpResponse::Conflict().json(ApiResponse::<()>::error("market_id_already_bound", &format!("market_id {} is already bound to local_id {}", p.onchain_market_id, eid))));
-    }
-
-    let rows = sqlx::query(
-        r#"UPDATE markets SET market_id = $1, market_address = $2, state = COALESCE($3, state), close_time = COALESCE(close_time, end_time) WHERE id = $4 RETURNING id"#
-    )
-        .bind(p.onchain_market_id)
-        .bind(&addr)
-        .bind(p.state)
-        .bind(market_db_id)
-        .fetch_one(&state.db_pool)
-        .await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-    let rid: i64 = rows.try_get("id").unwrap_or(market_db_id);
-
-    let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
-        .bind(0_i64)
-        .bind("public.onchain_bind_id")
-        .bind("markets")
-        .bind(rid)
-        .bind(serde_json::json!({"onchain_market_id": p.onchain_market_id, "contract_address": addr}))
-        .execute(&state.db_pool)
-        .await;
-
-    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": rid, "market_id": p.onchain_market_id, "market_address": addr}))))
-}
-
 // ========== 更新市场状态 (上链) ==========
 #[derive(Deserialize)]
 pub struct UpdateMarketStatusPayload {
@@ -571,7 +516,7 @@ pub async fn update_market_status_onchain(
     };
 
     // 获取市场的market_id、contract_address、winning_option
-    let row = sqlx::query("SELECT market_id, market_address, winning_option FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address, winning_option FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -583,7 +528,7 @@ pub async fn update_market_status_onchain(
         ));
     };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
     let winning_opt: Option<i16> = r.try_get::<Option<i16>, _>("winning_option").ok().flatten();
 
@@ -725,7 +670,7 @@ pub async fn cancel_market_onchain(
     let market_db_id = path.into_inner();
 
     // 获取市场信息
-    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -737,7 +682,7 @@ pub async fn cancel_market_onchain(
         ));
     };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
 
     // 调用合约
@@ -794,7 +739,7 @@ pub async fn withdraw_platform_fee_onchain(
     let market_db_id = path.into_inner();
 
     // 获取市场信息
-    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -806,7 +751,7 @@ pub async fn withdraw_platform_fee_onchain(
         ));
     };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
 
     // 调用合约
@@ -869,7 +814,7 @@ pub async fn settle_market_onchain(
     }
 
     // 获取市场信息
-    let row = sqlx::query("SELECT market_id, market_address FROM markets WHERE id = $1")
+    let row = sqlx::query("SELECT onchain_market_id, market_address FROM markets WHERE id = $1")
         .bind(market_db_id)
         .fetch_optional(&state.db_pool)
         .await
@@ -881,7 +826,7 @@ pub async fn settle_market_onchain(
         ));
     };
 
-    let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+    let market_id: i64 = r.try_get("onchain_market_id").unwrap_or(0);
     let contract_addr: String = r.try_get("market_address").unwrap_or_default();
 
     // 调用合约
@@ -1241,7 +1186,7 @@ pub async fn create_nba_market_and_bind_onchain(
     // 一次性插入本地记录,直接绑定链上market_id和合约地址
     let local_id = sqlx::query(
         r#"INSERT INTO markets (
-            market_id, market_address,
+            market_id, onchain_market_id, market_address,
             title, option_a, option_b,
             start_time, end_time, status,
             odds_home_bps, odds_away_bps,
@@ -1249,16 +1194,17 @@ pub async fn create_nba_market_and_bind_onchain(
             home_name, away_name,
             sport, league
         ) VALUES (
-            $1, $2,
-            $3, $4, $5,
-            $6, $7, $8,
-            $9, $10,
-            $11, $12,
-            $13, $14,
+            $1, $2, $3,
+            $4, $5, $6,
+            $7, $8, $9,
+            $10, $11,
+            $12, $13,
+            $14, $15,
             'nba', 'NBA'
         ) RETURNING id"#
     )
-        .bind(onchain_market_id)
+        .bind(onchain_market_id)   // 暂用链上ID填充业务ID以保持 NOT NULL
+        .bind(onchain_market_id)   // 链上ID
         .bind(&contract_addr)
         .bind(&title)
         .bind(&home_name)
