@@ -90,15 +90,20 @@ function buildUrl(path: string, query?: RequestOptions['query'], base?: string):
   const baseUrl = (base ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8080/api/v1').replace(/\/+$/, '');
   const isAbsolute = /^https?:\/\//.test(path);
   const backendOrigin = baseUrl ? baseUrl.replace(/\/api\/v1\/?$/, '') : '';
+  const preferRelative = (process.env.NEXT_PUBLIC_API_PREFER_RELATIVE ?? 'true') === 'true';
   let full = path;
   if (!isAbsolute) {
-    if (path.startsWith('/api/v1/')) {
+    if (path.startsWith('/api/wallpaper')) {
       full = `${backendOrigin}${path}`;
-    } else if (path.startsWith('/api/wallpaper')) {
-      full = `${backendOrigin}${path}`;
+    } else if (path.startsWith('/api/v1/')) {
+      full = preferRelative ? path : `${backendOrigin}${path}`;
     } else if (path.startsWith('/api/')) {
       const rest = path.slice(5);
-      full = `${backendOrigin}/api/v1/${rest}`;
+      const v1 = `/api/v1/${rest}`;
+      full = preferRelative ? v1 : `${backendOrigin}${v1}`;
+    } else if (/\/api\/v1\/?$/.test(baseUrl)) {
+      const p = `${'/api/v1'}${path.startsWith('/') ? path : `/${path}`}`;
+      full = preferRelative ? p : `${backendOrigin}${p}`;
     } else {
       full = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     }

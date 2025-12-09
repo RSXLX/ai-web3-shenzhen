@@ -26,7 +26,7 @@ export async function fetchFixtures(
 
   console.log('[fetchFixtures] 请求参数:', params);
   // 直连后端接口
-  const res = await apiClient.get('/sports/fixtures', { query: params ?? {}, timeoutMs: Number(process.env.NEXT_PUBLIC_API_TIMEOUT_MS ?? 10000), dedup: false, signal: opts?.signal });
+  const res = await apiClient.get('/api/v1/sports/fixtures', { query: params ?? {}, timeoutMs: Number(process.env.NEXT_PUBLIC_API_TIMEOUT_MS ?? 10000), dedup: false, signal: opts?.signal });
 
   // 使用标准化工具提取数据 - 自动兼容两种格式
   let fixtures: MockFixture[] = extractData<MockFixture[]>(res, 'fixtures');
@@ -47,7 +47,7 @@ export async function fetchFixtures(
       const rawId = String((f as any)?.id ?? '').replace(/^market_/i, '').replace(/^0+/, '');
       if (!rawId) return;
       try {
-        const r = await apiClient.get('/markets/raw/by-market-id', { query: { market_id: rawId, latest: true, limit: 1 }, timeoutMs: 8000 });
+        const r = await apiClient.get('/api/v1/markets/raw/by-market-id', { query: { market_id: rawId, latest: true, limit: 1 }, timeoutMs: 8000 });
         const arr = Array.isArray(r?.data) ? r.data : (Array.isArray(r) ? r : []);
         const row = arr[0] || null;
         const hs = Number(row?.home_score);
@@ -60,7 +60,7 @@ export async function fetchFixtures(
 
   // NBA 缩写增强：仅使用现有后端接口 /sports/nba/teams
   try {
-    const teamsResp = await apiClient.get('/sports/nba/teams', { timeoutMs: 8000 });
+    const teamsResp = await apiClient.get('/api/v1/sports/nba/teams', { timeoutMs: 8000 });
     const teams: Array<{ teamId: number; abbreviation: string }> = Array.isArray(teamsResp?.data?.teams) ? teamsResp.data.teams : [];
     const abbrMap = new Map<number, string>();
     teams.forEach(t => { if (typeof t.teamId === 'number' && t.abbreviation) abbrMap.set(t.teamId, t.abbreviation); });
