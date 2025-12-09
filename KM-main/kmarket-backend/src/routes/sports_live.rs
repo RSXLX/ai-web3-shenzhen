@@ -29,14 +29,14 @@ pub async fn post_scores(state: web::Data<AppState>, body: web::Json<ScoresBody>
     let target_id: i64 = id_row.and_then(|r| r.try_get::<i64, _>("id").ok()).unwrap_or(0);
     if target_id > 0 {
         let up = sqlx::query(
-            "UPDATE markets SET home_score = COALESCE(home_score,0) + $2, away_score = COALESCE(away_score,0) + $3, updated_at = NOW() WHERE id = $1"
+            "UPDATE markets SET home_score = $2, away_score = $3, updated_at = NOW() WHERE id = $1"
         )
             .bind(target_id)
             .bind(body.home)
             .bind(body.away)
             .execute(&state.db_pool)
             .await;
-        if let Ok(done) = up { tracing::info!(target: "sports_live_write", "scores_update id={} rows={} home_inc={} away_inc={}", target_id, done.rows_affected(), body.home, body.away); }
+        if let Ok(done) = up { tracing::info!(target: "sports_live_write", "scores_update id={} rows={} home={} away={}", target_id, done.rows_affected(), body.home, body.away); }
     }
     let msg = serde_json::json!({ "kind": "scores", "fixture_id": fid, "ts": body.ts, "home": body.home, "away": body.away }).to_string();
     publish(&state, &fid, sse_format("update", &msg)).await;
@@ -53,16 +53,22 @@ pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) ->
         .ok()
         .flatten();
     let target_id: i64 = id_row.and_then(|r| r.try_get::<i64, _>("id").ok()).unwrap_or(0);
+    
+    // Calculate probabilities from decimal odds for markets table (BPS)
+    // Assumes input body.home/away are Decimal Odds (e.g. 1.5, 2.0)
+    let prob_home = if body.home > 1.0 { 1.0 / body.home } else { 0.0 };
+    let prob_away = if body.away > 1.0 { 1.0 / body.away } else { 0.0 };
+
     if target_id > 0 {
         let up = sqlx::query(
             "UPDATE markets SET live_odds_home_bps = ROUND($2 * 10000)::INT, live_odds_away_bps = ROUND($3 * 10000)::INT, live_odds_updated_at = NOW(), updated_at = NOW() WHERE id = $1"
         )
             .bind(target_id)
-            .bind(body.home)
-            .bind(body.away)
+            .bind(prob_home)
+            .bind(prob_away)
             .execute(&state.db_pool)
             .await;
-        if let Ok(done) = up { tracing::info!(target: "sports_live_write", "odds_update id={} rows={} home={:.4} away={:.4}", target_id, done.rows_affected(), body.home, body.away); }
+        if let Ok(done) = up { tracing::info!(target: "sports_live_write", "odds_update id={} rows={} home_odd={:.2} away_odd={:.2}", target_id, done.rows_affected(), body.home, body.away); }
 
         
         let match_id = match body.market_id.clone().or(body.fixture_id.clone()) {
@@ -95,8 +101,8 @@ pub async fn ensure_odds_ticks_table(state: &AppState) -> Result<(), sqlx::Error
             id BIGSERIAL PRIMARY KEY,
             match_id TEXT NOT NULL,
             ts TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            home_odds NUMERIC(6,2) NOT NULL CHECK (home_odds >= 1.01 AND home_odds <= 10.00),
-            away_odds NUMERIC(6,2) NOT NULL CHECK (away_odds >= 1.01 AND away_odds <= 10.00),
+            home_odds NUMERIC(6,2) NOT NULL CHECK (home_odds >= 1.01),
+            away_odds NUMERIC(6,2) NOT NULL CHECK (away_odds >= 1.01),
             liquidation NUMERIC(6,2),
             sport_code TEXT,
             period INT,
@@ -109,6 +115,11 @@ pub async fn ensure_odds_ticks_table(state: &AppState) -> Result<(), sqlx::Error
     let _ = sqlx::query(
         "CREATE INDEX IF NOT EXISTS idx_odds_ticks_match_ts ON public.odds_ticks (match_id, ts DESC)"
     ).execute(&state.db_pool).await?;
+    
+    // Attempt to drop restrictive constraints if they exist (from previous versions)
+    let _ = sqlx::query("ALTER TABLE public.odds_ticks DROP CONSTRAINT IF EXISTS odds_ticks_home_odds_check").execute(&state.db_pool).await;
+    let _ = sqlx::query("ALTER TABLE public.odds_ticks DROP CONSTRAINT IF EXISTS odds_ticks_away_odds_check").execute(&state.db_pool).await;
+
     Ok(())
 }
 
@@ -572,6 +583,83 @@ pub async fn get_random_odds(state: web::Data<AppState>, query: web::Query<std::
 }
 
 #[derive(Deserialize)]
+pub struct LiveOddsBody {
+    pub market_id: String,
+    pub ts: i64,
+    pub home: f64,
+    pub away: f64,
+    pub draw: Option<f64>,
+}
+
+pub async fn post_live_odds(state: web::Data<AppState>, body: web::Json<LiveOddsBody>) -> HttpResponse {
+    let mid_str = body.market_id.clone();
+    let mid_num = mid_str.parse::<i64>().unwrap_or(0);
+    
+    // Convert decimal odds to bps (basis points)
+    let home_bps = (body.home * 10000.0).round() as i32;
+    let away_bps = (body.away * 10000.0).round() as i32;
+
+    // Determine target market ID (internal ID)
+    // We assume market_id passed is the "market_id" column (business ID), not internal "id"
+    let row = sqlx::query("SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1")
+        .bind(mid_num)
+        .fetch_optional(&state.db_pool)
+        .await
+        .unwrap_or(None);
+
+    if let Some(r) = row {
+        let internal_id: i64 = r.try_get("id").unwrap_or(0);
+        let _ = sqlx::query(
+            "UPDATE markets SET live_odds_home_bps = $1, live_odds_away_bps = $2, live_odds_updated_at = NOW(), updated_at = NOW() WHERE id = $3"
+        )
+        .bind(home_bps)
+        .bind(away_bps)
+        .bind(internal_id)
+        .execute(&state.db_pool)
+        .await;
+        
+        HttpResponse::Ok().json(serde_json::json!({"ok": true}))
+    } else {
+        HttpResponse::NotFound().json(serde_json::json!({"ok": false, "error": "market_not_found"}))
+    }
+}
+
+#[derive(Deserialize)]
+pub struct LiveScoresBody {
+    pub market_id: String,
+    pub ts: i64,
+    pub home: i32,
+    pub away: i32,
+}
+
+pub async fn post_live_scores(state: web::Data<AppState>, body: web::Json<LiveScoresBody>) -> HttpResponse {
+    let mid_str = body.market_id.clone();
+    let mid_num = mid_str.parse::<i64>().unwrap_or(0);
+    
+    let row = sqlx::query("SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1")
+        .bind(mid_num)
+        .fetch_optional(&state.db_pool)
+        .await
+        .unwrap_or(None);
+
+    if let Some(r) = row {
+        let internal_id: i64 = r.try_get("id").unwrap_or(0);
+        let _ = sqlx::query(
+            "UPDATE markets SET home_score = $1, away_score = $2, updated_at = NOW() WHERE id = $3"
+        )
+        .bind(body.home)
+        .bind(body.away)
+        .bind(internal_id)
+        .execute(&state.db_pool)
+        .await;
+        
+        HttpResponse::Ok().json(serde_json::json!({"ok": true}))
+    } else {
+        HttpResponse::NotFound().json(serde_json::json!({"ok": false, "error": "market_not_found"}))
+    }
+}
+
+#[derive(Deserialize)]
 pub struct FinishBody { pub fixture_id: Option<String>, pub market_id: Option<String>, pub home: i32, pub away: i32 }
 
 /// Trigger global settlement for a fixture (market) when match ends (simulation or real)
@@ -739,47 +827,28 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
     let handle = tokio::spawn(async move {
         let mut last_home = 0.0f64;
         let mut last_away = 0.0f64;
+        let mut hs: i64 = 0;
+        let mut as_: i64 = 0;
         // 进入循环前首帧随机化赔率，避免初始为 0
         {
             let jitter_home: f64 = rand::thread_rng().gen_range(-0.06..0.06);
             let jitter_away: f64 = rand::thread_rng().gen_range(-0.06..0.06);
-            let base_home = 1.5 + jitter_home;
-            let base_away = 1.5 + jitter_away;
-            let _ = sqlx::query("UPDATE markets SET live_odds_home_bps = ROUND($2 * 10000)::INT, live_odds_away_bps = ROUND($3 * 10000)::INT, odds_home_bps = ROUND($2 * 10000)::INT, odds_away_bps = ROUND($3 * 10000)::INT, live_odds_updated_at = NOW(), updated_at = NOW() WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)")
-                .bind(fid_spawn_num)
-                .bind(base_home.clamp(1.5, 3.5))
-                .bind(base_away.clamp(1.5, 3.5))
-                .execute(&state_cloned.db_pool)
-                .await;
-            let _ = write_odds_tick(&state_cloned, &fid_spawn, base_home.clamp(1.5, 3.5), base_away.clamp(1.5, 3.5), None, None, "sim").await;
+            let base_home = (1.5 + jitter_home).clamp(1.5, 3.5);
+            let base_away = (1.5 + jitter_away).clamp(1.5, 3.5);
+            last_home = base_home;
+            last_away = base_away;
+            let msg_scores = serde_json::json!({"kind":"scores","fixture_id":fid_spawn,"ts":Utc::now(),"home":0,"away":0}).to_string();
+            let msg_odds = serde_json::json!({"kind":"odds","fixture_id":fid_spawn,"ts":Utc::now(),"home":base_home,"away":base_away}).to_string();
+            publish(&state_cloned, &fid_spawn, sse_format("update", &msg_scores)).await;
+            publish(&state_cloned, &fid_spawn, sse_format("update", &msg_odds)).await;
         }
         loop {
             let now = Utc::now();
             if now >= ends_at { break; }
             let step = rand::thread_rng().gen_range(step_min..=step_max);
             let home_inc = rand::thread_rng().gen_bool(0.5);
-            let score_res = if home_inc {
-                sqlx::query("UPDATE markets SET home_score = COALESCE(home_score,0) + $2, updated_at = NOW() WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)")
-                    .bind(fid_spawn_num)
-                    .bind(step)
-                    .execute(&state_cloned.db_pool).await
-            } else {
-                sqlx::query("UPDATE markets SET away_score = COALESCE(away_score,0) + $2, updated_at = NOW() WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)")
-                    .bind(fid_spawn_num)
-                    .bind(step)
-                    .execute(&state_cloned.db_pool).await
-            };
-            if let Ok(done) = score_res { tracing::info!(target: "sports_live_tick", "score_update id={} rows={} inc_home={} inc_away={} step={}", target_id, done.rows_affected(), home_inc, !home_inc, step); }
-            let row = sqlx::query("SELECT COALESCE(home_score,0) AS hs, COALESCE(away_score,0) AS as FROM markets WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)")
-                .bind(fid_spawn_num)
-                .fetch_optional(&state_cloned.db_pool)
-                .await
-                .ok()
-                .flatten();
-            if let Some(r) = row {
-                let hs: i64 = r.try_get("hs").unwrap_or(0);
-                let as_: i64 = r.try_get("as").unwrap_or(0);
-                let d = (hs - as_) as f64;
+            if home_inc { hs += step; } else { as_ += step; }
+            let d = (hs - as_) as f64;
                 let k = 0.08f64;
                 let p_home = 1.0 / (1.0 + (-k * d).exp());
                 let mut o_home = 1.0 / p_home;
@@ -794,19 +863,10 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
                 o_away = (o_away + jitter_away).clamp(1.5, 3.5);
                 last_home = o_home;
                 last_away = o_away;
-                let res = sqlx::query("UPDATE markets SET live_odds_home_bps = ROUND($2 * 10000)::INT, live_odds_away_bps = ROUND($3 * 10000)::INT, odds_home_bps = ROUND($2 * 10000)::INT, odds_away_bps = ROUND($3 * 10000)::INT, live_odds_updated_at = NOW(), updated_at = NOW() WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)")
-                    .bind(fid_spawn_num)
-                    .bind(o_home)
-                    .bind(o_away)
-                    .execute(&state_cloned.db_pool)
-                    .await;
-                if let Ok(done) = res { tracing::info!(target: "sports_live_tick", "odds_update id={} rows={} hs={} as={} o_home={:.4} o_away={:.4}", target_id, done.rows_affected(), hs, as_, o_home, o_away); }
-                let _ = write_odds_tick(&state_cloned, &fid_spawn, o_home, o_away, None, None, "sim").await;
-                let msg_scores = serde_json::json!({"kind":"scores","fixture_id":fid_spawn,"ts":Utc::now(),"home":hs,"away":as_}).to_string();
-                let msg_odds = serde_json::json!({"kind":"odds","fixture_id":fid_spawn,"ts":Utc::now(),"home":o_home,"away":o_away}).to_string();
-                publish(&state_cloned, &fid_spawn, sse_format("update", &msg_scores)).await;
-                publish(&state_cloned, &fid_spawn, sse_format("update", &msg_odds)).await;
-            }
+            let msg_scores = serde_json::json!({"kind":"scores","fixture_id":fid_spawn,"ts":Utc::now(),"home":hs,"away":as_}).to_string();
+            let msg_odds = serde_json::json!({"kind":"odds","fixture_id":fid_spawn,"ts":Utc::now(),"home":o_home,"away":o_away}).to_string();
+            publish(&state_cloned, &fid_spawn, sse_format("update", &msg_scores)).await;
+            publish(&state_cloned, &fid_spawn, sse_format("update", &msg_odds)).await;
             sleep(Duration::from_millis(tick_ms as u64)).await;
         }
         let _ = sqlx::query("UPDATE markets SET status = 'closed', end_time = NOW() WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)")

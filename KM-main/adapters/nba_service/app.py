@@ -139,6 +139,15 @@ def nba_players_full():
     except Exception:
         return jsonify({ 'items': [], 'count': 0 })
 
+@app.get('/nba/game/<game_id>/boxscore')
+def nba_game_boxscore(game_id):
+    try:
+        from nba_api.live.nba.endpoints import boxscore
+        box = boxscore.BoxScore(game_id)
+        return jsonify(box.get_dict())
+    except Exception as e:
+        return jsonify({ 'error': str(e) }), 500
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5005'))
     app.run(host='0.0.0.0', port=port)

@@ -116,6 +116,8 @@ async fn main() -> std::io::Result<()> {
                     .route("/leaderboard", web::get().to(routes::leaderboard::list))
                     .route("/leaderboard/{address}", web::get().to(routes::leaderboard::get_one))
                     .route("/sports/fixtures", web::get().to(routes::sports::get_fixtures))
+                    .route("/sports/nba/teams", web::get().to(routes::sports::get_nba_teams))
+                    .route("/sports/nba/players", web::get().to(routes::sports::get_nba_players))
                     .route("/sports/live/scores", web::post().to(routes::sports_live::post_scores))
                     .route("/sports/live/odds", web::post().to(routes::sports_live::post_odds))
                     .route("/sports/live/events", web::post().to(routes::sports_live::post_events))
