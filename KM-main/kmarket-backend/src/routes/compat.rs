@@ -61,7 +61,7 @@ pub async fn get_frontend_positions_by_query(state: web::Data<AppState>, query: 
     let page = query.page.unwrap_or(1).max(1);
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let repo = OrderRepository::new(state.db_pool.clone());
-    let (positions, total) = repo.get_frontend_positions(&addr, query.status.clone(), query.fixture_id.clone(), page, limit)
+    let (positions, total) = repo.get_frontend_positions(&addr_norm, query.status.clone(), query.fixture_id.clone(), page, limit)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
@@ -87,8 +87,10 @@ pub async fn get_frontend_positions_by_wallet(state: web::Data<AppState>, query:
     let mut count_sql = String::from("SELECT COUNT(*) AS total FROM orders o JOIN users u ON u.id = o.user_id LEFT JOIN markets m ON m.id = o.market_id WHERE u.address = $1");
     let mut idx = 2;
     if let Some(mid) = query.market_id.as_ref() { count_sql.push_str(&format!(" AND m.id = ${}", idx)); idx += 1; }
+    if let Some(fid) = query.fixture_id.as_ref() { count_sql.push_str(&format!(" AND (m.market_id = ${} OR m.api_match_id = ${})", idx, idx)); idx += 1; }
     let mut qc = sqlx::query(&count_sql).bind(&addr_norm);
     if let Some(mid) = &query.market_id { qc = qc.bind(*mid); }
+    if let Some(fid) = &query.fixture_id { if let Ok(n) = fid.parse::<i64>() { qc = qc.bind(n); } }
     tracing::info!(target: "kmarket_backend", "compat.by_wallet.count_sql={}, addr_raw={}, addr_norm={}, market_id={:?}", count_sql, addr, addr_norm, query.market_id);
     let row = qc.fetch_one(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let total: i64 = row.try_get("total").unwrap_or(0);
@@ -122,10 +124,12 @@ pub async fn get_frontend_positions_by_wallet(state: web::Data<AppState>, query:
     );
     let mut didx = 2;
     if let Some(_mid) = query.market_id.as_ref() { data_sql.push_str(&format!(" AND m.id = ${}", didx)); didx += 1; }
+    if let Some(_fid) = query.fixture_id.as_ref() { data_sql.push_str(&format!(" AND (m.market_id = ${} OR m.api_match_id = ${})", didx, didx)); didx += 1; }
     data_sql.push_str(" ORDER BY o.created_at DESC LIMIT $"); data_sql.push_str(&(didx.to_string())); data_sql.push_str(" OFFSET $"); data_sql.push_str(&(didx + 1).to_string());
 
     let mut qd = sqlx::query(&data_sql).bind(&addr_norm);
     if let Some(mid) = &query.market_id { qd = qd.bind(*mid); }
+    if let Some(fid) = &query.fixture_id { if let Ok(n) = fid.parse::<i64>() { qd = qd.bind(n); } }
     qd = qd.bind(limit).bind(offset);
     tracing::info!(target: "kmarket_backend", "compat.by_wallet.data_sql={}, addr_raw={}, addr_norm={}, market_id={:?}, limit={}, offset={}", data_sql, addr, addr_norm, query.market_id, limit, offset);
     let rows = qd.fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;

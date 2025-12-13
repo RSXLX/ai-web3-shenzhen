@@ -87,12 +87,15 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
     
     try {
       const { apiClient } = await import('@/lib/apiClient');
-      const query: Record<string, string> = { wallet_address: String(addr) };
+      const addrLower = String(addr).toLowerCase();
+      const query: Record<string, string> = {};
       if (fixtureId) {
-        query.market_id = String(fixtureId);
+        query.fixture_id = String(fixtureId);
       }
+      query.status = 'current';
+      query.limit = '100';
 
-      const data = await apiClient.get(`/api/v1/compat/positions/by-wallet`, {
+      const data = await apiClient.get(`/api/v1/compat/users/${encodeURIComponent(addrLower)}/positions`, {
         query,
         timeoutMs: 10000
       });
@@ -106,7 +109,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
       }
 
       // 转换数据格式
-      const formattedBets: BetInfo[] = ((data.bets ?? data.positions) || []).map((bet: any) => {
+      const formattedBets: BetInfo[] = ((data?.data?.positions ?? data.positions ?? data.bets) || []).map((bet: any) => {
         // 计算赔率
         let odds = 1.85; // 默认赔率
         if (bet.odds_home_bps && bet.odds_away_bps) {
@@ -140,7 +143,7 @@ export function MyBet({ fixtureId, className, refreshTrigger }: MyBetProps) {
           selectedTeam: bet.selected_team === 1 ? 'home' : 'away',
           teamName,
           odds,
-          amount: bet.amount || 0,
+          amount: typeof bet.amount === 'string' ? parseFloat(bet.amount) : (bet.amount || 0),
           multiplier,
           expectedPayout,
           type: bet.position_type || 'OPEN',

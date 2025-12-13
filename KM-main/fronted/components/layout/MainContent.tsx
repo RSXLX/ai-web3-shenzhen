@@ -20,7 +20,7 @@ export function MainContent({ topBarHeight = 64, sidebarWidth }: MainContentProp
   useEffect(() => {
     const load = async () => {
       try {
-        const raw = await apiClient.get('/api/admin/carousel');
+        const raw = await apiClient.get('/api/v1/admin/carousel');
         const payload = raw?.data ?? raw;
         const list: any[] = Array.isArray(payload?.items) ? payload.items : Array.isArray(raw?.items) ? raw.items : [];
         const normalize = (u: string) => {

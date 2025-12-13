@@ -218,6 +218,45 @@ export async function createMarket(data: Partial<Market>): Promise<Market> {
 }
 
 /**
+ * 管理员手动创建NBA市场（含扩展字段并可触发上链）
+ */
+export async function createNbaMarketManual(data: {
+  market_id?: number;
+  title: string;
+  description?: string;
+  option_a: string;
+  option_b: string;
+  start_time: string; // ISO UTC
+  end_time?: string; // ISO UTC
+  status?: string;
+  league?: string;
+  home_name?: string;
+  away_name?: string;
+  home_code?: number;
+  away_code?: number;
+  home_tricode?: string;
+  away_tricode?: string;
+  is_neutral?: boolean;
+  game_status_text?: string;
+  period?: number;
+  clock_seconds?: number;
+  leaders?: any;
+  periods?: any;
+  pre_odds_home?: number;
+  pre_odds_away?: number;
+  live_odds_home?: number;
+  live_odds_away?: number;
+  onchain?: boolean;
+  note?: string;
+}): Promise<ApiResponse<{ internal_id: number; market_id: number; onchain?: any }>> {
+  return client.post<ApiResponse<{ internal_id: number; market_id: number; onchain?: any }>>(
+    '/admin/markets/create-nba',
+    data,
+    { timeout: API_CONFIG.TIMEOUT.DEFAULT }
+  );
+}
+
+/**
  * 更新市场(仅数据库)
  */
 export async function updateMarket(marketId: number, data: Partial<Market>): Promise<Market> {
@@ -434,6 +473,7 @@ export const adminApi = {
   markets: {
     list: getMarkets,
     create: createMarket,
+    createNbaMarketManual,
     update: updateMarket,
     deactivate: deactivateMarket,
     settle: settleMarket,

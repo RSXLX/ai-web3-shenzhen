@@ -33,20 +33,32 @@ const LEAGUES: LeagueOption[] = [
 
 // 使用共享映射方法
 
-function useFixturesSource() {
+function useFixturesSource(statusTab: 'ALL' | 'LIVE' | 'PRE' | 'FINAL', sportFilter: string) {
   const [matches, setMatches] = useState<LiveMatch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const pendingRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const seqRef = useRef(0);
 
   const load = async () => {
     if (pendingRef.current) return;
     try {
       pendingRef.current = true;
+      // 取消上一轮未完成请求，确保最新响应不被旧响应覆盖
+      if (abortRef.current) abortRef.current.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const seqLocal = ++seqRef.current;
       setLoading(true);
-      const fixtures = await fetchFixtures({ page: 1, limit: 50 });
+      const status = statusTab === 'ALL' ? undefined : statusTab.toLowerCase();
+      const sport = sportFilter !== 'ALL' ? sportFilter : undefined;
+      const fixtures = await fetchFixtures({ page: 1, limit: 50, status, sport }, { signal: controller.signal });
       const mm = fixtures.map(fixtureToLiveMatch);
-      setMatches(mm);
+      // 仅在仍为最新请求且未被取消时更新列表
+      if (seqLocal === seqRef.current && !controller.signal.aborted) {
+        setMatches(mm);
+      }
       setError(null);
     } catch (e: any) {
       console.warn('[EventsQuickBar] load fixtures failed:', e);
@@ -59,21 +71,27 @@ function useFixturesSource() {
   };
 
   useEffect(() => {
+    // 切换时清空旧数据并取消旧请求
+    setMatches([]);
+    if (abortRef.current) abortRef.current.abort();
     load();
-    const id = setInterval(load, 10000); // 10s 自动刷新
-    return () => clearInterval(id);
-  }, []);
+    if (statusTab === 'LIVE') {
+      const id = setInterval(load, 10000); // 10s 自动刷新，仅在 LIVE 下
+      return () => { clearInterval(id); if (abortRef.current) abortRef.current.abort(); };
+    }
+    return () => { if (abortRef.current) abortRef.current.abort(); };
+  }, [statusTab, sportFilter]);
 
   return { matches, loading, error, refresh: load };
 }
 
 export function EventsQuickBar() {
-  const { matches: allMatches, loading, error } = useFixturesSource();
-
+  
   // 状态筛选（ALL / LIVE / PRE / FINAL）与体育分类（ALL / sport）
   type StatusTab = 'ALL' | 'LIVE' | 'PRE' | 'FINAL';
   const [statusTab, setStatusTab] = useState<StatusTab>('ALL');
   const [selectedSport, setSelectedSport] = useState<string>('ALL');
+  const { matches: allMatches, loading, error } = useFixturesSource(statusTab, selectedSport);
 
   const liveCount = useMemo(() => (allMatches || []).filter(m => m?.status?.isLive).length, [allMatches]);
   const finalCount = useMemo(() => (allMatches || []).filter(m => m?.status?.finished).length, [allMatches]);
@@ -194,7 +212,12 @@ export function EventsQuickBar() {
                     >
                       <CardContent className="p-2">
                         <div className="text-[10px] md:text-xs text-muted-foreground mb-1 flex items-center justify-between leading-tight">
-                          <Badge variant="outline" className="px-1 py-0 text-[10px] uppercase">{String(m.sport)}</Badge>
+                          <div className="flex items-center gap-1">
+                            <Badge variant="outline" className="px-1 py-0 text-[10px] uppercase">{String(m.sport)}</Badge>
+                            {m.league && (
+                              <Badge variant="secondary" className="px-1 py-0 text-[10px]">{String(m.league)}</Badge>
+                            )}
+                          </div>
                           <span className="font-medium">{formatDateTime(m.startTime || '')}</span>
                         </div>
                         
@@ -202,6 +225,11 @@ export function EventsQuickBar() {
                           <span className="text-primary font-semibold text-xs md:text-sm">{m.teams?.home?.code || ''}</span>
                           {m.status?.finished ? (
                             <span className="text-[11px] font-semibold">{m.teams?.home?.score ?? '-'}</span>
+                          ) : m.status?.isLive ? (
+                            <div className="flex items-center gap-1">
+                              <span className="text-[11px] font-semibold">{m.teams?.home?.score ?? '-'}</span>
+                              <span className="text-[11px] text-muted-foreground">({(m.liveOdds?.home != null ? Number(m.liveOdds.home).toFixed(2) : '-')})</span>
+                            </div>
                           ) : (
                             <span className="text-[11px] text-muted-foreground">({(m.liveOdds?.home != null ? Number(m.liveOdds.home).toFixed(2) : '-')})</span>
                           )}
@@ -211,6 +239,11 @@ export function EventsQuickBar() {
                           <span className="text-emerald-400 font-semibold text-xs md:text-sm">{m.teams?.away?.code || ''}</span>
                           {m.status?.finished ? (
                             <span className="text-[11px] font-semibold">{m.teams?.away?.score ?? '-'}</span>
+                          ) : m.status?.isLive ? (
+                            <div className="flex items-center gap-1">
+                              <span className="text-[11px] font-semibold">{m.teams?.away?.score ?? '-'}</span>
+                              <span className="text-[11px] text-muted-foreground">({(m.liveOdds?.away != null ? Number(m.liveOdds.away).toFixed(2) : '-')})</span>
+                            </div>
                           ) : (
                             <span className="text-[11px] text-muted-foreground">({(m.liveOdds?.away != null ? Number(m.liveOdds.away).toFixed(2) : '-')})</span>
                           )}

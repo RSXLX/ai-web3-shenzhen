@@ -2,8 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useSportsBetting } from '@/hooks/useSportsBetting';
-import { OddsChart } from '@/components/sports/OddsChart';
-import { LiveOddsChart } from '@/components/sports/LiveOddsChart';
+import { ProbabilityChart } from '@/components/sports/ProbabilityChart';
+import { PlayerStatsTable } from '@/components/sports/PlayerStatsTable';
 import { LiveMatchIndicator } from '@/components/sports/LiveMatchIndicator';
 import { BetPanel } from '@/components/sports/BetPanel';
 import { MatchList } from '@/components/sports/MatchList';
@@ -34,6 +34,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
     chartData,
     liveChartData,
     isLive,
+    isFinal,
     startLive,
     stopLive,
     updateMultiplier,
@@ -124,24 +125,38 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
       <div className="container mx-auto px-4 py-8 mt-16">
         {/* Content Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-2">
-            {liveChartData.length > 0 ? (
-              <LiveOddsChart
-                homeCode={matchData.teams.home.code}
-                awayCode={matchData.teams.away.code}
-                data={liveChartData}
-                liquidation={matchData.odds.liquidation}
-                selectedTeam={matchData.wager.selectedTeam}
-                fixtureId={matchData.matchId}
-              />
-            ) : (
-              <OddsChart
-                homeCode={matchData.teams.home.code}
-                awayCode={matchData.teams.away.code}
-                odds={matchData.odds}
-                selectedTeam={matchData.wager.selectedTeam}
-              />
-            )}
+          <div className="lg:col-span-2 min-w-0">
+            {(() => {
+              const hasHistory = liveChartData.length > 0;
+              let displayData = hasHistory ? liveChartData : [];
+              if (!hasHistory) {
+                const now = Date.now();
+                displayData = [
+                  { ts: now - 3600000, t: 0, home: matchData.odds.home, away: matchData.odds.away },
+                  { ts: now, t: 1, home: matchData.odds.home, away: matchData.odds.away }
+                ];
+              }
+
+              return (
+                <ProbabilityChart
+                  homeCode={matchData.teams.home.code}
+                  awayCode={matchData.teams.away.code}
+                  data={displayData}
+                  selectedTeam={matchData.wager.selectedTeam}
+                  fixtureId={matchData.matchId}
+                  isLive={isLive || hasHistory}
+                />
+              );
+            })()}
+            
+            <PlayerStatsTable 
+              gameId={matchData.matchId} 
+              homeTeamId={matchData.teams.home.teamId}
+              awayTeamId={matchData.teams.away.teamId}
+              homeTeamName={matchData.teams.home.name}
+              awayTeamName={matchData.teams.away.name}
+              status={isLive ? 'live' : (isFinal ? 'final' : 'pre')}
+            />
           </div>
 
           <div className="lg:col-span-1">

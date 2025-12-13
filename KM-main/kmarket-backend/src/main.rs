@@ -116,6 +116,8 @@ async fn main() -> std::io::Result<()> {
                     .route("/leaderboard", web::get().to(routes::leaderboard::list))
                     .route("/leaderboard/{address}", web::get().to(routes::leaderboard::get_one))
                     .route("/sports/fixtures", web::get().to(routes::sports::get_fixtures))
+                    .route("/sports/nba/teams", web::get().to(routes::sports::get_nba_teams))
+                    .route("/sports/nba/players", web::get().to(routes::sports::get_nba_players))
                     .route("/sports/live/scores", web::post().to(routes::sports_live::post_scores))
                     .route("/sports/live/odds", web::post().to(routes::sports_live::post_odds))
                     .route("/sports/live/events", web::post().to(routes::sports_live::post_events))
@@ -150,6 +152,7 @@ async fn main() -> std::io::Result<()> {
                     // Admin markets
                     .route("/admin/markets", web::get().to(routes::admin_markets::list_markets))
                     .route("/admin/markets", web::post().to(routes::admin_markets::create_market))
+                    .route("/admin/markets/create-nba", web::post().to(routes::admin_markets::create_nba_manual))
                     .route("/admin/markets/{id}", web::put().to(routes::admin_markets::update_market))
                     .route("/admin/markets/{id}/deactivate", web::post().to(routes::admin_markets::deactivate_market))
                     .route("/admin/markets/dedupe", web::post().to(|state: web::Data<state::AppState>, body: web::Json<routes::admin_maintenance::DedupeBody>, req: actix_web::HttpRequest| async move { routes::admin_maintenance::dedupe_markets(state, body, req).await }))
@@ -166,6 +169,11 @@ async fn main() -> std::io::Result<()> {
                     .route("/admin/onchain/markets/{id}/settle", web::post().to(routes::admin_onchain::settle_market_onchain))
                     .route("/admin/onchain/markets/{id}/cancel", web::post().to(routes::admin_onchain::cancel_market_onchain))
                     .route("/admin/onchain/markets/{id}/withdraw-fee", web::post().to(routes::admin_onchain::withdraw_platform_fee_onchain))
+                    // Public onchain creation (service token protected)
+                    .route("/onchain/public/markets/create", web::post().to(routes::admin_onchain::create_market_onchain_public))
+                    .route("/onchain/public/markets/{id}/status", web::put().to(routes::admin_onchain::update_market_status_onchain_public))
+                    .route("/onchain/public/markets/{id}/settle", web::post().to(routes::admin_onchain::settle_market_onchain_public))
+                    .route("/onchain/public/markets/{id}/bind", web::post().to(routes::admin_onchain::bind_onchain_public))
                     // Admin NBA import
                     .route("/admin/nba/teams/import", web::post().to(routes::admin_nba::import_teams))
                     .route("/admin/nba/players/import", web::post().to(routes::admin_nba::import_players))

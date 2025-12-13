@@ -69,7 +69,7 @@ pub async fn get_fixtures(state: web::Data<AppState>, query: web::Query<Fixtures
     let total: i64 = row.try_get("total").unwrap_or(0);
 
     let mut qb_data = QueryBuilder::<sqlx::Postgres>::new(
-        "SELECT market_id::TEXT AS id, title, sport, league, home_name, away_name, home_code, away_code, start_time, end_time, status, odds_home_bps, odds_away_bps, live_odds_home_bps, live_odds_away_bps, home_score, away_score, sim_started_at, sim_ends_at FROM markets"
+        "SELECT market_id::TEXT AS id, title, sport, league, home_name, away_name, home_code, away_code, start_time, end_time, status, odds_home_bps, odds_away_bps, live_odds_home_bps, live_odds_away_bps, live_odds_home_dec, live_odds_away_dec, home_score, away_score, sim_started_at, sim_ends_at FROM markets"
     );
     let mut has_where2 = false;
     if let Some(status) = &query.status {
@@ -134,22 +134,21 @@ pub async fn get_fixtures(state: web::Data<AppState>, query: web::Query<Fixtures
         let odds_away_bps: i64 = row.try_get("odds_away_bps").unwrap_or(0);
         let live_home_bps: i64 = row.try_get("live_odds_home_bps").unwrap_or(0);
         let live_away_bps: i64 = row.try_get("live_odds_away_bps").unwrap_or(0);
+        let live_home_dec: Option<f64> = row.try_get("live_odds_home_dec").ok();
+        let live_away_dec: Option<f64> = row.try_get("live_odds_away_dec").ok();
         let mut pre_home = (odds_home_bps as f64)/10000.0;
         let mut pre_away = (odds_away_bps as f64)/10000.0;
         if pre_home <= 0.0 && pre_away <= 0.0 { pre_home = 1.9; pre_away = 1.95; }
-        let mut live_home = if live_home_bps>0 { (live_home_bps as f64)/10000.0 } else { 0.0 };
-        let mut live_away = if live_away_bps>0 { (live_away_bps as f64)/10000.0 } else { 0.0 };
+        let live_home = live_home_dec.or_else(|| if live_home_bps>0 { Some((live_home_bps as f64)/10000.0) } else { None });
+        let live_away = live_away_dec.or_else(|| if live_away_bps>0 { Some((live_away_bps as f64)/10000.0) } else { None });
         let home_score: i64 = row.try_get("home_score").unwrap_or(0);
         let away_score: i64 = row.try_get("away_score").unwrap_or(0);
-        if live_home <= 0.0 || live_away <= 0.0 {
-            let d = (home_score - away_score) as f64;
-            let k = 0.08f64;
-            let p_home = 1.0 / (1.0 + (-k * d).exp());
-            live_home = (1.0 / p_home).clamp(1.5, 3.5);
-            live_away = (1.0 / (1.0 - p_home)).clamp(1.5, 3.5);
-        }
+        // 不进行基于比分的实时赔率推算；仅在有真实数据时返回
         let pre_odds = serde_json::json!({"home": pre_home, "away": pre_away});
-        let live_odds = serde_json::json!({"home": live_home, "away": live_away});
+        let live_odds = match (live_home, live_away) {
+            (Some(h), Some(a)) => serde_json::json!({"home": h, "away": a}),
+            _ => serde_json::Value::Null,
+        };
         let sim_started_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("sim_started_at").ok();
         let sim_ends_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("sim_ends_at").ok();
 
@@ -184,4 +183,68 @@ pub async fn get_fixtures(state: web::Data<AppState>, query: web::Query<Fixtures
         }
     });
     Ok(HttpResponse::Ok().json(ApiResponse::success(body)))
+}
+
+#[derive(Deserialize)]
+pub struct NbaTeamsQuery {
+    pub id: Option<i32>,
+}
+
+pub async fn get_nba_teams(state: web::Data<AppState>, query: web::Query<NbaTeamsQuery>) -> Result<HttpResponse> {
+    let mut sql = "SELECT team_id, full_name, abbreviation, city, conference, division FROM nba_teams".to_string();
+    if let Some(id) = query.id {
+        sql.push_str(&format!(" WHERE team_id = {}", id));
+    }
+    sql.push_str(" ORDER BY full_name");
+    
+    let rows = sqlx::query(&sql).fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let items: Vec<serde_json::Value> = rows.into_iter().map(|row| serde_json::json!({
+        "teamId": row.try_get::<i32, _>("team_id").unwrap_or(0),
+        "fullName": row.try_get::<String, _>("full_name").unwrap_or_default(),
+        "abbreviation": row.try_get::<String, _>("abbreviation").unwrap_or_default(),
+        "city": row.try_get::<Option<String>, _>("city").ok().flatten(),
+        "conference": row.try_get::<Option<String>, _>("conference").ok().flatten(),
+        "division": row.try_get::<Option<String>, _>("division").ok().flatten(),
+    })).collect();
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"teams": items}))))
+}
+
+#[derive(Deserialize)]
+pub struct NbaPlayersQuery {
+    pub team_id: Option<i32>,
+    pub player_id: Option<i32>,
+    pub active: Option<bool>,
+}
+
+pub async fn get_nba_players(state: web::Data<AppState>, query: web::Query<NbaPlayersQuery>) -> Result<HttpResponse> {
+    let mut qb = QueryBuilder::<sqlx::Postgres>::new("SELECT player_id, full_name, first_name, last_name, team_id, position, active FROM nba_players");
+    let mut has_where = false;
+    
+    if let Some(tid) = query.team_id {
+        if !has_where { qb.push(" WHERE "); has_where = true; } else { qb.push(" AND "); }
+        qb.push("team_id = ").push_bind(tid);
+    }
+    if let Some(pid) = query.player_id {
+        if !has_where { qb.push(" WHERE "); has_where = true; } else { qb.push(" AND "); }
+        qb.push("player_id = ").push_bind(pid);
+    }
+    if let Some(act) = query.active {
+        if !has_where { qb.push(" WHERE "); has_where = true; } else { qb.push(" AND "); }
+        qb.push("active = ").push_bind(act);
+    }
+    qb.push(" ORDER BY full_name LIMIT 500"); 
+    
+    let rows = qb.build().fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    let items: Vec<serde_json::Value> = rows.into_iter().map(|row| serde_json::json!({
+        "playerId": row.try_get::<i32, _>("player_id").unwrap_or(0),
+        "fullName": row.try_get::<String, _>("full_name").unwrap_or_default(),
+        "firstName": row.try_get::<Option<String>, _>("first_name").ok().flatten(),
+        "lastName": row.try_get::<Option<String>, _>("last_name").ok().flatten(),
+        "teamId": row.try_get::<Option<i32>, _>("team_id").ok().flatten(),
+        "position": row.try_get::<Option<String>, _>("position").ok().flatten(),
+        "active": row.try_get::<Option<bool>, _>("active").ok().flatten().unwrap_or(false),
+    })).collect();
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"players": items}))))
 }

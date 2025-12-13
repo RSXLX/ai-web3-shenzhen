@@ -171,7 +171,7 @@ export function SportsBettingPageClient(
           id: matchData.matchId,
           sport: 'Sports',
           teams: { home: { name: matchData.teams.home.name, code: matchData.teams.home.code }, away: { name: matchData.teams.away.name, code: matchData.teams.away.code } },
-          status: { isLive },
+            status: { isLive: Boolean(isLive) },
           liveOdds: { home: matchData.odds.home, away: matchData.odds.away },
           marketUrl: '/sports-betting',
           startTime: matchData.kickoffAt ? new Date(matchData.kickoffAt).toISOString() : undefined,

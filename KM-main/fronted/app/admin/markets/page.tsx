@@ -13,6 +13,7 @@ import { getActivePublicClient, getPredictionMarketContract, predictionMarketAbi
 import { getEnvAddresses } from '@/lib/evm';
 import { decodeEventLog, decodeErrorResult } from 'viem';
 import { adminApi } from '@/lib/api';
+import CreateNbaMarketModal from '@/components/admin/CreateNbaMarketModal';
 import { getNetwork, getExplorerTxUrl } from '@/lib/explorer';
 import {
   Select,
@@ -51,11 +52,28 @@ export default function AdminMarketsPage() {
     title: '',
     option_a: '',
     option_b: '',
+    home_name: '',
+    away_name: '',
+    home_code: '',
+    away_code: '',
+    home_tricode: '',
+    away_tricode: '',
+    league: 'NBA',
     start_time: '',
     end_time: '',
     status: 'pending',
-    odds_home_bps: '',
-    odds_away_bps: '',
+    game_status_text: '',
+    period: '',
+    clock_seconds: '',
+    is_neutral: false,
+    leaders: '',
+    periods: '',
+    pre_odds_home: '',
+    pre_odds_away: '',
+    live_odds_home: '',
+    live_odds_away: '',
+    onchain: true,
+    note: '',
   });
 
   const [chainCreateForm, setChainCreateForm] = useState({
@@ -114,16 +132,38 @@ export default function AdminMarketsPage() {
     e.preventDefault();
     setError(null);
     try {
-      await adminApi.markets.create({
-        market_id: Number(createForm.market_id),
+      let leadersJson: any | undefined = undefined;
+      let periodsJson: any | undefined = undefined;
+      if (createForm.leaders) { try { leadersJson = JSON.parse(createForm.leaders); } catch { setError('leaders JSON 解析失败'); return; } }
+      if (createForm.periods) { try { periodsJson = JSON.parse(createForm.periods); } catch { setError('periods JSON 解析失败'); return; } }
+      await adminApi.markets.createNbaMarketManual({
+        market_id: createForm.market_id ? Number(createForm.market_id) : undefined,
         title: createForm.title,
+        description: '',
         option_a: createForm.option_a,
         option_b: createForm.option_b,
+        home_name: createForm.home_name || undefined,
+        away_name: createForm.away_name || undefined,
+        home_code: createForm.home_code ? Number(createForm.home_code) : undefined,
+        away_code: createForm.away_code ? Number(createForm.away_code) : undefined,
+        home_tricode: createForm.home_tricode || undefined,
+        away_tricode: createForm.away_tricode || undefined,
+        league: createForm.league,
         start_time: new Date(createForm.start_time).toISOString(),
-        end_time: new Date(createForm.end_time).toISOString(),
+        end_time: createForm.end_time ? new Date(createForm.end_time).toISOString() : undefined,
         status: createForm.status,
-        odds_home_bps: createForm.odds_home_bps ? Number(createForm.odds_home_bps) : undefined,
-        odds_away_bps: createForm.odds_away_bps ? Number(createForm.odds_away_bps) : undefined,
+        game_status_text: createForm.game_status_text || undefined,
+        period: createForm.period ? Number(createForm.period) : undefined,
+        clock_seconds: createForm.clock_seconds ? Number(createForm.clock_seconds) : undefined,
+        is_neutral: !!createForm.is_neutral,
+        leaders: leadersJson,
+        periods: periodsJson,
+        pre_odds_home: createForm.pre_odds_home ? Number(createForm.pre_odds_home) : undefined,
+        pre_odds_away: createForm.pre_odds_away ? Number(createForm.pre_odds_away) : undefined,
+        live_odds_home: createForm.live_odds_home ? Number(createForm.live_odds_home) : undefined,
+        live_odds_away: createForm.live_odds_away ? Number(createForm.live_odds_away) : undefined,
+        onchain: createForm.onchain,
+        note: createForm.note || undefined,
       });
       setShowCreate(false);
       await load();
@@ -398,16 +438,26 @@ export default function AdminMarketsPage() {
                     <SelectItem value="settled">settled</SelectItem>
                     <SelectItem value="cancelled">cancelled</SelectItem>
                   </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="odds_home_bps" className="text-sm">{t('admin.markets.create.homeOddsBps')}</Label>
-                <Input id="odds_home_bps" placeholder={t('admin.markets.create.homeOddsBps')} value={createForm.odds_home_bps} onChange={e => setCreateForm({ ...createForm, odds_home_bps: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="odds_away_bps" className="text-sm">{t('admin.markets.create.awayOddsBps')}</Label>
-                <Input id="odds_away_bps" placeholder={t('admin.markets.create.awayOddsBps')} value={createForm.odds_away_bps} onChange={e => setCreateForm({ ...createForm, odds_away_bps: e.target.value })} />
-              </div>
+              </Select>
+            </div>
+              <div className="space-y-2"><Label className="text-sm">主队名称</Label><Input value={createForm.home_name} onChange={e=>setCreateForm({...createForm, home_name: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">客队名称</Label><Input value={createForm.away_name} onChange={e=>setCreateForm({...createForm, away_name: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">主队ID</Label><Input value={createForm.home_code} onChange={e=>setCreateForm({...createForm, home_code: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">客队ID</Label><Input value={createForm.away_code} onChange={e=>setCreateForm({...createForm, away_code: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">主队缩写</Label><Input value={createForm.home_tricode} onChange={e=>setCreateForm({...createForm, home_tricode: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">客队缩写</Label><Input value={createForm.away_tricode} onChange={e=>setCreateForm({...createForm, away_tricode: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">状态文案</Label><Input value={createForm.game_status_text} onChange={e=>setCreateForm({...createForm, game_status_text: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">节次</Label><Input value={createForm.period} onChange={e=>setCreateForm({...createForm, period: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">时钟(秒)</Label><Input value={createForm.clock_seconds} onChange={e=>setCreateForm({...createForm, clock_seconds: e.target.value})} /></div>
+              <div className="col-span-2 flex items-center gap-2"><input type="checkbox" checked={createForm.is_neutral} onChange={e=>setCreateForm({...createForm, is_neutral: e.target.checked})} /><Label>中立场地</Label></div>
+              <div className="col-span-2 space-y-2"><Label className="text-sm">领袖(leaders JSON)</Label><textarea className="w-full border rounded p-2 text-sm" rows={4} value={createForm.leaders} onChange={e=>setCreateForm({...createForm, leaders: e.target.value})} /></div>
+              <div className="col-span-2 space-y-2"><Label className="text-sm">分节比分(periods JSON)</Label><textarea className="w-full border rounded p-2 text-sm" rows={4} value={createForm.periods} onChange={e=>setCreateForm({...createForm, periods: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">预设赔率(home)</Label><Input value={createForm.pre_odds_home} onChange={e=>setCreateForm({...createForm, pre_odds_home: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">预设赔率(away)</Label><Input value={createForm.pre_odds_away} onChange={e=>setCreateForm({...createForm, pre_odds_away: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">实时赔率(home)</Label><Input value={createForm.live_odds_home} onChange={e=>setCreateForm({...createForm, live_odds_home: e.target.value})} /></div>
+              <div className="space-y-2"><Label className="text-sm">实时赔率(away)</Label><Input value={createForm.live_odds_away} onChange={e=>setCreateForm({...createForm, live_odds_away: e.target.value})} /></div>
+              <div className="col-span-2 flex items-center gap-2"><input type="checkbox" checked={createForm.onchain} onChange={e=>setCreateForm({...createForm, onchain: e.target.checked})} /><Label>创建后同步上链</Label></div>
+              <div className="col-span-2 space-y-2"><Label className="text-sm">备注(note)</Label><Input value={createForm.note} onChange={e=>setCreateForm({...createForm, note: e.target.value})} /></div>
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setShowCreate(false)}>{t('common.cancel')}</Button>
@@ -415,6 +465,9 @@ export default function AdminMarketsPage() {
             </div>
           </form>
         </div>
+      )}
+      {showCreate && (
+        <CreateNbaMarketModal open={showCreate} onClose={() => setShowCreate(false)} onSuccess={async ()=>{ await load() }} />
       )}
 
       <div className="mt-6 p-4 border rounded">
