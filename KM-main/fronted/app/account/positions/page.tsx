@@ -161,8 +161,10 @@ export default function PositionsPage() {
       if (!data || data.ok === false) {
         throw new Error(data.error || '获取持仓数据失败');
       }
-      
-      setPositions(data.positions || []);
+
+      // 兼容嵌套数据结构：data.data.positions 或 data.positions
+      const positionsData = data.data?.positions || data.positions || [];
+      setPositions(positionsData);
     } catch (err: any) {
       setError(err.message);
     } finally {
