@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export type Team = {
+  id?: string | number;
   name: string;
   score?: number;
   code?: string;

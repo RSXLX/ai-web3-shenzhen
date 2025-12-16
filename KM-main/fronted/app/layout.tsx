@@ -7,8 +7,7 @@ import '@fontsource/inter/latin-600.css'
 import '@fontsource/inter/latin-700.css'
 import './globals.css'
 import { TopBar } from '@/components/layout/TopBar'
-
- 
+import ChatWidget from '@/components/agent/ChatWidget'
 
 export const metadata: Metadata = {
   title: 'K Market',
@@ -33,6 +32,7 @@ export default function RootLayout({
         <RootProviders locale={locale as any}>
           <TopBar sidebarWidth={0} />
           {children}
+          <ChatWidget />
         </RootProviders>
       </body>
     </html>

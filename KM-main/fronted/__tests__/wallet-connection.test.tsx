@@ -2,9 +2,10 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import UnifiedConnectButton from '@/components/wallet/UnifiedConnectButton'
+import { vi, describe, it, expect } from 'vitest'
 
 // Mock the wallet provider
-jest.mock('@/components/wallet/UnifiedWalletProvider', () => ({
+vi.mock('@/components/wallet/UnifiedWalletProvider', () => ({
   useUnifiedWallet: () => ({
     activeAddress: null,
     selectedKind: null,
@@ -16,18 +17,18 @@ jest.mock('@/components/wallet/UnifiedWalletProvider', () => ({
     client: '',
     network: '',
     connected: false,
-    setSelectedKind: jest.fn(),
-    ensureConnect: jest.fn(),
-    open: jest.fn(),
-    close: jest.fn(),
-    disconnect: jest.fn(),
-    switchNetwork: jest.fn(),
+    setSelectedKind: vi.fn(),
+    ensureConnect: vi.fn(),
+    open: vi.fn(),
+    close: vi.fn(),
+    disconnect: vi.fn(),
+    switchNetwork: vi.fn(),
     resolveAddress: () => ({ address: null, source: 'none' })
   })
 }))
 
 // Mock i18n
-jest.mock('@/lib/i18n/client', () => ({
+vi.mock('@/lib/i18n/client', () => ({
   useI18n: () => ({
     t: (key: string) => {
       const translations: Record<string, string> = {
@@ -43,8 +44,8 @@ jest.mock('@/lib/i18n/client', () => ({
 describe('UnifiedConnectButton', () => {
   it('should display Login/Register when EVM is selected but not connected', () => {
     // Mock with EVM selected but not connected
-    jest.clearAllMocks()
-    jest.mock('@/components/wallet/UnifiedWalletProvider', () => ({
+    vi.clearAllMocks()
+    vi.mock('@/components/wallet/UnifiedWalletProvider', () => ({
       useUnifiedWallet: () => ({
         activeAddress: null,
         selectedKind: 'EVM',
@@ -56,12 +57,12 @@ describe('UnifiedConnectButton', () => {
         client: '',
         network: '',
         connected: false,
-        setSelectedKind: jest.fn(),
-        ensureConnect: jest.fn(),
-        open: jest.fn(),
-        close: jest.fn(),
-        disconnect: jest.fn(),
-        switchNetwork: jest.fn(),
+        setSelectedKind: vi.fn(),
+        ensureConnect: vi.fn(),
+        open: vi.fn(),
+        close: vi.fn(),
+        disconnect: vi.fn(),
+        switchNetwork: vi.fn(),
         resolveAddress: () => ({ address: null, source: 'none' })
       })
     }))
@@ -73,8 +74,8 @@ describe('UnifiedConnectButton', () => {
 
   it('should display Logout when connected', () => {
     // Mock with connected wallet
-    jest.clearAllMocks()
-    jest.mock('@/components/wallet/UnifiedWalletProvider', () => ({
+    vi.clearAllMocks()
+    vi.mock('@/components/wallet/UnifiedWalletProvider', () => ({
       useUnifiedWallet: () => ({
         activeAddress: '0x1234567890abcdef',
         selectedKind: 'EVM',
@@ -86,12 +87,12 @@ describe('UnifiedConnectButton', () => {
         client: 'MetaMask',
         network: 'bsc-testnet',
         connected: true,
-        setSelectedKind: jest.fn(),
-        ensureConnect: jest.fn(),
-        open: jest.fn(),
-        close: jest.fn(),
-        disconnect: jest.fn(),
-        switchNetwork: jest.fn(),
+        setSelectedKind: vi.fn(),
+        ensureConnect: vi.fn(),
+        open: vi.fn(),
+        close: vi.fn(),
+        disconnect: vi.fn(),
+        switchNetwork: vi.fn(),
         resolveAddress: () => ({ address: '0x1234567890abcdef', source: 'active' })
       })
     }))

@@ -10,7 +10,7 @@ use jsonwebtoken::{Header, EncodingKey, Algorithm, encode};
 use chrono::{DateTime, Utc as ChronoUtc};
 
 #[derive(Deserialize)]
-pub struct ScoresBody { pub fixture_id: Option<String>, pub market_id: Option<String>, pub ts: i64, pub home: i32, pub away: i32 }
+pub struct ScoresBody { pub fixture_id: Option<String>, pub market_id: Option<String>, pub ts: i64, pub home: i32, pub away: i32, pub period: Option<i32>, pub clock_seconds: Option<i32> }
 #[derive(Deserialize)]
 pub struct OddsBody { pub fixture_id: Option<String>, pub market_id: Option<String>, pub ts: i64, pub home: f64, pub away: f64, pub draw: Option<f64>, pub period: Option<i32>, pub clock_seconds: Option<i32>, pub meta: Option<serde_json::Value> }
 #[derive(Deserialize)]
@@ -29,16 +29,31 @@ pub async fn post_scores(state: web::Data<AppState>, body: web::Json<ScoresBody>
     let target_id: i64 = id_row.and_then(|r| r.try_get::<i64, _>("id").ok()).unwrap_or(0);
     if target_id > 0 {
         let up = sqlx::query(
-            "UPDATE markets SET home_score = $2, away_score = $3, updated_at = NOW() WHERE id = $1"
+            "UPDATE markets SET home_score = $2, away_score = $3, period = COALESCE($4, period), clock_seconds = COALESCE($5, clock_seconds), updated_at = NOW() WHERE id = $1"
         )
             .bind(target_id)
             .bind(body.home)
             .bind(body.away)
+            .bind(body.period)
+            .bind(body.clock_seconds)
             .execute(&state.db_pool)
             .await;
-        if let Ok(done) = up { tracing::info!(target: "sports_live_write", "scores_update id={} rows={} home={} away={}", target_id, done.rows_affected(), body.home, body.away); }
+        if let Ok(done) = up { tracing::info!(target: "sports_live_write", "scores_update id={} rows={} home={} away={} period={:?}", target_id, done.rows_affected(), body.home, body.away, body.period); }
     }
-    let msg = serde_json::json!({ "kind": "scores", "fixture_id": fid, "ts": body.ts, "home": body.home, "away": body.away }).to_string();
+    
+    // Insert into match_events for history tracking
+    let _ = sqlx::query(
+        "INSERT INTO match_events (match_id, ts, home_score, away_score, event_type, details) VALUES ($1, to_timestamp($2), $3, $4, 'GOAL', $5)"
+    )
+        .bind(&fid)
+        .bind(body.ts as f64)
+        .bind(body.home)
+        .bind(body.away)
+        .bind(serde_json::json!({"home": body.home, "away": body.away, "period": body.period, "clock": body.clock_seconds}))
+        .execute(&state.db_pool)
+        .await;
+
+    let msg = serde_json::json!({ "kind": "scores", "fixture_id": fid, "ts": body.ts, "home": body.home, "away": body.away, "period": body.period, "clock": body.clock_seconds }).to_string();
     publish(&state, &fid, sse_format("update", &msg)).await;
     HttpResponse::Ok().json(serde_json::json!({"ok": true}))
 }
@@ -87,7 +102,7 @@ pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) ->
             Some(x) if !x.is_empty() => x,
             _ => return HttpResponse::BadRequest().json(serde_json::json!({"ok": false, "error": "market_id_required"})),
         };
-        let _ = sqlx::query(
+        let res = sqlx::query(
             r#"INSERT INTO public.odds_ticks (match_id, ts, home_odds, away_odds, draw_odds, source, period, clock_seconds, meta)
                 VALUES ($1, NOW(), $2, $3, $4, 'sse', $5, $6, $7)
                 ON CONFLICT (match_id, ts)
@@ -99,7 +114,7 @@ pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) ->
                               clock_seconds = EXCLUDED.clock_seconds,
                               meta = EXCLUDED.meta"#
         )
-            .bind(match_id)
+            .bind(&match_id)
             .bind(body.home)
             .bind(body.away)
             .bind(body.draw)
@@ -108,6 +123,12 @@ pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) ->
             .bind(body.meta.clone())
             .execute(&state.db_pool)
             .await;
+        
+        if let Err(e) = res {
+            tracing::error!(target: "sports_live_write", "odds_ticks_insert_failed match_id={} err={}", match_id, e);
+        } else {
+            tracing::info!(target: "sports_live_write", "odds_ticks_inserted match_id={} home={}", match_id, body.home);
+        }
     }
 
     // Broadcast SSE update to listeners
@@ -180,6 +201,57 @@ async fn write_odds_tick(
     Ok(())
 }
 
+pub async fn get_history_events(state: web::Data<AppState>, query: web::Query<std::collections::HashMap<String, String>>) -> HttpResponse {
+    let match_or_fixture = query.get("match_id").cloned().or_else(|| query.get("fixture_id").cloned()).or_else(|| query.get("market_id").cloned()).unwrap_or_default();
+    if match_or_fixture.is_empty() {
+        return HttpResponse::BadRequest().json(serde_json::json!({"ok": false, "error": "match_id_or_fixture_id_required"}));
+    }
+    
+    let fid = {
+        let s = match_or_fixture.replace("%3F", "?");
+        let s2 = s.split('?').next().unwrap_or("");
+        let s3 = s2.split('&').next().unwrap_or("");
+        s3.to_string()
+    };
+
+    let rows = sqlx::query(
+        "SELECT ts, event_type, home_score, away_score, details FROM match_events WHERE match_id = $1 ORDER BY ts ASC"
+    )
+    .bind(&fid)
+    .fetch_all(&state.db_pool)
+    .await;
+
+    match rows {
+        Ok(list) => {
+            let mut events: Vec<serde_json::Value> = Vec::with_capacity(list.len());
+            for r in list {
+                let ts: chrono::DateTime<chrono::Utc> = r.try_get("ts").unwrap_or(chrono::Utc::now());
+                let event_type: String = r.try_get("event_type").unwrap_or_default();
+                let home_score: i32 = r.try_get("home_score").unwrap_or(0);
+                let away_score: i32 = r.try_get("away_score").unwrap_or(0);
+                let details: serde_json::Value = r.try_get("details").unwrap_or(serde_json::json!({}));
+                
+                events.push(serde_json::json!({
+                    "ts": ts,
+                    "type": event_type,
+                    "homeScore": home_score,
+                    "awayScore": away_score,
+                    "details": details
+                }));
+            }
+            HttpResponse::Ok().json(serde_json::json!({
+                "ok": true,
+                "match_id": fid,
+                "events": events
+            }))
+        },
+        Err(e) => {
+            tracing::error!(target: "sports_history_events", "query_failed err={}", e);
+            HttpResponse::InternalServerError().json(serde_json::json!({"ok": false, "error": e.to_string()}))
+        }
+    }
+}
+
 pub async fn get_history_odds(state: web::Data<AppState>, query: web::Query<std::collections::HashMap<String, String>>) -> HttpResponse {
     let match_or_fixture = query.get("match_id").cloned().or_else(|| query.get("fixture_id").cloned()).or_else(|| query.get("market_id").cloned()).unwrap_or_default();
     if match_or_fixture.is_empty() {
@@ -206,7 +278,7 @@ pub async fn get_history_odds(state: web::Data<AppState>, query: web::Query<std:
     let (rows, last_sql) = if bucket_sec <= 1 {
         let mut sql = String::from(r#"
 WITH ordered AS (
-  SELECT ts, home_odds, away_odds,
+  SELECT ts, home_odds, away_odds, period, clock_seconds,
          CASE WHEN ts - LAG(ts) OVER (ORDER BY ts) > INTERVAL '2 hours' THEN 1 ELSE 0 END AS new_seg
   FROM public.odds_ticks WHERE match_id = $1"#);
         let mut idx = 2;
@@ -214,11 +286,11 @@ WITH ordered AS (
         if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
         sql.push_str(r#"
 ) , seg AS (
-  SELECT ts, home_odds, away_odds,
+  SELECT ts, home_odds, away_odds, period, clock_seconds,
          SUM(new_seg) OVER (ORDER BY ts ROWS UNBOUNDED PRECEDING) AS segment_id
   FROM ordered
 ), maxseg AS (SELECT MAX(segment_id) AS max_id FROM seg)
-SELECT ts, home_odds, away_odds FROM seg, maxseg
+SELECT ts, home_odds, away_odds, period, clock_seconds FROM seg, maxseg
 WHERE seg.segment_id = maxseg.max_id
 ORDER BY ts ASC LIMIT $"#);
         sql.push_str(&idx.to_string());
@@ -230,27 +302,27 @@ ORDER BY ts ASC LIMIT $"#);
     } else {
         let mut sql = String::from(r#"
 WITH src AS (
-  SELECT to_timestamp(floor(extract(epoch from ts)::int / $2) * $2) AS bucket_ts, ts, home_odds, away_odds
+  SELECT to_timestamp(floor(extract(epoch from ts)::int / $2) * $2) AS bucket_ts, ts, home_odds, away_odds, period, clock_seconds
   FROM public.odds_ticks WHERE match_id = $1"#);
         let mut idx = 3;
         if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
         if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
         sql.push_str(r#"
 ) , buck AS (
-  SELECT bucket_ts AS ts, home_odds, away_odds FROM (
-    SELECT DISTINCT ON (bucket_ts) bucket_ts, ts, home_odds, away_odds
+  SELECT bucket_ts AS ts, home_odds, away_odds, period, clock_seconds FROM (
+    SELECT DISTINCT ON (bucket_ts) bucket_ts, ts, home_odds, away_odds, period, clock_seconds
     FROM src ORDER BY bucket_ts, ts DESC
   ) x ORDER BY bucket_ts ASC
 ), ordered AS (
-  SELECT ts, home_odds, away_odds,
+  SELECT ts, home_odds, away_odds, period, clock_seconds,
          CASE WHEN ts - LAG(ts) OVER (ORDER BY ts) > INTERVAL '2 hours' THEN 1 ELSE 0 END AS new_seg
   FROM buck
 ), seg AS (
-  SELECT ts, home_odds, away_odds,
+  SELECT ts, home_odds, away_odds, period, clock_seconds,
          SUM(new_seg) OVER (ORDER BY ts ROWS UNBOUNDED PRECEDING) AS segment_id
   FROM ordered
 ), maxseg AS (SELECT MAX(segment_id) AS max_id FROM seg)
-SELECT ts, home_odds, away_odds FROM seg, maxseg
+SELECT ts, home_odds, away_odds, period, clock_seconds FROM seg, maxseg
 WHERE seg.segment_id = maxseg.max_id
 ORDER BY ts ASC LIMIT $"#);
         sql.push_str(&idx.to_string());
@@ -267,7 +339,9 @@ ORDER BY ts ASC LIMIT $"#);
                 let ts: chrono::DateTime<chrono::Utc> = r.try_get("ts").unwrap_or(chrono::Utc::now());
                 let home: f64 = r.try_get("home_odds").unwrap_or(0.0);
                 let away: f64 = r.try_get("away_odds").unwrap_or(0.0);
-                series.push(serde_json::json!({ "ts": ts, "home": home, "away": away }));
+                let period: Option<i32> = r.try_get("period").ok();
+                let clock_seconds: Option<i32> = r.try_get("clock_seconds").ok();
+                series.push(serde_json::json!({ "ts": ts, "home": home, "away": away, "period": period, "clock": clock_seconds }));
             }
             HttpResponse::Ok().json(serde_json::json!({
                 "ok": true,
@@ -278,7 +352,7 @@ ORDER BY ts ASC LIMIT $"#);
         },
         Err(e) => {
             tracing::error!(target: "sports_history_odds", "query_failed sql_len={} err={}", last_sql.len(), e);
-            let mut sql = String::from("SELECT ts, home_odds, away_odds FROM public.odds_ticks WHERE match_id = $1");
+            let mut sql = String::from("SELECT ts, home_odds, away_odds, period, clock_seconds FROM public.odds_ticks WHERE match_id = $1");
             let mut idx = 2;
             if from_ts.is_some() { sql.push_str(&format!(" AND ts >= ${}", idx)); idx += 1; }
             if to_ts.is_some() { sql.push_str(&format!(" AND ts <= ${}", idx)); idx += 1; }
@@ -295,7 +369,9 @@ ORDER BY ts ASC LIMIT $"#);
                         let ts: chrono::DateTime<chrono::Utc> = r.try_get("ts").unwrap_or(chrono::Utc::now());
                         let home: f64 = r.try_get("home_odds").unwrap_or(0.0);
                         let away: f64 = r.try_get("away_odds").unwrap_or(0.0);
-                        series.push(serde_json::json!({ "ts": ts, "home": home, "away": away }));
+                        let period: Option<i32> = r.try_get("period").ok();
+                        let clock_seconds: Option<i32> = r.try_get("clock_seconds").ok();
+                        series.push(serde_json::json!({ "ts": ts, "home": home, "away": away, "period": period, "clock": clock_seconds }));
                     }
                     HttpResponse::Ok().json(serde_json::json!({
                         "ok": true,
@@ -389,6 +465,18 @@ pub async fn get_odds_ticks_latest(state: web::Data<AppState>, query: web::Query
 pub async fn post_events(state: web::Data<AppState>, body: web::Json<EventBody>) -> HttpResponse {
     let fid = body.market_id.clone().or(body.fixture_id.clone()).unwrap_or_default();
     tracing::info!(target: "sports_live_sse_publish", "publish event kind=event fixture_id={}", fid);
+    
+    // Persist event to match_events
+    let _ = sqlx::query(
+        "INSERT INTO match_events (match_id, ts, event_type, details) VALUES ($1, to_timestamp($2), $3, $4)"
+    )
+        .bind(&fid)
+        .bind(body.ts as f64)
+        .bind(&body.r#type)
+        .bind(serde_json::json!({"type": body.r#type}))
+        .execute(&state.db_pool)
+        .await;
+
     let msg = serde_json::json!({ "kind": "event", "fixture_id": fid, "ts": body.ts, "type": body.r#type }).to_string();
     publish(&state, &fid, sse_format("update", &msg)).await;
     HttpResponse::Ok().json(serde_json::json!({"ok": true}))
@@ -457,17 +545,36 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
 
     tracing::info!(target: "sports_live_view", "✅ Valid fixture_id: '{}', querying database...", fixture_id);
     let row = sqlx::query(
-        "SELECT id, market_id, title, option_a, option_b, home_name, away_name, home_code, away_code, odds_home_bps, odds_away_bps, status, start_time, end_time,
-                COALESCE(home_score,0) AS home_score,
-                COALESCE(away_score,0) AS away_score,
-                COALESCE(NULLIF(live_odds_home_bps,0), odds_home_bps) AS live_odds_home_bps,
-                COALESCE(NULLIF(live_odds_away_bps,0), odds_away_bps) AS live_odds_away_bps,
-                sim_started_at, sim_ends_at
-         FROM markets
-         WHERE CAST(market_id AS TEXT) = $1
-         ORDER BY (sim_started_at IS NOT NULL AND NOW() BETWEEN sim_started_at AND sim_ends_at) DESC,
-                  sim_started_at DESC NULLS LAST,
-                  id DESC
+        "SELECT 
+            m.id, m.market_id, m.title, m.option_a, m.option_b, m.home_name, m.away_name, 
+            m.home_code, m.away_code, m.odds_home_bps, m.odds_away_bps, m.status, m.start_time, m.end_time,
+            COALESCE(m.home_score,0) AS home_score,
+            COALESCE(m.away_score,0) AS away_score,
+            COALESCE(NULLIF(m.live_odds_home_bps,0), m.odds_home_bps) AS live_odds_home_bps,
+            COALESCE(NULLIF(m.live_odds_away_bps,0), m.odds_away_bps) AS live_odds_away_bps,
+            m.sim_started_at, m.sim_ends_at,
+            -- 获取真实的NBA球队team_id
+            home_nba.team_id AS home_team_id,
+            away_nba.team_id AS away_team_id
+         FROM markets m
+         LEFT JOIN nba_teams home_nba ON (
+            LOWER(m.home_name) = LOWER(home_nba.full_name) OR
+            LOWER(m.home_name) = LOWER(home_nba.city) OR
+            UPPER(CAST(m.home_code AS TEXT)) = UPPER(home_nba.abbreviation) OR
+            LOWER(home_nba.full_name) LIKE '%' || LOWER(m.home_name) || '%' OR
+            LOWER(m.home_name) LIKE '%' || LOWER(home_nba.city) || '%'
+         )
+         LEFT JOIN nba_teams away_nba ON (
+            LOWER(m.away_name) = LOWER(away_nba.full_name) OR
+            LOWER(m.away_name) = LOWER(away_nba.city) OR
+            UPPER(CAST(m.away_code AS TEXT)) = UPPER(away_nba.abbreviation) OR
+            LOWER(away_nba.full_name) LIKE '%' || LOWER(m.away_name) || '%' OR
+            LOWER(m.away_name) LIKE '%' || LOWER(away_nba.city) || '%'
+         )
+         WHERE CAST(m.market_id AS TEXT) = $1
+         ORDER BY (m.sim_started_at IS NOT NULL AND NOW() BETWEEN m.sim_started_at AND m.sim_ends_at) DESC,
+                  m.sim_started_at DESC NULLS LAST,
+                  m.id DESC
          LIMIT 1"
     )
         .bind(&fixture_id)
@@ -487,6 +594,30 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
             let away_name: String = r.try_get::<Option<String>, _>("away_name").ok().flatten().unwrap_or(option_b.clone());
             let home_code: Option<i32> = r.try_get("home_code").ok();
             let away_code: Option<i32> = r.try_get("away_code").ok();
+            let home_team_id: Option<i64> = r.try_get("home_team_id").ok();
+            let away_team_id: Option<i64> = r.try_get("away_team_id").ok();
+            
+            // 添加调试日志查看team_id的值
+            tracing::info!(target: "sports_live_view", 
+                "🔍 Team IDs for fixture_id '{}': home_name='{}' away_name='{}' home_code={:?} away_code={:?} home_team_id={:?} away_team_id={:?}", 
+                fixture_id, home_name, away_name, home_code, away_code, home_team_id, away_team_id
+            );
+            
+            // 如果team_id为空，查询nba_teams表看看有什么数据
+            if home_team_id.is_none() || away_team_id.is_none() {
+                let debug_rows = sqlx::query("SELECT team_id, full_name, abbreviation, city FROM nba_teams WHERE full_name ILIKE '%warriors%' OR abbreviation ILIKE '%war%' OR city ILIKE '%golden%' LIMIT 5")
+                    .fetch_all(&state.db_pool)
+                    .await
+                    .unwrap_or_default();
+                
+                for row in debug_rows {
+                    let dbg_id: i64 = row.try_get("team_id").unwrap_or(0);
+                    let dbg_name: String = row.try_get("full_name").unwrap_or_default();
+                    let dbg_abbr: String = row.try_get("abbreviation").unwrap_or_default();
+                    let dbg_city: String = row.try_get("city").unwrap_or_default();
+                    tracing::info!(target: "sports_live_view", "📊 NBA Teams Debug: id={}, name='{}', abbr='{}', city='{}'", dbg_id, dbg_name, dbg_abbr, dbg_city);
+                }
+            }
             let odds_home_bps: i64 = r.try_get("odds_home_bps").unwrap_or(0);
             let odds_away_bps: i64 = r.try_get("odds_away_bps").unwrap_or(0);
             let live_odds_home_bps: i64 = r.try_get("live_odds_home_bps").unwrap_or(0);
@@ -515,13 +646,14 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
                 home_odds = 1.9;
                 away_odds = 1.95;
             }
-            if live_home_odds <= 0.0 || live_away_odds <= 0.0 {
-                let d = (home_score - away_score) as f64;
-                let k = 0.08f64;
-                let p_home = 1.0 / (1.0 + (-k * d).exp());
-                live_home_odds = (1.0 / p_home).clamp(1.5, 3.5);
-                live_away_odds = (1.0 / (1.0 - p_home)).clamp(1.5, 3.5);
-            }
+            // 移除后端模拟逻辑：如果 live_odds 为 0，则保持为 0，等待前端处理或 SSE 更新
+            // if live_home_odds <= 0.0 || live_away_odds <= 0.0 {
+            //     let d = (home_score - away_score) as f64;
+            //     let k = 0.08f64;
+            //     let p_home = 1.0 / (1.0 + (-k * d).exp());
+            //     live_home_odds = (1.0 / p_home).clamp(1.5, 3.5);
+            //     live_away_odds = (1.0 / (1.0 - p_home)).clamp(1.5, 3.5);
+            // }
             let mut out_status = match status_raw.as_str() { "active" => "live", "pending" => "pre", "settled" | "cancelled" | "closed" => "final", _ => status_raw.as_str() };
             let now = Utc::now();
             if out_status != "final" {
@@ -560,8 +692,9 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
                 "id": fixture_id,
                 "homeTeam": home_name,
                 "awayTeam": away_name,
-                "homeTeamId": home_code,
-                "awayTeamId": away_code,
+                // 使用真实的NBA team_id，如果找不到则回退到home_code
+                "homeTeamId": home_team_id.or_else(|| home_code.map(|c| c as i64)),
+                "awayTeamId": away_team_id.or_else(|| away_code.map(|c| c as i64)),
                 "preOdds": { "home": home_odds, "away": away_odds },
                 "liveOdds": { "home": live_home_odds, "away": live_away_odds },
                 "homeScore": home_score,

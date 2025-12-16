@@ -1,14 +1,13 @@
 use actix_web::{web, HttpRequest, HttpResponse, Result};
-use chrono::{Utc, TimeZone};
+use chrono::Utc;
 use jsonwebtoken::{DecodingKey, Validation, decode, Algorithm};
 use serde::Deserialize;
-use ethers::core::types::{Address, U256};
+use ethers::core::types::U256;
 
 use crate::state::AppState;
 use crate::utils::response::ApiResponse;
 use crate::utils::env_config;
 use crate::onchain::eth::{EthConfig, KmarkTokenService, parse_evm_address};
-use crate::models::rewards::{DailyCheckin, Claim};
 use crate::repository::rewards_repo;
 use crate::utils::streak_counter;
 

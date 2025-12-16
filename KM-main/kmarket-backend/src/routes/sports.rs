@@ -218,7 +218,7 @@ pub struct NbaPlayersQuery {
 }
 
 pub async fn get_nba_players(state: web::Data<AppState>, query: web::Query<NbaPlayersQuery>) -> Result<HttpResponse> {
-    let mut qb = QueryBuilder::<sqlx::Postgres>::new("SELECT player_id, full_name, first_name, last_name, team_id, position, active FROM nba_players");
+    let mut qb = QueryBuilder::<sqlx::Postgres>::new("SELECT player_id, full_name, team_id, position, jersey_number, age, height, weight, photo_url, active FROM nba_players");
     let mut has_where = false;
     
     if let Some(tid) = query.team_id {
@@ -237,14 +237,207 @@ pub async fn get_nba_players(state: web::Data<AppState>, query: web::Query<NbaPl
     
     let rows = qb.build().fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let items: Vec<serde_json::Value> = rows.into_iter().map(|row| serde_json::json!({
-        "playerId": row.try_get::<i32, _>("player_id").unwrap_or(0),
+        "playerId": row.try_get::<i64, _>("player_id").unwrap_or(0).to_string(),
         "fullName": row.try_get::<String, _>("full_name").unwrap_or_default(),
-        "firstName": row.try_get::<Option<String>, _>("first_name").ok().flatten(),
-        "lastName": row.try_get::<Option<String>, _>("last_name").ok().flatten(),
-        "teamId": row.try_get::<Option<i32>, _>("team_id").ok().flatten(),
+        "teamId": row.try_get::<Option<i64>, _>("team_id").ok().flatten().map(|id| id.to_string()),
         "position": row.try_get::<Option<String>, _>("position").ok().flatten(),
+        "jerseyNumber": row.try_get::<Option<String>, _>("jersey_number").ok().flatten(),
+        "age": row.try_get::<Option<i32>, _>("age").ok().flatten(),
+        "height": row.try_get::<Option<String>, _>("height").ok().flatten(),
+        "weight": row.try_get::<Option<String>, _>("weight").ok().flatten(),
+        "photoUrl": row.try_get::<Option<String>, _>("photo_url").ok().flatten(),
         "active": row.try_get::<Option<bool>, _>("active").ok().flatten().unwrap_or(false),
     })).collect();
     
     Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"players": items}))))
+}
+
+#[derive(Deserialize)]
+pub struct TeamDetailsQuery {
+    pub id: i64,
+}
+
+pub async fn get_team_details(state: web::Data<AppState>, path: web::Path<i64>) -> Result<HttpResponse> {
+    let team_id = path.into_inner();
+    
+    // 1. Fetch Team Info
+    let team_row = sqlx::query("SELECT * FROM nba_teams WHERE team_id = $1")
+        .bind(team_id)
+        .fetch_optional(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        
+    if team_row.is_none() {
+        return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("404", "Team not found")));
+    }
+    let t = team_row.unwrap();
+    let team_info = serde_json::json!({
+        "id": t.try_get::<i64, _>("team_id").unwrap_or(0).to_string(),
+        "name": t.try_get::<String, _>("full_name").unwrap_or_default(),
+        "shortName": t.try_get::<String, _>("abbreviation").unwrap_or_default(),
+        "city": t.try_get::<Option<String>, _>("city").ok().flatten(),
+        "founded": t.try_get::<Option<i32>, _>("founded_year").ok().flatten(),
+        "logo": t.try_get::<Option<String>, _>("logo_url").ok().flatten(),
+        "league": "NBA",
+        "conference": t.try_get::<Option<String>, _>("conference").ok().flatten(),
+        "division": t.try_get::<Option<String>, _>("division").ok().flatten(),
+    });
+
+    // 2. Fetch Players
+    let players_rows = sqlx::query("SELECT * FROM nba_players WHERE team_id = $1 AND active = true")
+        .bind(team_id)
+        .fetch_all(&state.db_pool)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        
+    let players: Vec<serde_json::Value> = players_rows.into_iter().map(|r| serde_json::json!({
+        "id": r.try_get::<i64, _>("player_id").unwrap_or(0).to_string(),
+        "name": r.try_get::<String, _>("full_name").unwrap_or_default(),
+        "position": r.try_get::<Option<String>, _>("position").ok().flatten().unwrap_or_default(),
+        "jerseyNumber": r.try_get::<Option<String>, _>("jersey_number").ok().flatten(),
+        "age": r.try_get::<Option<i32>, _>("age").ok().flatten().unwrap_or(0),
+        "height": r.try_get::<Option<String>, _>("height").ok().flatten().unwrap_or_default(),
+        "weight": r.try_get::<Option<String>, _>("weight").ok().flatten().unwrap_or_default(),
+        "photo": r.try_get::<Option<String>, _>("photo_url").ok().flatten().unwrap_or_default(),
+        "teamId": team_id.to_string(),
+    })).collect();
+
+    // 3. Fetch Recent Matches (Finished)
+    let recent_rows = sqlx::query(
+        "SELECT * FROM fixtures WHERE (home_team_id = $1 OR away_team_id = $1) AND status = 'Finished' ORDER BY start_time DESC LIMIT 5"
+    )
+    .bind(team_id)
+    .fetch_all(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // Helper to fetch opponent info
+    // Optimization: We could join, but simple query is fine for now
+    let mut recent_matches = Vec::new();
+    for r in recent_rows {
+        let home_id: i64 = r.try_get("home_team_id").unwrap_or(0);
+        let away_id: i64 = r.try_get("away_team_id").unwrap_or(0);
+        let is_home = home_id == team_id;
+        let opponent_id = if is_home { away_id } else { home_id };
+        
+        let opp_row = sqlx::query("SELECT full_name, logo_url FROM nba_teams WHERE team_id = $1")
+            .bind(opponent_id)
+            .fetch_optional(&state.db_pool)
+            .await.unwrap_or(None);
+            
+        let (opp_name, opp_logo) = if let Some(or) = opp_row {
+            (or.try_get::<String, _>("full_name").unwrap_or_default(), or.try_get::<Option<String>, _>("logo_url").ok().flatten().unwrap_or_default())
+        } else {
+            ("Unknown".to_string(), "".to_string())
+        };
+
+        let home_score: i32 = r.try_get("home_score").unwrap_or(0);
+        let away_score: i32 = r.try_get("away_score").unwrap_or(0);
+        
+        let result = if is_home {
+            if home_score > away_score { "W" } else if home_score < away_score { "L" } else { "D" }
+        } else {
+            if away_score > home_score { "W" } else if away_score < home_score { "L" } else { "D" }
+        };
+
+        recent_matches.push(serde_json::json!({
+            "id": r.try_get::<String, _>("external_id").unwrap_or_default(),
+            "date": r.try_get::<chrono::DateTime<chrono::Utc>, _>("start_time").unwrap_or_default().format("%Y-%m-%d").to_string(),
+            "opponent": {
+                "id": opponent_id.to_string(),
+                "name": opp_name,
+                "logo": opp_logo
+            },
+            "isHome": is_home,
+            "score": {
+                "home": home_score,
+                "away": away_score
+            },
+            "result": result,
+            "competition": "NBA"
+        }));
+    }
+
+    // 4. Fetch Upcoming Matches (Scheduled)
+    let upcoming_rows = sqlx::query(
+        "SELECT * FROM fixtures WHERE (home_team_id = $1 OR away_team_id = $1) AND status = 'Scheduled' ORDER BY start_time ASC LIMIT 5"
+    )
+    .bind(team_id)
+    .fetch_all(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    let mut upcoming_matches = Vec::new();
+    for r in upcoming_rows {
+        let home_id: i64 = r.try_get("home_team_id").unwrap_or(0);
+        let away_id: i64 = r.try_get("away_team_id").unwrap_or(0);
+        let is_home = home_id == team_id;
+        let opponent_id = if is_home { away_id } else { home_id };
+        
+        let opp_row = sqlx::query("SELECT full_name, logo_url FROM nba_teams WHERE team_id = $1")
+            .bind(opponent_id)
+            .fetch_optional(&state.db_pool)
+            .await.unwrap_or(None);
+            
+        let (opp_name, opp_logo) = if let Some(or) = opp_row {
+            (or.try_get::<String, _>("full_name").unwrap_or_default(), or.try_get::<Option<String>, _>("logo_url").ok().flatten().unwrap_or_default())
+        } else {
+            ("Unknown".to_string(), "".to_string())
+        };
+
+        upcoming_matches.push(serde_json::json!({
+            "id": r.try_get::<String, _>("external_id").unwrap_or_default(),
+            "date": r.try_get::<chrono::DateTime<chrono::Utc>, _>("start_time").unwrap_or_default().format("%Y-%m-%d").to_string(),
+            "time": r.try_get::<chrono::DateTime<chrono::Utc>, _>("start_time").unwrap_or_default().format("%H:%M").to_string(),
+            "opponent": {
+                "id": opponent_id.to_string(),
+                "name": opp_name,
+                "logo": opp_logo
+            },
+            "isHome": is_home,
+            "competition": "NBA",
+            "venue": r.try_get::<Option<String>, _>("venue").ok().flatten()
+        }));
+    }
+
+    // 5. Calculate Basic Stats
+    let wins: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fixtures WHERE (home_team_id = $1 AND home_score > away_score) OR (away_team_id = $1 AND away_score > home_score)"
+    ).bind(team_id).fetch_one(&state.db_pool).await.unwrap_or(0);
+
+    let losses: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fixtures WHERE (home_team_id = $1 AND home_score < away_score) OR (away_team_id = $1 AND away_score < home_score)"
+    ).bind(team_id).fetch_one(&state.db_pool).await.unwrap_or(0);
+    
+    let stats = serde_json::json!({
+        "teamId": team_id.to_string(),
+        "season": "2024-25",
+        "league": "NBA",
+        "gamesPlayed": wins + losses, // Approximation
+        "wins": wins,
+        "losses": losses,
+        "draws": 0,
+        "points": wins, // Just use wins as points for now
+        "position": 0, // Placeholder
+        "goalsFor": 0,
+        "goalsAgainst": 0,
+        "goalDifference": 0,
+        "homeRecord": {"wins": 0, "losses": 0, "draws": 0},
+        "awayRecord": {"wins": 0, "losses": 0, "draws": 0},
+        "form": [],
+        "averageGoalsPerGame": 0,
+        "averageGoalsConcededPerGame": 0,
+        "cleanSheets": 0,
+        "failedToScore": 0
+    });
+
+    let response = serde_json::json!({
+        "info": team_info,
+        "players": players,
+        "recentMatches": recent_matches,
+        "upcomingMatches": upcoming_matches,
+        "stats": stats
+    });
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(response)))
 }

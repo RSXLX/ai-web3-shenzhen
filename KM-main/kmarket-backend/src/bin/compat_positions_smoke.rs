@@ -40,7 +40,15 @@ async fn main() {
         .expect("count orders");
     if exists.0 == 0 {
         let ord_repo = kmarket_backend::repository::order_repo::OrderRepository::new(state.db_pool.clone());
-        let req = kmarket_backend::repository::order_repo::CreateOrderRequest { order_id: chrono::Utc::now().timestamp_millis(), user_id: user.id, market_id, amount: 10.0, odds: 1.85, option: 0 };
+        let req = kmarket_backend::repository::order_repo::CreateOrderRequest { 
+            order_id: chrono::Utc::now().timestamp_millis(), 
+            user_id: user.id, 
+            market_id, 
+            amount: 10.0, 
+            odds: 1.85, 
+            option: 0,
+            signature: String::new(),
+        };
         let _order = ord_repo.create(req).await.expect("create order");
     }
 

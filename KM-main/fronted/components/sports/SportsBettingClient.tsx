@@ -18,6 +18,10 @@ import { getWalletClient as getEvmWalletClient } from '@/lib/web3';
 import UnifiedConnectModal from '@/components/wallet/UnifiedConnectModal';
 import { useSimpleTranslation } from '@/lib/i18n-simple';
 import { apiClient } from '@/lib/apiClient';
+import { OptimizedLiveOddsChart } from '@/components/sports/OptimizedLiveOddsChart';
+import { Scoreboard } from '@/components/sports/Scoreboard';
+import { TeamDetailsSection } from '@/components/sports/TeamDetailsSection';
+import type { LiveMatch } from '@/components/sports/LiveMatchCard';
 
 interface SportsBettingClientProps {
   fixtureId?: string;
@@ -43,6 +47,7 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
     loadFixtureById,
     bets,
     placeBet,
+    events,
   } = hookData ?? useSportsBetting(fixtureId);
 
   const uw = useUnifiedWallet();
@@ -124,45 +129,54 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
     <div className="text-foreground">
       <div className="container mx-auto px-4 py-8 mt-16">
         {/* Content Grid */}
+        <Scoreboard />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 min-w-0">
-            {(() => {
-              const hasHistory = liveChartData.length > 0;
-              let displayData = hasHistory ? liveChartData : [];
-              if (!hasHistory) {
-                const now = Date.now();
-                displayData = [
-                  { ts: now - 3600000, t: 0, home: matchData.odds.home, away: matchData.odds.away },
-                  { ts: now, t: 1, home: matchData.odds.home, away: matchData.odds.away }
-                ];
-              }
-
-              return (
-                <ProbabilityChart
-                  homeCode={matchData.teams.home.code}
-                  awayCode={matchData.teams.away.code}
-                  data={displayData}
-                  selectedTeam={matchData.wager.selectedTeam}
-                  fixtureId={matchData.matchId}
-                  isLive={isLive || hasHistory}
-                />
-              );
-            })()}
-            
-            <PlayerStatsTable 
-              gameId={matchData.matchId} 
-              homeTeamId={matchData.teams.home.teamId}
-              awayTeamId={matchData.teams.away.teamId}
-              homeTeamName={matchData.teams.home.name}
-              awayTeamName={matchData.teams.away.name}
-              status={isLive ? 'live' : (isFinal ? 'final' : 'pre')}
+            <OptimizedLiveOddsChart
+              homeCode={matchData.teams.home.code}
+              awayCode={matchData.teams.away.code}
+              data={liveChartData}
+              liquidation={matchData.odds.liquidation}
+              selectedTeam={matchData.wager.selectedTeam}
+              events={events}
             />
+            
+            <div className="mt-8">
+              <TeamDetailsSection match={{
+                id: matchData.matchId,
+                sport: 'Basketball',
+                teams: {
+                  home: { 
+                    name: matchData.teams.home.name, 
+                    score: matchData.homeScore,
+                    id: matchData.teams.home.teamId,
+                    code: matchData.teams.home.code
+                  },
+                  away: { 
+                    name: matchData.teams.away.name, 
+                    score: matchData.awayScore, 
+                    id: matchData.teams.away.teamId,
+                    code: matchData.teams.away.code
+                  }
+                },
+                status: {
+                  isLive: isLive,
+                  finished: isFinal,
+                  time: isLive ? 'Live' : (isFinal ? 'Final' : 'Scheduled')
+                },
+                marketUrl: '',
+                liveOdds: {
+                  home: matchData.odds.home,
+                  away: matchData.odds.away
+                }
+              }} />
+            </div>
           </div>
 
           <div className="lg:col-span-1">
           <BetPanel
-              home={{ code: matchData.teams.home.code, name: matchData.teams.home.name, odds: matchData.odds.home }}
-              away={{ code: matchData.teams.away.code, name: matchData.teams.away.name, odds: matchData.odds.away }}
+              home={{ code: matchData.teams.home.code, name: matchData.teams.home.name, odds: matchData.odds.home, logo: matchData.teams.home.logo }}
+              away={{ code: matchData.teams.away.code, name: matchData.teams.away.name, odds: matchData.odds.away, logo: matchData.teams.away.logo }}
               selectedTeam={matchData.wager.selectedTeam}
               amount={matchData.wager.amount}
               multiplier={matchData.wager.multiplier}
@@ -303,6 +317,35 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
                   const { toUserMessage } = await import('@/lib/errors');
                   throw new Error(toUserMessage(json?.code, json?.error));
                 }
+
+                // Short Polling for Async Confirmation
+                let orderData = json.data?.order || {};
+                let currentStatus = orderData.onchain_status || 'PENDING';
+                const orderIdInternal = orderData.id;
+
+                if (orderIdInternal && currentStatus !== 'CONFIRMED') {
+                    const pollInterval = 2000;
+                    const maxAttempts = 15; // 30s
+                    let attempts = 0;
+                    
+                    while (attempts < maxAttempts) {
+                         await new Promise(r => setTimeout(r, pollInterval));
+                         const statusRes = await apiClient.get(`/api/v1/orders/${orderIdInternal}`);
+                         if (statusRes.ok && statusRes.data) {
+                             currentStatus = statusRes.data.onchain_status;
+                             if (currentStatus === 'CONFIRMED' || currentStatus === 'FAILED') break;
+                         }
+                         attempts++;
+                    }
+
+                    if (currentStatus === 'FAILED') {
+                        throw new Error("Transaction failed on-chain. Please check your history.");
+                    }
+                    if (currentStatus !== 'CONFIRMED') {
+                        throw new Error("Order processing timed out. Please check 'My Bets' history.");
+                    }
+                }
+
                 if (successGuardRef.current !== key) {
                   successGuardRef.current = key;
                   setInlineSuccess(true);

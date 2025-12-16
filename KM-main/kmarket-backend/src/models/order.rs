@@ -24,4 +24,6 @@ pub struct Order {
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub signature: Option<String>,
+    pub onchain_status: Option<String>, // Added for Phase 3
 }

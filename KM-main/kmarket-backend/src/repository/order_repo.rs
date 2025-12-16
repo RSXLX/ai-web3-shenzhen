@@ -16,10 +16,10 @@ impl OrderRepository {
         }
         let rec = sqlx::query_as::<_, Order>(
             r#"
-            INSERT INTO orders (order_id, user_id, market_id, amount, odds, option, status)
-            VALUES ($1, $2, $3, $4, $5, $6, 'placed')
+            INSERT INTO orders (order_id, user_id, market_id, amount, odds, option, signature, status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'placed')
             RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                      option, status, version, created_at, updated_at
+                      option, status, version, created_at, updated_at, signature, onchain_status
             "#
         )
         .bind(req.order_id)
@@ -28,6 +28,7 @@ impl OrderRepository {
         .bind(req.amount)
         .bind(req.odds)
         .bind(req.option)
+        .bind(req.signature)
         .fetch_one(&self.db_pool)
         .await
         .map_err(translate_sqlx_error)?;
@@ -44,10 +45,10 @@ impl OrderRepository {
 
         let order = sqlx::query_as::<_, Order>(
             r#"
-            INSERT INTO orders (order_id, user_id, market_id, amount, odds, option, status)
-            VALUES ($1, $2, $3, $4, $5, $6, 'placed')
+            INSERT INTO orders (order_id, user_id, market_id, amount, odds, option, signature, status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'placed')
             RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                      option, status, version, created_at, updated_at
+                      option, status, version, created_at, updated_at, signature, onchain_status
             "#
         )
         .bind(req.order_id)
@@ -56,6 +57,7 @@ impl OrderRepository {
         .bind(req.amount)
         .bind(req.odds)
         .bind(req.option)
+        .bind(req.signature)
         .fetch_one(&mut *tx)
         .await
         .map_err(translate_sqlx_error)?;
@@ -87,10 +89,10 @@ impl OrderRepository {
 
         let order = sqlx::query_as::<_, Order>(
             r#"
-            INSERT INTO orders (order_id, user_id, market_id, amount, odds, option, status)
-            VALUES ($1, $2, $3, $4, $5, $6, 'placed')
+            INSERT INTO orders (order_id, user_id, market_id, amount, odds, option, signature, status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'placed')
             RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                      option, status, version, created_at, updated_at
+                      option, status, version, created_at, updated_at, signature, onchain_status
             "#
         )
         .bind(req.order_id)
@@ -99,6 +101,7 @@ impl OrderRepository {
         .bind(req.amount)
         .bind(req.odds)
         .bind(req.option)
+        .bind(req.signature)
         .fetch_one(&mut *tx)
         .await
         .map_err(|e| {
@@ -136,7 +139,7 @@ impl OrderRepository {
         let rec = sqlx::query_as::<_, Order>(
             r#"
             SELECT id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                   option, status, version, created_at, updated_at
+                   option, status, version, created_at, updated_at, signature, onchain_status
             FROM orders WHERE order_id = $1
             "#
         )
@@ -154,7 +157,7 @@ impl OrderRepository {
             UPDATE orders SET status = $1, version = version + 1
             WHERE id = $2 AND version = $3
             RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                      option, status, version, created_at, updated_at
+                      option, status, version, created_at, updated_at, signature, onchain_status
             "#
         )
         .bind(new_status)
@@ -178,7 +181,7 @@ impl OrderRepository {
                 closed_at = NOW(), close_price = COALESCE($1, close_price), close_pnl = COALESCE($2, close_pnl)
             WHERE id = $3 AND version = $4
             RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                      option, status, version, created_at, updated_at
+                      option, status, version, created_at, updated_at, signature, onchain_status
             "#
         )
         .bind(close_price)
@@ -229,9 +232,9 @@ impl OrderRepository {
                     liquidated_at = NOW(), liquidation_price = COALESCE($1, liquidation_price), close_pnl = COALESCE($2, close_pnl), closed_at = NOW(), liquidation_reason = COALESCE($5, liquidation_reason), close_price = COALESCE($1, close_price)
                 WHERE id = $3 AND version = $4
                 RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                          option, status, version, created_at, updated_at
-                "#
-            )
+                      option, status, version, created_at, updated_at, signature, onchain_status
+            "#
+        )
             .bind(liquidation_price)
             .bind(close_pnl)
             .bind(id)
@@ -248,7 +251,7 @@ impl OrderRepository {
                     close_price = COALESCE($1, close_price), close_pnl = COALESCE($2, close_pnl), closed_at = NOW()
                 WHERE id = $3 AND version = $4
                 RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                          option, status, version, created_at, updated_at
+                          option, status, version, created_at, updated_at, signature, onchain_status
                 "#
             )
             .bind(liquidation_price)
@@ -288,7 +291,7 @@ impl OrderRepository {
         let rows = sqlx::query_as::<_, Order>(
             r#"
             SELECT o.id, o.order_id, o.user_id, o.market_id, o.amount::TEXT as amount, o.odds::TEXT as odds,
-                   o.option, o.status, o.version, o.created_at, o.updated_at
+                   o.option, o.status, o.version, o.created_at, o.updated_at, o.signature, o.onchain_status
             FROM orders o
             JOIN users u ON u.id = o.user_id
             WHERE u.address = $1
@@ -392,7 +395,7 @@ impl OrderRepository {
                 o.created_at AS created_at,
                 o.updated_at AS updated_at,
                 o.closed_at AS closed_at,
-                NULL::TEXT AS transaction_signature,
+                o.signature AS signature,
                 NULL::BIGINT AS block_slot,
                 'pending'::TEXT AS confirmation_status
             FROM orders o
@@ -450,7 +453,7 @@ impl OrderRepository {
             created_at: row.try_get("created_at").unwrap(),
             updated_at: row.try_get("updated_at").unwrap(),
             closed_at: row.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("closed_at").ok().flatten(),
-            transaction_signature: None,
+            transaction_signature: row.try_get::<Option<String>, _>("signature").ok().flatten(),
             block_slot: None,
             confirmation_status: "pending".into(),
         }).collect();
@@ -487,6 +490,7 @@ pub struct CreateOrderRequest {
     pub amount: f64,
     pub odds: f64,
     pub option: i16,
+    pub signature: String,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

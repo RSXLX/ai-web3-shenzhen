@@ -1,5 +1,5 @@
-use sqlx::{PgPool, Row};
-use chrono::{NaiveDate, Utc};
+use sqlx::PgPool;
+use chrono::NaiveDate;
 use crate::models::rewards::{DailyCheckin, Claim};
 
 pub async fn get_daily_checkin_by_address_and_date(

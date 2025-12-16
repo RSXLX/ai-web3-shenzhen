@@ -27,6 +27,9 @@ async fn main() -> std::io::Result<()> {
         .await
         .expect("Failed to initialize AppState");
 
+    // Recover pending orders
+    let _ = onchain::tx_worker::recover_pending_orders(&app_state.db_pool, &app_state.tx_sender).await;
+
     let _ = routes::sports_live::ensure_odds_ticks_table(&app_state).await;
 
     let server_addr = std::env::var("SERVER_ADDR")
@@ -55,6 +58,8 @@ async fn main() -> std::io::Result<()> {
                     actix_web::http::header::AUTHORIZATION,
                     actix_web::http::header::CONTENT_TYPE,
                     actix_web::http::header::ACCEPT,
+                    actix_web::http::header::HeaderName::from_static("x-payment"),
+                    actix_web::http::header::HeaderName::from_static("x-requested-with"),
                 ])
                 .allowed_header(actix_web::http::header::HeaderName::from_static("x-no-401-auto"))
                 .supports_credentials()
@@ -69,6 +74,8 @@ async fn main() -> std::io::Result<()> {
                     actix_web::http::header::AUTHORIZATION,
                     actix_web::http::header::CONTENT_TYPE,
                     actix_web::http::header::ACCEPT,
+                    actix_web::http::header::HeaderName::from_static("x-payment"),
+                    actix_web::http::header::HeaderName::from_static("x-requested-with"),
                 ])
                 .allowed_header(actix_web::http::header::HeaderName::from_static("x-no-401-auto"))
                 .supports_credentials()
@@ -117,6 +124,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/leaderboard/{address}", web::get().to(routes::leaderboard::get_one))
                     .route("/sports/fixtures", web::get().to(routes::sports::get_fixtures))
                     .route("/sports/nba/teams", web::get().to(routes::sports::get_nba_teams))
+                    .route("/sports/teams/{id}", web::get().to(routes::sports::get_team_details))
                     .route("/sports/nba/players", web::get().to(routes::sports::get_nba_players))
                     .route("/sports/live/scores", web::post().to(routes::sports_live::post_scores))
                     .route("/sports/live/odds", web::post().to(routes::sports_live::post_odds))
@@ -126,6 +134,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/sports/live/view", web::get().to(routes::sports_live::view))
                     .route("/sports/live/odds/random", web::get().to(routes::sports_live::get_random_odds))
                     .route("/sports/history/odds", web::get().to(routes::sports_live::get_history_odds))
+            .route("/sports/history/events", web::get().to(routes::sports_live::get_history_events))
                     .route("/odds_ticks/history", web::get().to(routes::sports_live::get_odds_ticks_history))
                     .route("/odds_ticks/latest", web::get().to(routes::sports_live::get_odds_ticks_latest))
                     .route("/sports/live/sim/start", web::post().to(routes::sports_live::sim_start))
@@ -205,6 +214,8 @@ async fn main() -> std::io::Result<()> {
                     // Wallet balances pull from RPC (EVM only)
                     .route("/wallet/balances/pull-evm", web::post().to(routes::wallet_balance::pull_wallet_balances_evm))
                     .route("/wallet/balances/{address}", web::get().to(routes::wallet_balance::get_wallet_balances))
+                    .route("/agent/chat", web::post().to(routes::agent::chat::chat))
+                    .route("/agent/chat/ws", web::get().to(routes::agent::chat_ws::chat_ws))
                     // 兼容输出：前端 database.ts 对齐结构
                     .service(
                         web::scope("/compat")

@@ -51,6 +51,7 @@ pub struct CreateMarketBody {
     pub home_code: Option<i32>,
     pub away_code: Option<i32>,
     pub league: Option<String>,
+    pub api_match_id: Option<i64>,
 }
 
 pub async fn create_market(state: web::Data<AppState>, body: web::Json<CreateMarketBody>) -> Result<HttpResponse> {
@@ -76,6 +77,7 @@ pub async fn create_market(state: web::Data<AppState>, body: web::Json<CreateMar
         home_code: body.home_code,
         away_code: body.away_code,
         league: body.league.clone(),
+        api_match_id: body.api_match_id.clone(),
     }).await.map_err(|e| actix_web::error::ErrorBadRequest(e))?;
     Ok(HttpResponse::Ok().json(ApiResponse::success(created)))
 }
@@ -143,7 +145,58 @@ pub async fn get_market_raw_by_market_id(state: web::Data<AppState>, query: web:
     if limit > 200 { limit = 200; }
 
     let rows = sqlx::query(
-        r#"SELECT row_to_json(m.*) AS obj FROM markets m WHERE market_id = $1 ORDER BY id DESC LIMIT $2"#
+        r#"SELECT 
+            jsonb_build_object(
+                'id', m.id,
+                'market_id', m.market_id,
+                'title', m.title,
+                'description', m.description,
+                'option_a', m.option_a,
+                'option_b', m.option_b,
+                'start_time', m.start_time,
+                'end_time', m.end_time,
+                'status', m.status,
+                'home_name', m.home_name,
+                'away_name', m.away_name,
+                'home_code', m.home_code,
+                'away_code', m.away_code,
+                'home_score', m.home_score,
+                'away_score', m.away_score,
+                'odds_home_bps', m.odds_home_bps,
+                'odds_away_bps', m.odds_away_bps,
+                'live_odds_home_bps', m.live_odds_home_bps,
+                'live_odds_away_bps', m.live_odds_away_bps,
+                'live_odds_updated_at', m.live_odds_updated_at,
+                'period', m.period,
+                'clock_seconds', m.clock_seconds,
+                'sim_started_at', m.sim_started_at,
+                'sim_ends_at', m.sim_ends_at,
+                'updated_at', m.updated_at,
+                'created_at', m.created_at,
+                'version', m.version,
+                'league', m.league,
+                'api_match_id', m.api_match_id,
+                'home_team_id', home_nba.team_id,
+                'away_team_id', away_nba.team_id
+            ) AS obj
+         FROM markets m
+         LEFT JOIN nba_teams home_nba ON (
+            LOWER(m.home_name) = LOWER(home_nba.full_name) OR
+            LOWER(m.home_name) = LOWER(home_nba.city) OR
+            UPPER(CAST(m.home_code AS TEXT)) = UPPER(home_nba.abbreviation) OR
+            LOWER(home_nba.full_name) LIKE '%' || LOWER(m.home_name) || '%' OR
+            LOWER(m.home_name) LIKE '%' || LOWER(home_nba.city) || '%'
+         )
+         LEFT JOIN nba_teams away_nba ON (
+            LOWER(m.away_name) = LOWER(away_nba.full_name) OR
+            LOWER(m.away_name) = LOWER(away_nba.city) OR
+            UPPER(CAST(m.away_code AS TEXT)) = UPPER(away_nba.abbreviation) OR
+            LOWER(away_nba.full_name) LIKE '%' || LOWER(m.away_name) || '%' OR
+            LOWER(m.away_name) LIKE '%' || LOWER(away_nba.city) || '%'
+         )
+         WHERE m.market_id = $1 
+         ORDER BY m.id DESC 
+         LIMIT $2"#
     )
         .bind(market_id)
         .bind(limit)

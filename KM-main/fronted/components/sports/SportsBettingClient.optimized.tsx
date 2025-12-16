@@ -352,8 +352,8 @@ export function SportsBettingClient({ fixtureId, isLiveSignal, onBetSuccess, hoo
               </CardHeader>
               <CardContent>
                 <BetPanel
-                  home={{ code: matchData.teams.home.code, name: matchData.teams.home.name, odds: matchData.odds.home }}
-                  away={{ code: matchData.teams.away.code, name: matchData.teams.away.name, odds: matchData.odds.away }}
+                  home={{ code: matchData.teams.home.code, name: matchData.teams.home.name, odds: matchData.odds.home, logo: matchData.teams.home.logo }}
+                  away={{ code: matchData.teams.away.code, name: matchData.teams.away.name, odds: matchData.odds.away, logo: matchData.teams.away.logo }}
                   selectedTeam={matchData.wager.selectedTeam}
                   amount={matchData.wager.amount}
                   multiplier={matchData.wager.multiplier}

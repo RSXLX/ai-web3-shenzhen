@@ -11,9 +11,19 @@ const CustomLineTooltip = ({ active, payload, label }: any) => {
   const { t } = useSimpleTranslation();
   
   if (active && payload && payload.length) {
+    const dataPoint = payload[0].payload;
+    let timeLabel = `${Math.floor(label)}'`;
+    if (dataPoint.period && dataPoint.period > 0) {
+        const q = dataPoint.period;
+        const clockRaw = dataPoint.clock || 0;
+        const min = Math.floor(clockRaw / 60);
+        const sec = Math.floor(clockRaw % 60);
+        timeLabel = `Q${q} ${String(min).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+    }
+
     return (
       <div className="bg-popover text-popover-foreground p-3 border border-border rounded-md shadow-lg">
-        <p className="font-semibold">{t('sports.odds_live.minute', { minute: Math.floor(label) })}</p>
+        <p className="font-semibold">{timeLabel}</p>
         {payload.map((entry: any, index: number) => (
           <div key={index} className="flex items-center gap-2 mt-1">
             <div 
@@ -32,12 +42,13 @@ const CustomLineTooltip = ({ active, payload, label }: any) => {
 interface LiveOddsChartProps {
   homeCode: string;
   awayCode: string;
-  data: { t: number; ts: number; home: number; away: number }[];
+  data: { t: number; ts: number; home: number; away: number; period?: number; clock?: number }[];
   liquidation: number;
   selectedTeam: 'home' | 'away' | null;
+  events?: { ts: string | number; type: string; details?: any }[];
 }
 
-export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, selectedTeam }: LiveOddsChartProps) {
+export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, selectedTeam, events = [] }: LiveOddsChartProps) {
   const { t } = useSimpleTranslation();
   const homeStroke = '#6A4BFF';
   const awayStroke = '#00E0A8';
@@ -48,14 +59,72 @@ export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, 
   const awayOpacity = selectedTeam ? (selectedTeam === 'away' ? 1 : 0.8) : 1;
 
   const startTs = data.length ? data[0].ts : 0;
-  const endTs = data.length ? data[data.length - 1].ts : 0;
-  const totalMinutes = Math.max(0, Math.floor((endTs - startTs) / 60000));
-
+  
+  // Calculate X based on Match Clock if available, else Wall Clock
   const chartData = useMemo(() => {
-    if (!data.length) return [] as { x: number; home: number; away: number }[];
+    if (!data.length) return [] as { x: number; home: number; away: number; period?: number; clock?: number }[];
     const s = data[0].ts;
-    return data.map(p => ({ x: Math.max(0, (p.ts - s) / 60000), home: p.home, away: p.away }));
+    
+    // Detect if we have match clock data
+    const hasClock = data.some(d => d.period && d.period > 0);
+    
+    return data.map(p => {
+      let x = 0;
+      if (hasClock && p.period && p.period > 0) {
+        // NBA: 12 min quarters. Clock counts DOWN from 720 (or 12:00)
+        // Game Minute = (Period - 1) * 12 + (12 - Clock/60)
+        // Example: Q1 12:00 (720s) -> 0
+        // Example: Q1 00:00 (0s) -> 12
+        // Example: Q2 12:00 -> 12
+        const pIdx = p.period - 1;
+        const clockMin = (p.clock || 0) / 60;
+        x = pIdx * 12 + (12 - clockMin);
+      } else {
+        // Fallback: Wall clock minutes from start
+        x = Math.max(0, (p.ts - s) / 60000);
+      }
+      return { x, home: p.home, away: p.away, period: p.period, clock: p.clock };
+    });
   }, [data]);
+
+  const eventMarkers = useMemo(() => {
+    if (!data.length || !events.length) return [];
+    
+    // Need to align events to the same X axis logic
+    // We assume events mostly have TS, but might not have period/clock unless we enriched them too.
+    // However, we can map event TS to the closest data point TS to get the X.
+    
+    // Sort chartData by TS for binary search or simple lookup
+    const sortedData = [...chartData].sort((a, b) => { // chartData doesn't have TS, need it? 
+       // Actually chartData is derived map. Let's look up by index or approximation.
+       // Better: map data to [ts, x].
+       return 0; // placeholder
+    }); 
+    
+    // Simple approach: Linear interpolation or nearest neighbor based on TS
+    // Since chartData corresponds 1:1 to data (which has TS), we can use data[i].ts
+    
+    return events.map(e => {
+        const eTs = typeof e.ts === 'string' ? new Date(e.ts).getTime() : e.ts;
+        
+        // Find closest data point
+        // This is O(N*M), optimized could be O(M log N)
+        // Given N=500, M=10, it's fine.
+        let closestX = 0;
+        let minDiff = Infinity;
+        
+        data.forEach((d, i) => {
+            const diff = Math.abs(d.ts - eTs);
+            if (diff < minDiff) {
+                minDiff = diff;
+                closestX = chartData[i].x;
+            }
+        });
+        
+        // If diff is too large (> 5 min), maybe don't show? For now show it.
+        return { ...e, x: closestX };
+    });
+  }, [data, events, chartData]);
 
   const lastX = useMemo(() => {
     if (!chartData.length) return 0;
@@ -65,10 +134,20 @@ export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, 
 
   const [yDomainMin, yDomainMax] = useMemo(() => {
     // 计算Y轴范围，确保液化线可见
-    const min = liquidation > 0 ? Math.min(1, liquidation * 0.8) : 1;
-    const max = liquidation > 0 ? Math.max(4, liquidation * 1.2) : 4;
+    let min = liquidation > 0 ? Math.min(1, liquidation * 0.8) : 1;
+    let max = liquidation > 0 ? Math.max(4, liquidation * 1.2) : 4;
+
+    if (data.length) {
+       const allValues = data.flatMap(d => [d.home, d.away]).filter(v => v > 0);
+       if (allValues.length > 0) {
+         const dMin = Math.min(...allValues);
+         const dMax = Math.max(...allValues);
+         if (dMin < min) min = Math.max(1.01, dMin * 0.9);
+         if (dMax > max) max = dMax * 1.1;
+       }
+    }
     return [min, max];
-  }, [liquidation]);
+  }, [liquidation, data]);
 
   const selectedLiquidation = useMemo(() => {
     if (!selectedTeam || !chartData.length) return null as number | null;
@@ -87,8 +166,17 @@ export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, 
   const [xDomain, setXDomain] = useState<[number, number]>([0, 0]);
 
   useEffect(() => {
-    setXDomain([0, Number(lastX.toFixed(2))]);
+    setXDomain([0, Math.max(48, Number(lastX.toFixed(2)))]); // Default to 48m (full game) if live, or strictly lastX
   }, [lastX]);
+
+  const formatXAxis = (v: number) => {
+    // v is minutes. 12m per quarter.
+    const q = Math.floor(v / 12) + 1;
+    const rem = v % 12;
+    // return `Q${q}`;
+    // Or just minutes 12' 24' ...
+    return `${Math.floor(v)}'`;
+  };
 
   return (
     <Card className="w-full min-w-0 border bg-card/50 backdrop-blur-sm shadow-sm">
@@ -96,7 +184,7 @@ export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <CardTitle className="text-lg">{t('sports.odds_live.title')}</CardTitle>
           <Badge variant="secondary" className="text-xs">
-            {t('sports.odds_live.timeHeader', { end: Math.floor(lastX) as any })}
+             {lastX > 0 ? `Q${Math.floor(lastX/12)+1} ${Math.floor(12 - (lastX%12))}:00` : 'Pre-Game'}
           </Badge>
         </div>
       </CardHeader>
@@ -119,8 +207,8 @@ export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, 
                 domain={xDomain}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(v: number) => `${Math.floor(Number(v))}'`}
-                minTickGap={32}
+                tickFormatter={formatXAxis}
+                ticks={[0, 12, 24, 36, 48]}
                 height={40}
                 tick={{ fontSize: 12 }}
               />
@@ -156,6 +244,18 @@ export function OptimizedLiveOddsChart({ homeCode, awayCode, data, liquidation, 
                   />
                 </ReferenceLine>
               ) : null}
+
+              {eventMarkers.map((em, i) => (
+                  <ReferenceLine key={i} x={em.x} stroke="hsl(var(--warning))" strokeDasharray="3 3">
+                     <Label 
+                        value={em.type === 'GOAL' ? '⚽' : (em.type === 'CARD' ? '🟨' : '!')} 
+                        position="top" 
+                        offset={10}
+                        fill="hsl(var(--foreground))"
+                        fontSize={16}
+                     />
+                  </ReferenceLine>
+              ))}
               
               <Line 
                 type="monotone" 

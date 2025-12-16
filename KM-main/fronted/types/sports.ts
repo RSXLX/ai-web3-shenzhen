@@ -4,14 +4,14 @@ export interface TeamInfo {
   name: string;
   shortName: string;
   logo: string;
-  founded: number;
+  founded?: number;
   country: string;
   city: string;
-  stadium: string;
-  capacity: number;
-  coach: string;
+  stadium?: string;
+  capacity?: number;
+  coach?: string;
   website?: string;
-  colors: {
+  colors?: {
     primary: string;
     secondary: string;
   };
@@ -193,4 +193,140 @@ export interface LeagueStanding {
     points: number;
   };
   form: string[];
+}
+
+// NBA 排名数据结构 (来自 leaguestandings)
+export interface NBAStanding {
+  TeamID: number;
+  TeamCity: string;
+  TeamName: string;
+  Conference: string;
+  WINS: number;
+  LOSSES: number;
+  WinPCT: number;
+  PlayoffRank: number;
+  Division: string;
+  HOME: string;
+  ROAD: string;
+  L10: string;
+  CurrentStreak: number;
+  strCurrentStreak: string;
+}
+
+// NBA 球队比赛记录 (来自 teamgamelog)
+export interface NBATeamGameLog {
+  Team_ID: number;
+  Game_ID: string;
+  GAME_DATE: string;
+  MATCHUP: string;
+  WL: string;
+  W: number;
+  L: number;
+  W_PCT: number;
+  MIN: number;
+  PTS: number;
+  FGM: number;
+  FGA: number;
+  FG_PCT: number;
+  FG3M: number;
+  FG3A: number;
+  FG3_PCT: number;
+  FTM: number;
+  FTA: number;
+  FT_PCT: number;
+  OREB: number;
+  DREB: number;
+  REB: number;
+  AST: number;
+  STL: number;
+  BLK: number;
+  TOV: number;
+  PF: number;
+}
+
+// NBA 球队领袖数据
+export interface NBATeamLeader {
+  points: {
+    playerId?: string;
+    playerName?: string;
+    points: number;
+  };
+  rebounds: {
+    playerId?: string;
+    playerName?: string;
+    rebounds: number;
+  };
+  assists: {
+    playerId?: string;
+    playerName?: string;
+    assists: number;
+  };
+}
+
+// NBA 球队统计信息
+export interface NBATeamStats {
+  fieldGoalPct: number;
+  freeThrowPct: number;
+  threePointPct: number;
+  assists: number;
+  rebounds: number;
+  turnovers: number;
+}
+
+// NBA 球队各节得分
+export interface NBATeamQuarters {
+  Q1: number;
+  Q2: number;
+  Q3: number;
+  Q4: number;
+  OT1: number;
+  OT2: number;
+}
+
+// NBA 计分板比赛数据
+export interface NBAScoreboardGame {
+  gameId: string;
+  gameDate?: string;
+  gameStatus: string;
+  gameStatusId: number;
+  gameTimeUTC?: string;
+  gameCode?: string;
+  season?: string;
+  livePeriod: number;
+  livePCTime?: string;
+  arena?: string;
+  broadcast?: {
+    national?: string;
+    home?: string;
+    away?: string;
+  };
+  homeTeam: {
+    teamId?: string;
+    teamName: string;
+    teamCity?: string;
+    teamAbbreviation?: string;
+    score: number;
+    wins: number;
+    losses: number;
+    quarters: NBATeamQuarters;
+    stats: NBATeamStats;
+    leader?: NBATeamLeader;
+  };
+  awayTeam: {
+    teamId?: string;
+    teamName: string;
+    teamCity?: string;
+    teamAbbreviation?: string;
+    score: number;
+    wins: number;
+    losses: number;
+    quarters: NBATeamQuarters;
+    stats: NBATeamStats;
+    leader?: NBATeamLeader;
+  };
+}
+
+export interface NBAScoreboardResponse {
+  games: NBAScoreboardGame[];
+  date: string;
 }

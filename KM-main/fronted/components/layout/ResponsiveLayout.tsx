@@ -56,9 +56,10 @@ export function ResponsiveLayout({ children }: ResponsiveLayoutProps) {
         <div 
           style={{ 
             marginLeft: `${sidebarWidth}px`,
-            marginTop: `${topBarHeight}px`
+            marginTop: `${topBarHeight}px`,
+            minHeight: `calc(100vh - ${topBarHeight}px)`
           }}
-          className="min-h-screen bg-background transition-all duration-300"
+          className="bg-background transition-all duration-300"
         >
           {children || <MainContent sidebarWidth={sidebarWidth} topBarHeight={topBarHeight} />}
         </div>

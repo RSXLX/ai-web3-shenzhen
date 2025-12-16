@@ -8,6 +8,7 @@ import { useUnifiedWallet } from '@/components/wallet/UnifiedWalletProvider';
 import { useSearchParams } from 'next/navigation';
 import { LiveOddsChart } from '@/components/sports/LiveOddsChart';
 import { useSimpleTranslation } from '@/lib/i18n-simple';
+import { TeamDetailsSection } from '@/components/sports/TeamDetailsSection';
 
 type ViewData = {
   ok: boolean;
@@ -238,6 +239,22 @@ export function PostMatchView({ fixtureId, hookData }: { fixtureId?: string; hoo
           )}
         </CardContent>
       </Card>
+
+      {/* Team Details Section */}
+      {hookData?.matchData?.teams && (
+          <TeamDetailsSection match={{
+            id: hookData.matchData.matchId,
+            sport: 'Sports',
+            teams: { 
+              home: { name: hookData.matchData.teams.home.name, code: hookData.matchData.teams.home.code, id: hookData.matchData.teams.home.teamId }, 
+              away: { name: hookData.matchData.teams.away.name, code: hookData.matchData.teams.away.code, id: hookData.matchData.teams.away.teamId } 
+            },
+            status: { isLive: false, finished: true },
+            liveOdds: { home: hookData.matchData.odds.home, away: hookData.matchData.odds.away },
+            marketUrl: '/sports-betting',
+            startTime: hookData.matchData.kickoffAt ? new Date(hookData.matchData.kickoffAt).toISOString() : undefined,
+          } as any} />
+      )}
     </div>
   );
 }

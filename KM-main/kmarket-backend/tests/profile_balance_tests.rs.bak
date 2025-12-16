@@ -10,7 +10,7 @@ mod helpers;
 #[actix_rt::test]
 async fn test_profile_get_put_by_address() {
     let Some(pool) = helpers::maybe_init_test_db().await else { return; };
-    let state = AppState { db_pool: pool.clone(), live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles: Arc::new(RwLock::new(HashMap::new())) };
+    let state = helpers::create_test_app_state(pool.clone());
     let data = web::Data::new(state);
 
     // seed user
@@ -30,7 +30,7 @@ async fn test_profile_get_put_by_address() {
 #[actix_rt::test]
 async fn test_wallet_balance_get() {
     let Some(pool) = helpers::maybe_init_test_db().await else { return; };
-    let state = AppState { db_pool: pool.clone(), live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles: Arc::new(RwLock::new(HashMap::new())) };
+    let state = helpers::create_test_app_state(pool.clone());
     let data = web::Data::new(state);
 
     // seed balances

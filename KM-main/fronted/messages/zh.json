@@ -38,7 +38,8 @@
     "admin": "管理",
     "personalSpace": "个人空间",
     "auth": {
-    "signIn": "登录"
+      "signIn": "登录"
+    }
   },
   "positions": {
     "title": "我的持仓",
@@ -103,79 +104,13 @@
       "4": "已取消",
       "5": "已退款",
       "6": "提前平仓"
-    }
-  },
+    },
     "topbar": {
       "kmark": "KMARK",
       "contractAddress": "合约地址",
       "mintAddress": "铸币地址",
       "copyContract": "复制合约地址",
       "copyMint": "复制铸币地址"
-    }
-  },
-  "positions": {
-    "title": "我的持仓",
-    "subtitle": "查看您的开仓与平仓记录",
-    "connectWallet": "连接钱包后即可查看持仓与交易历史。",
-    "orDebug": "或在地址栏使用参数 <code>?wallet_address=...</code> 进行调试查看。",
-    "stats": {
-      "title": "交易统计",
-      "totalPositions": "总订单数",
-      "openPositions": "持仓中",
-      "closedPositions": "已关闭",
-      "winRate": "胜率",
-      "totalPnL": "总盈亏",
-      "totalVolume": "总成交量",
-      "totalFees": "总手续费",
-      "wonCount": "盈利次数",
-      "lostCount": "亏损次数"
-    },
-    "filter": {
-      "status": "状态筛选",
-      "all": "全部",
-      "open": "持仓中",
-      "closed": "已关闭",
-      "fixtureId": "赛事ID",
-      "placeholder": "可选：输入赛事ID过滤"
-    },
-    "tabs": {
-      "open": "持仓中",
-      "history": "交易历史"
-    },
-    "empty": {
-      "open": "暂无持仓",
-      "history": "暂无交易历史"
-    },
-    "card": {
-      "vs": "vs",
-      "choice": "选择",
-      "betAmount": "下注金额",
-      "leverage": "杠杆倍数",
-      "expectedReturn": "预期收益",
-      "pnl": "盈亏",
-      "homeOdds": "主队赔率",
-      "awayOdds": "客队赔率",
-      "selectedOdds": "所选赔率",
-      "created": "创建时间",
-      "viewTx": "查看交易",
-      "close": "平仓",
-      "confirmClose": "确认平仓",
-      "confirmDesc": "确定要平仓此持仓吗？",
-      "match": "比赛",
-      "currentPnL": "当前盈亏",
-      "closePriceOptional": "平仓价格 (SOL，可选)",
-      "closePricePlaceholder": "留空使用市场价格",
-      "cancel": "取消",
-      "confirm": "确认平仓",
-      "processing": "处理中..."
-    },
-    "status": {
-      "1": "已下注",
-      "2": "已结算(赢)",
-      "3": "已结算(输)",
-      "4": "已取消",
-      "5": "已退款",
-      "6": "提前平仓"
     }
   },
   "social": {
@@ -199,6 +134,25 @@
       "loading": "正在加载市场...",
       "error": "加载失败",
       "empty": "暂无市场数据"
+    },
+    "topic": {
+      "activeMarkets": "个活跃市场",
+      "explore": "点击探索 →"
+    },
+    "category": {
+      "activeMarkets": "{count} 个活跃市场",
+      "viewAll": "查看全部",
+      "inPlayNow": "当前实况"
+    },
+    "category_list": {
+      "error": "加载市场出错",
+      "tryAgain": "重试",
+      "empty": "该分类下暂无市场",
+      "emptyHint": "稍后再来，新的预测市场即将到来！",
+      "count": "{count} 个市场",
+      "filters": { "filter": "筛选", "all": "全部市场", "active": "仅活跃", "resolved": "仅已结算" },
+      "sort": { "sort": "排序", "newest": "最新优先", "popular": "最受欢迎", "ending": "即将结束" },
+      "loadMore": "加载更多市场"
     }
   },
   "auth": {
@@ -245,124 +199,6 @@
     "yes": "是",
     "no": "否"
   },
-  "sports": {
-    "live": "实况进行中",
-    "pre_game": "赛前",
-    "remaining": "剩余 {time}",
-    "oddsLabel": "赔率",
-    "settlement": {
-      "title": "比赛结束 / 结算",
-      "confirm": "确认结算",
-      "retry": "再来一局"
-    },
-    "finalScoreLabel": "最终比分：",
-    "winnerLabel": "赢家：",
-    "finalOddsLabel": "收盘赔率",
-    "totalStakeLabel": "总下注：",
-    "totalReturnedLabel": "总返还：",
-    "netProfitLabel": "净收益：",
-    "claim": {
-      "success": "领取成功",
-      "failed": "领取失败"
-    },
-    "sim": {
-      "starting": "启动中...",
-      "start": "开始模拟"
-    },
-    "post": {
-      "loading": "加载赛后数据...",
-      "title": "比赛结束",
-      "finishedAtLabel": "结束时间：",
-      "winnerLabel": "胜方：",
-      "mySettlementTitle": "我的结算",
-      "connectWalletHint": "请先连接钱包查看结算",
-      "noSettled": "暂无已结算订单",
-      "orderId": "订单",
-      "claim": "领取",
-      "claiming": "领取中...",
-      "reviewTitle": "复盘",
-      "noChart": "暂无可用的赔率走势数据。"
-    }
-  },
-  "admin": {
-    "markets": {
-      "title": "市场管理",
-      "desc": "创建 / 激活 / 结算",
-      "actions": {
-        "generateSimNBA": "生成 NBA 模拟比赛",
-        "create": "新建市场",
-        "createAndBind": "生成并链上绑定",
-        "createAndBindWithWallet": "使用 MetaMask 创建并绑定",
-        "deactivate": "下架",
-        "settleA": "结算A胜",
-        "settleB": "结算B胜"
-      },
-      "filters": {
-        "keyword": "关键词",
-        "keywordPlaceholder": "标题/选项模糊搜索",
-        "status": "状态",
-        "allStatus": "全部状态",
-        "all": "全部",
-        "clear": "清空"
-      },
-      "table": {
-        "id": "ID",
-        "bizId": "业务ID",
-        "title": "标题",
-        "status": "状态",
-        "options": "选项",
-        "oddsBps": "赔率(bps)",
-        "actions": "操作"
-      },
-      "create": {
-        "title": "新建市场",
-        "bizId": "业务ID",
-        "titleLabel": "标题",
-        "optionA": "选项A",
-        "optionB": "选项B",
-        "startTime": "开始时间",
-        "endTime": "结束时间",
-        "status": "状态",
-        "selectStatus": "选择状态",
-        "homeOddsBps": "主队赔率bps",
-        "awayOddsBps": "客队赔率bps"
-      },
-      "onchain": {
-        "title": "链上管理",
-        "createTitle": "创建链上市场",
-        "createBtn": "创建链上市场",
-        "opsTitle": "更新状态 / 结算 / 提取费用",
-        "marketId": "链上市场ID",
-        "settle": "结算",
-        "settleA": "A胜",
-        "settleB": "B胜",
-        "settleDraw": "平局",
-        "updateStatus": "更新状态",
-        "settleBtn": "结算",
-        "withdrawMarketId": "提取费用的市场ID",
-        "withdrawFee": "提取平台费用",
-        "bindTitle": "手动绑定链上市场",
-        "localId": "本地市场ID",
-        "onchainId": "链上 marketId",
-        "contractAddr": "合约地址(可留空使用默认)",
-        "bindBtn": "绑定"
-      },
-      "create_failed": "创建失败",
-      "deactivate_failed": "下架失败",
-      "settle_failed": "结算失败",
-      "onchain_create_failed": "链上创建失败",
-      "onchain_update_failed": "更新状态失败",
-      "onchain_settle_failed": "链上结算失败",
-      "withdraw_fee_failed": "提取平台费用失败",
-      "bind_params_incomplete": "绑定参数不完整",
-      "bind_failed": "绑定失败",
-      "generate_failed": "生成失败",
-      "onchain_create_id_missing": "无法获取新建的链上 marketId，请重试",
-      "metamask_connect_required": "请连接 MetaMask",
-      "contract_paused": "合约已暂停",
-      "not_owner": "当前地址不是合约所有者，无法创建市场"
-    }
-  },
   "bet": {
     "placeBet": "下注",
     "amount": "金额",
@@ -374,119 +210,6 @@
     "insufficientBalance": "余额不足",
     "betPlaced": "下注成功",
     "betFailed": "下注失败"
-  },
-  "topics": {
-    "crypto": "加密货币",
-    "sports": "体育",
-    "politics": "政治",
-    "economy": "经济",
-    "gaming": "游戏",
-    "culture": "文化",
-    "tech": "科技"
-  },
-  "leaderboard": {
-    "title": "排行榜",
-    "rank": "排名",
-    "user": "用户",
-    "points": "积分",
-    "accuracy": "准确率",
-    "totalBets": "总投注"
-  },
-  "earn": {
-    "title": "赚取奖励",
-    "dailyRewards": "每日奖励",
-    "referralBonus": "推荐奖励",
-    "tournamentPrizes": "锦标赛奖金",
-    "stakingRewards": "质押奖励"
-  },
-  "news": {
-    "title": "最新资讯",
-    "description": "获取来自主要来源的最新资讯",
-    "readMore": "阅读更多",
-    "source": "来源"
-  },
-  "rewards": {
-    "dailyCheckinRewards": "每日签到奖励",
-    "dailyCheckinDescription": "每日签到赚取KMARK代币，连续签到获得更多奖励！",
-    "dailyCheckin": "每日签到",
-    "todayReward": "今日奖励",
-    "streakBonus": "连签奖励: {multiplier}倍",
-    "checkedIn": "已签到",
-    "checkInNow": "立即签到",
-    "checkingIn": "签到中...",
-    "processing": "处理中...",
-    "txHash": "交易哈希",
-    "currentStreak": "当前连签",
-    "daysInARow": "天连续签到",
-    "multiplier": "倍数",
-    "baseReward": "基础奖励",
-    "actualReward": "实际奖励",
-    "checkinCalendar": "签到日历",
-    "claimProcessing": "领取处理中...",
-    "claimSucceeded": "领取成功",
-    "alreadyCheckedIn": "今天已经签到过啦",
-    "checkinSuccess": "签到成功",
-    "rewardsTiers": "奖励等级",
-    "days": "天",
-    "bonus": "奖励",
-    "connectEvmWallet": "请连接EVM钱包",
-    "noWalletDetected": "未检测到钱包",
-    "noEvmProvider": "未检测到EVM提供者",
-    "loginFailed": "登录失败",
-    "checkinFailed": "签到失败",
-    "claimFailed": "领取失败",
-    "viewCalendar": "查看签到日历",
-    "viewOnExplorer": "在区块浏览器查看",
-    "switchNetwork": "切换网络",
-    "currentHolding": "当前持有",
-    "calendarTitle": "签到日历",
-    "tiers": "奖励等级",
-    "streak": "连签天数"
-    ,
-    "todayCheckedInStatus": "今日已签到",
-    "todayNotCheckedInStatus": "今日未签到",
-    "keepStreakHint": "继续保持连续签到！",
-    "rememberToCheckinHint": "记得完成今日签到",
-    "checkedTooltip": "已签到: {date}",
-    "networkMismatch": "当前钱包网络与奖励网络不一致，需要切换到 {network}",
-    "waitForSwitch": "等待切换后领取",
-    "connectAndLogin": "连接并登录",
-    "switchToBscTestnet": "切到 BSC 测试网",
-    "processingModalTitle": "正在处理签到...",
-    "processingModalDesc": "请稍候，正在验证您的签到状态",
-    "successTitle": "签到成功！",
-    "alreadyCheckedTitle": "今日已签到",
-    "alreadyCheckedMessage": "今日已签到，请明天再来！",
-    "failTitle": "签到失败",
-    "ok": "确定"
-  }
-  ,
-  "markets": {
-    "subtitle": "探索全部预测市场分类",
-    "grid": {
-      "loading": "正在加载市场...",
-      "error": "加载失败",
-      "empty": "暂无市场数据"
-    },
-    "topic": {
-      "activeMarkets": "个活跃市场",
-      "explore": "点击探索 →"
-    },
-    "category": {
-      "activeMarkets": "{count} 个活跃市场",
-      "viewAll": "查看全部",
-      "inPlayNow": "当前实况"
-    },
-    "category_list": {
-      "error": "加载市场出错",
-      "tryAgain": "重试",
-      "empty": "该分类下暂无市场",
-      "emptyHint": "稍后再来，新的预测市场即将到来！",
-      "count": "{count} 个市场",
-      "filters": { "filter": "筛选", "all": "全部市场", "active": "仅活跃", "resolved": "仅已结算" },
-      "sort": { "sort": "排序", "newest": "最新优先", "popular": "最受欢迎", "ending": "即将结束" },
-      "loadMore": "加载更多市场"
-    }
   },
   "sports": {
     "live": "实况进行中",
@@ -598,7 +321,61 @@
       "lineup": { "title": "主力阵容" },
       "stats": { "title": "赛季统计", "seasonSuffix": "赛季" },
       "matchup": { "title": "对阵信息", "recent": "最近交锋", "upcoming": "即将到来", "home": "主场", "away": "客场" },
-      "vs": "vs"
+      "vs": "vs",
+      "recentGames": "近期比赛",
+      "standings": "联盟排名",
+      "table": {
+        "date": "日期",
+        "matchup": "对阵",
+        "result": "结果",
+        "score": "比分",
+        "rank": "排名",
+        "team": "球队",
+        "wins": "胜",
+        "losses": "负",
+        "pct": "胜率",
+        "streak": "连胜/负",
+        "noGames": "暂无比赛记录",
+        "noStandings": "暂无排名数据"
+      }
+    },
+    "teamInfo": {
+      "founded": "成立年份",
+      "city": "城市",
+      "coach": "主教练",
+      "stadium": "主场场馆",
+      "capacity": "容纳人数",
+      "website": "官方网站",
+      "colors": "球队颜色",
+      "primaryColor": "主色",
+      "secondaryColor": "副色",
+      "division": "赛区"
+    },
+    "playerInfo": {
+      "age": "年龄",
+      "nationality": "国籍",
+      "height": "身高",
+      "weight": "体重",
+      "seasonStats": "本赛季统计",
+      "perGame": "场均数据",
+      "gamesPlayed": "出场",
+      "minutesPlayed": "时间",
+      "goals": "进球",
+      "assists": "助攻",
+      "points": "得分",
+      "rebounds": "篮板",
+      "steals": "抢断",
+      "blocks": "盖帽",
+      "yellowCards": "黄牌",
+      "redCards": "红牌",
+      "touchdowns": "达阵",
+      "yards": "码数",
+      "passCompletion": "传球成功率",
+      "passAttempts": "传球次数",
+      "avgTime": "场均时间",
+      "avgGoals": "场均进球",
+      "avgPoints": "场均得分",
+      "avgAssists": "场均助攻"
     },
     "mybet": {
       "title": "我的预测",
@@ -638,6 +415,59 @@
       "searchPlaceholder": "按标题或队伍搜索",
       "matches": "比赛数：{count}"
     }
+  },
+  "rewards": {
+    "dailyCheckinRewards": "每日签到奖励",
+    "dailyCheckinDescription": "每日签到赚取KMARK代币，连续签到获得更多奖励！",
+    "dailyCheckin": "每日签到",
+    "todayReward": "今日奖励",
+    "streakBonus": "连签奖励: {multiplier}倍",
+    "checkedIn": "已签到",
+    "checkInNow": "立即签到",
+    "checkingIn": "签到中...",
+    "processing": "处理中...",
+    "txHash": "交易哈希",
+    "currentStreak": "当前连签",
+    "daysInARow": "天连续签到",
+    "multiplier": "倍数",
+    "baseReward": "基础奖励",
+    "actualReward": "实际奖励",
+    "checkinCalendar": "签到日历",
+    "claimProcessing": "领取处理中...",
+    "claimSucceeded": "领取成功",
+    "alreadyCheckedIn": "今天已经签到过啦",
+    "checkinSuccess": "签到成功",
+    "rewardsTiers": "奖励等级",
+    "days": "天",
+    "bonus": "奖励",
+    "connectEvmWallet": "请连接EVM钱包",
+    "noWalletDetected": "未检测到钱包",
+    "noEvmProvider": "未检测到EVM提供者",
+    "loginFailed": "登录失败",
+    "checkinFailed": "签到失败",
+    "claimFailed": "领取失败",
+    "viewCalendar": "查看签到日历",
+    "viewOnExplorer": "在区块浏览器查看",
+    "switchNetwork": "切换网络",
+    "currentHolding": "当前持有",
+    "calendarTitle": "签到日历",
+    "tiers": "奖励等级",
+    "streak": "连签天数",
+    "todayCheckedInStatus": "今日已签到",
+    "todayNotCheckedInStatus": "今日未签到",
+    "keepStreakHint": "继续保持连续签到！",
+    "rememberToCheckinHint": "记得完成今日签到",
+    "checkedTooltip": "已签到: {date}",
+    "networkMismatch": "当前钱包网络与奖励网络不一致，需要切换到 {network}",
+    "waitForSwitch": "等待切换后领取",
+    "connectAndLogin": "连接并登录",
+    "switchToBscTestnet": "切到 BSC 测试网",
+    "processingModalTitle": "正在处理签到...",
+    "processingModalDesc": "请稍候，正在验证您的签到状态",
+    "successTitle": "签到成功！",
+    "alreadyCheckedTitle": "今日已签到",
+    "failTitle": "签到失败",
+    "ok": "确定"
   },
   "admin": {
     "markets": {
@@ -883,5 +713,26 @@
       "culture": "电影、音乐、明星、颁奖礼与文化热点",
       "tech": "科技 IPO、产品发布、AI 突破与创新趋势"
     }
+  },
+  "earn": {
+    "title": "赚取奖励",
+    "dailyRewards": "每日奖励",
+    "referralBonus": "推荐奖励",
+    "tournamentPrizes": "锦标赛奖金",
+    "stakingRewards": "质押奖励"
+  },
+  "news": {
+    "title": "最新资讯",
+    "description": "获取来自主要来源的最新资讯",
+    "readMore": "阅读更多",
+    "source": "来源"
+  },
+  "leaderboard": {
+    "title": "排行榜",
+    "rank": "排名",
+    "user": "用户",
+    "points": "积分",
+    "accuracy": "准确率",
+    "totalBets": "总投注"
   }
 }

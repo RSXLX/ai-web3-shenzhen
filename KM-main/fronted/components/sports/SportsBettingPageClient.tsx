@@ -89,9 +89,29 @@ export function SportsBettingPageClient(
           <CardContent>
             <div className="flex justify-center items-center gap-8">
               <div className="text-center">
-                <div className={`w-16 h-16 bg-primary rounded-full flex items-center justify-center mb-2 mx-auto`}>
-                  <span className="text-xl font-bold">{matchData.teams.home.code}</span>
-                </div>
+                {matchData.teams.home.logo ? (
+                  (() => {
+                    const isNbaLogo = matchData.teams.home.logo.includes('cdn.nba.com');
+                    const logoType = isNbaLogo ? 'NBA官方' : 'Mock';
+                    console.log(`[SportsBettingPageClient] 🏀 渲染主队${logoType}logo: ${matchData.teams.home.name} -> ${matchData.teams.home.logo}`);
+                    return (
+                      <img 
+                        src={matchData.teams.home.logo} 
+                        alt={matchData.teams.home.name}
+                        className="w-16 h-16 object-contain mb-2 mx-auto"
+                      />
+                    );
+                  })()
+                ) : (
+                  (() => {
+                    console.log(`[SportsBettingPageClient] ⚠️ 主队无logo，使用代码: ${matchData.teams.home.name} -> ${matchData.teams.home.code}`);
+                    return (
+                      <div className={`w-16 h-16 bg-primary rounded-full flex items-center justify-center mb-2 mx-auto`}>
+                        <span className="text-xl font-bold text-white">{matchData.teams.home.code}</span>
+                      </div>
+                    );
+                  })()
+                )}
                 <p className="text-sm text-muted-foreground">{matchData.teams.home.name}</p>
               </div>
               <Separator orientation="vertical" className="h-12" />
@@ -101,9 +121,29 @@ export function SportsBettingPageClient(
               </div>
               <Separator orientation="vertical" className="h-12" />
               <div className="text-center">
-                <div className={`w-16 h-16 bg-secondary rounded-full flex items-center justify-center mb-2 mx-auto`}>
-                  <span className="text-xl font-bold">{matchData.teams.away.code}</span>
-                </div>
+                {matchData.teams.away.logo ? (
+                  (() => {
+                    const isNbaLogo = matchData.teams.away.logo.includes('cdn.nba.com');
+                    const logoType = isNbaLogo ? 'NBA官方' : 'Mock';
+                    console.log(`[SportsBettingPageClient] 🏀 渲染客队${logoType}logo: ${matchData.teams.away.name} -> ${matchData.teams.away.logo}`);
+                    return (
+                      <img 
+                        src={matchData.teams.away.logo} 
+                        alt={matchData.teams.away.name}
+                        className="w-16 h-16 object-contain mb-2 mx-auto"
+                      />
+                    );
+                  })()
+                ) : (
+                  (() => {
+                    console.log(`[SportsBettingPageClient] ⚠️ 客队无logo，使用代码: ${matchData.teams.away.name} -> ${matchData.teams.away.code}`);
+                    return (
+                      <div className={`w-16 h-16 bg-secondary rounded-full flex items-center justify-center mb-2 mx-auto`}>
+                        <span className="text-xl font-bold text-white">{matchData.teams.away.code}</span>
+                      </div>
+                    );
+                  })()
+                )}
                 <p className="text-sm text-muted-foreground">{matchData.teams.away.name}</p>
               </div>
             </div>
@@ -166,17 +206,7 @@ export function SportsBettingPageClient(
           onBetSuccess={() => setRefreshTrigger(prev => prev + 1)}
         />
       )}
-      {matchData?.teams && (
-        <TeamDetailsSection match={{
-          id: matchData.matchId,
-          sport: 'Sports',
-          teams: { home: { name: matchData.teams.home.name, code: matchData.teams.home.code }, away: { name: matchData.teams.away.name, code: matchData.teams.away.code } },
-            status: { isLive: Boolean(isLive) },
-          liveOdds: { home: matchData.odds.home, away: matchData.odds.away },
-          marketUrl: '/sports-betting',
-          startTime: matchData.kickoffAt ? new Date(matchData.kickoffAt).toISOString() : undefined,
-        } as any} />
-      )}
+
       <MyBet fixtureId={fixtureId} className="mt-4" refreshTrigger={refreshTrigger} />
     </div>
   );

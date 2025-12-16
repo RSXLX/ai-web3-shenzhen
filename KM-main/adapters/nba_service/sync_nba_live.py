@@ -2,10 +2,22 @@ import os
 import time
 import json
 import math
+import logging
 from typing import Any, Dict, List, Tuple
 
 import requests
 from scheduler import adaptive_stream
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler('nba_sync.log'),
+        logging.StreamHandler()  # Also log to console
+    ]
+)
+logger = logging.getLogger(__name__)
 def admin_bind_onchain(internal_id: int, onchain_market_id: int, contract_address: str | None = None) -> Dict[str, Any]:
     u = f"{BASE}/admin/markets/{internal_id}/bind_onchain"
     body = {'onchain_market_id': int(onchain_market_id), 'contract_address': str(contract_address or (SVC_TOKEN or ''))}
@@ -71,6 +83,83 @@ def fetch_scoreboard(source: str | None = None, date: str | None = None) -> Dict
         return sb.get_dict()
     except Exception:
         return {}
+
+
+def fetch_live_odds_nba_api() -> Dict[str, Any]:
+    # Use nba_api Odds endpoint directly
+    try:
+        from nba_api.live.nba.endpoints import Odds
+        odds = Odds()
+        return odds.get_dict()
+    except Exception as e:
+        print(f"Error fetching odds via nba_api: {e}")
+        return {}
+
+
+def extract_odds_nba_api(payload: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
+    out = {}
+    games = payload.get('games') or []
+    for g in games:
+        gid = str(g.get('gameId') or '')
+        if not gid: continue
+        
+        best_home = 0.0
+        best_away = 0.0
+        
+        markets = g.get('markets') or []
+        for m in markets:
+            # We look for Moneyline / 2way (odds_type_id usually 1 or name '2way')
+            if str(m.get('name') or '') == '2way':
+                books = m.get('books') or []
+                # Prefer FanDuel, otherwise use the first book
+                sel = next((b for b in books if str(b.get('name') or '') == 'FanDuel'), None) or (books[0] if books else None)
+                if sel:
+                    outcomes = sel.get('outcomes') or []
+                    h_odd = 0.0
+                    a_odd = 0.0
+                    for o in outcomes:
+                        val = 0.0
+                        try:
+                            val = float(o.get('odds') or 0)
+                        except: pass
+                        
+                        if o.get('type') == 'home':
+                            h_odd = val
+                        elif o.get('type') == 'away':
+                            a_odd = val
+                    
+                    if h_odd > 1.0 and a_odd > 1.0:
+                        best_home = h_odd
+                        best_away = a_odd
+                        break
+            elif m.get('odds_type_id') == 1:  # Fallback to original logic
+                books = m.get('books') or []
+                for b in books:
+                    outcomes = b.get('outcomes') or []
+                    h_odd = 0.0
+                    a_odd = 0.0
+                    for o in outcomes:
+                        val = 0.0
+                        try:
+                            val = float(o.get('odds') or 0)
+                        except: pass
+                        
+                        if o.get('type') == 'home':
+                            h_odd = val
+                        elif o.get('type') == 'away':
+                            a_odd = val
+                    
+                    if h_odd > 1.0 and a_odd > 1.0:
+                        best_home = h_odd
+                        best_away = a_odd
+                        break
+            if best_home > 0:
+                break
+        
+        if best_home > 0 and best_away > 0:
+            out[gid] = {'home': best_home, 'away': best_away}
+            
+    return out
 
 
 def parse_clock_seconds(clock: str | None) -> int:
@@ -330,6 +419,7 @@ def calculate_odds(home_score: int, away_score: int, period: int, clock_seconds:
     return round(h, 2), round(a, 2)
 
 
+# Old CDN-based functions kept for fallback compatibility
 def fetch_live_odds() -> Dict[str, Any]:
     u = "https://cdn.nba.com/static/json/liveData/odds/odds_todaysGames.json"
     return get_json(u)
@@ -381,23 +471,33 @@ def extract_odds(payload: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
 
 
 def run_once(source: str | None, date: str | None, dry: bool = False) -> None:
-    print(f"[config] BASE={BASE} onchain_enabled={(read_env('ONCHAIN_ETH_ENABLED','false')=='true')} contract_set={bool(SVC_TOKEN)}")
-    print(f"Fetching scoreboard... source={source} date={date}")
+    logger.info(f"[config] BASE={BASE} onchain_enabled={(read_env('ONCHAIN_ETH_ENABLED','false')=='true')} contract_set={bool(SVC_TOKEN)}")
+    logger.info(f"Fetching scoreboard... source={source} date={date}")
     raw = fetch_scoreboard(source, date)
     games = extract_games(raw)
-    print(f"Found {len(games)} games.")
+    logger.info(f"Found {len(games)} games.")
     
-    # Fetch real odds
+    # Fetch real odds using nba_api Odds endpoint as primary source
     odds_map = {}
     try:
-        print("Fetching live odds...")
-        raw_odds = fetch_live_odds()
-        odds_map = extract_odds(raw_odds)
-        print(f"Found odds for {len(odds_map)} games.")
+        logger.info("Fetching live odds via nba_api Odds endpoint...")
+        raw_odds_nba_api = fetch_live_odds_nba_api()
+        odds_map = extract_odds_nba_api(raw_odds_nba_api)
+        logger.info(f"Found odds for {len(odds_map)} games via nba_api.")
     except Exception as e:
-        print(f"Failed to fetch odds: {e}")
+        logger.warning(f"Failed to fetch odds via nba_api: {e}, falling back to CDN...")
+        # Fallback to CDN
+        try:
+            logger.info("Fetching live odds via CDN...")
+            raw_odds = fetch_live_odds()
+            odds_map = extract_odds(raw_odds)
+            logger.info(f"Found odds for {len(odds_map)} games via CDN.")
+        except Exception as e2:
+            logger.error(f"Failed to fetch odds via CDN: {e2}")
+            odds_map = {}
     
-    for g in games:
+    logger.info(f"Processing {len(games)} games...")
+    for idx, g in enumerate(games, 1):
         gid = str(g['gameId'])
         home = str(g['homeName'])
         away = str(g['awayName'])
@@ -415,6 +515,8 @@ def run_once(source: str | None, date: str | None, dry: bool = False) -> None:
         # Refine status based on game state if not explicitly settled
         if status == 'pending' and period >= 1 and (home_score > 0 or away_score > 0):
              status = 'active'
+             
+        logger.debug(f"Processing game {idx}/{len(games)}: {home} vs {away} (ID: {gid}, Status: {status})")
              
         create_payload = {
             'market_id': mid_num,
@@ -441,29 +543,40 @@ def run_once(source: str | None, date: str | None, dry: bool = False) -> None:
         if real_odds:
             home_odd = real_odds['home']
             away_odd = real_odds['away']
-            if not dry:
-                print(f"Using REAL odds for {gid}: H {home_odd} A {away_odd}")
-        
-        if dry:
-            print('DRY create/update', gid, create_payload)
-            print(f"DRY odds: Home {home_odd} Away {away_odd}")
+            logger.debug(f"Found odds for {gid}: H {home_odd} A {away_odd}")
         else:
+            logger.debug(f"No odds found for {gid}")
+            
+        if not dry:
+            logger.debug(f"Odds for {gid}: Home={home_odd}, Away={away_odd}")
+        else:
+            logger.info(f'DRY create/update {gid} - {home} vs {away}')
+            logger.info(f"DRY odds: Home {home_odd} Away {away_odd}")
+            
+        # Update the market in the database
+        try:
             internal_id = get_market_internal_id(mid_str)
             if internal_id == 0:
-                print(f"Creating market {mid_str}...")
-                _ = create_market_public(create_payload)
+                logger.info(f"Creating new market for {home} vs {away} (ID: {mid_str})")
+                result = create_market_public(create_payload)
+                logger.debug(f"Market creation result: {result}")
                 internal_id = get_market_internal_id(mid_str)
                 if internal_id > 0:
                     update_status_retry(mid_str, internal_id, status)
+                    logger.info(f"Created market {mid_str} with internal ID {internal_id}")
+                else:
+                    logger.warning(f"Failed to create market {mid_str}, internal_id still 0")
             else:
+                logger.debug(f"Market {mid_str} already exists with internal ID {internal_id}, updating status to {status}")
                 update_status_retry(mid_str, internal_id, status)
+                
             # On-chain create & bind if not bound
             try:
                 info = get_market_info(mid_str)
                 addr = str((info.get('market_address') or info.get('contract_address') or '')).strip()
                 enabled = (read_env('ONCHAIN_ETH_ENABLED','false') == 'true')
                 token_set = bool(SVC_TOKEN)
-                print(f"[onchain.sync.conditions] internal_id={internal_id} market_id={mid_str} addr_set={bool(addr)} enabled={enabled} token_set={token_set}")
+                logger.debug(f"[onchain.sync.conditions] internal_id={internal_id} market_id={mid_str} addr_set={bool(addr)} enabled={enabled} token_set={token_set}")
                 if (not addr) and enabled and token_set:
                     st = int(__import__('datetime').datetime.utcnow().timestamp())
                     et = st + 3 * 3600
@@ -477,11 +590,11 @@ def run_once(source: str | None, date: str | None, dry: bool = False) -> None:
                         'end_time': et
                     }
                     masked = (SVC_TOKEN[:6] + '...' + SVC_TOKEN[-4:]) if isinstance(SVC_TOKEN, str) and len(SVC_TOKEN) >= 10 else 'set'
-                    print(f"[onchain.create] start url={u} token={masked} title='{body['title']}' st={st} et={et}")
+                    logger.info(f"[onchain.create] start url={u} token={masked} title='{body['title']}' st={st} et={et}")
                     hs = {'content-type': 'application/json', 'X-Service-Token': SVC_TOKEN}
                     rc = requests.post(u, data=json.dumps(body), headers=hs, timeout=25)
                     body_c = (rc.json() if 'application/json' in (rc.headers.get('content-type') or '') else rc.text)
-                    print(f"[onchain.create] status={rc.status_code} ok={rc.ok} body={body_c}")
+                    logger.info(f"[onchain.create] status={rc.status_code} ok={rc.ok} body={body_c}")
                     on_id = None
                     try:
                         if isinstance(body_c, dict):
@@ -495,55 +608,75 @@ def run_once(source: str | None, date: str | None, dry: bool = False) -> None:
                         if ADMIN: hsa['authorization'] = f"Bearer {ADMIN}"
                         rca = requests.post(ua, data=json.dumps(body), headers=hsa, timeout=25)
                         body_a = (rca.json() if 'application/json' in (rca.headers.get('content-type') or '') else rca.text)
-                        print(f"[onchain.create.admin] status={rca.status_code} ok={rca.ok} body={body_a}")
+                        logger.info(f"[onchain.create.admin] status={rca.status_code} ok={rca.ok} body={body_a}")
                         if isinstance(body_a, dict):
                             da = body_a.get('data') or body_a
                             on_id = da.get('marketId') or da.get('market_id')
                     if on_id and internal_id > 0:
-                        print(f"[onchain.bind.admin] internal_id={internal_id} onchain_market_id={on_id}")
+                        logger.info(f"[onchain.bind.admin] internal_id={internal_id} onchain_market_id={on_id}")
                         rb = admin_bind_onchain(int(internal_id), int(on_id), SVC_TOKEN)
-                        print(f"[onchain.bind.admin] resp ok={rb.get('ok')} status={rb.get('status')} body={rb.get('body')}")
+                        logger.info(f"[onchain.bind.admin] resp ok={rb.get('ok')} status={rb.get('status')} body={rb.get('body')}")
                     elif not on_id:
-                        print("[onchain.bind.admin] skip: onchain marketId missing")
+                        logger.info("[onchain.bind.admin] skip: onchain marketId missing")
                 elif not addr:
                     reason = []
                     if not enabled: reason.append('ONCHAIN_ETH_ENABLED=false')
                     if not token_set: reason.append('CONTRACT_ADDRESS missing')
-                    print(f"[onchain.create.skip] reason={' & '.join(reason)}")
+                    logger.info(f"[onchain.create.skip] reason={' & '.join(reason)}")
             except Exception as e:
-                print(f"[onchain.sync] error={e}")
+                logger.error(f"[onchain.sync] error for game {gid}: {e}")
+                
+            # Process live game updates
             if status == 'active':
-                print(f"Live game {mid_str}: {home_score}-{away_score}, Period {period}, Clock {clock}s")
-                push_scores_delta(mid_str, home_score, away_score)
+                logger.info(f"Live game {mid_str}: {home} {home_score} vs {away_score} {away} - Period {period}, Clock {clock}s")
+                score_result = push_scores_delta(mid_str, home_score, away_score)
+                logger.debug(f"Score push result for {mid_str}: {score_result}")
+                
                 if home_odd is not None and away_odd is not None:
-                    print(f"Pushing odds: Home {home_odd} Away {away_odd}")
-                    post_odds(mid_str, home_odd, away_odd)
-                elif status == 'settled':
-                    try:
-                        import datetime as dt
-                        end_iso = dt.datetime.now(dt.timezone.utc).isoformat()
-                        update_status_retry(mid_str, internal_id, 'settled', end_iso)
-                    except Exception as e:
-                        print(f"End time update failed for {mid_str}: {e}")
-                elif status == 'settled':
-                    print(f"Final game {mid_str}: {home_score}-{away_score}, pushing finish")
-                    push_finish(mid_str, home_score, away_score)
+                    logger.info(f"Pushing odds for {mid_str}: Home {home_odd} Away {away_odd}")
+                    odds_result = post_odds(mid_str, home_odd, away_odd)
+                    logger.debug(f"Odds push result for {mid_str}: {odds_result}")
+                else:
+                    logger.info(f"No valid odds for {mid_str}, skipping odds push (home_odd={home_odd}, away_odd={away_odd})")
+            elif status == 'settled':
+                logger.info(f"Final game {mid_str}: {home_score}-{away_score}, pushing finish and settlement")
+                finish_result = push_finish(mid_str, home_score, away_score)
+                logger.debug(f"Finish push result for {mid_str}: {finish_result}")
+                try:
+                    import datetime as dt
+                    end_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+                    update_status_retry(mid_str, internal_id, 'settled', end_iso)
+                    logger.info(f"Settled game {mid_str} in database")
+                except Exception as e:
+                    logger.error(f"End time update failed for {mid_str}: {e}")
+            else:
+                logger.debug(f"Game {mid_str} status {status} - no special processing needed")
+                
+        except Exception as e:
+            logger.error(f"Error processing game {gid} ({home} vs {away}): {e}")
+            
+    logger.info(f"Completed processing {len(games)} games in this cycle")
     try:
-        print(f"[env.used] {sorted(list(ENV_USED))}")
+        logger.info(f"[env.used] {sorted(list(ENV_USED))}")
     except Exception:
-        pass
+        logger.warning("Could not log environment variables usage")
+        
 
 
 def run_stream(interval: int = 10, source: str | None = None, date: str | None = None, adaptive: bool = True, dry: bool = False):
     if adaptive:
+        logger.info("Starting NBA live sync stream with adaptive scheduling...")
         adaptive_stream(lambda: run_once(source, date, dry), source, date)
         return
-    print(f"Starting NBA live sync stream (interval={interval}s)...")
+    logger.info(f"Starting NBA live sync stream (interval={interval}s)...")
     while True:
         try:
+            logger.debug("Starting run_once cycle...")
             run_once(source, date, dry)
+            logger.debug("Completed run_once cycle, sleeping...")
         except Exception as e:
-            print(f"Error in run_once: {e}")
+            logger.error(f"Error in run_once: {e}")
+        logger.debug(f"Sleeping for {interval} seconds before next cycle...")
         time.sleep(interval)
 
 

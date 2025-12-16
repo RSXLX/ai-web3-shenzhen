@@ -37,19 +37,17 @@ function useFixturesSource(statusTab: 'ALL' | 'LIVE' | 'PRE' | 'FINAL', sportFil
   const [matches, setMatches] = useState<LiveMatch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const pendingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
 
   const load = async () => {
-    if (pendingRef.current) return;
+    // 取消上一轮未完成请求，确保最新响应不被旧响应覆盖
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seqLocal = ++seqRef.current;
+
     try {
-      pendingRef.current = true;
-      // 取消上一轮未完成请求，确保最新响应不被旧响应覆盖
-      if (abortRef.current) abortRef.current.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      const seqLocal = ++seqRef.current;
       setLoading(true);
       const status = statusTab === 'ALL' ? undefined : statusTab.toLowerCase();
       const sport = sportFilter !== 'ALL' ? sportFilter : undefined;
@@ -58,15 +56,23 @@ function useFixturesSource(statusTab: 'ALL' | 'LIVE' | 'PRE' | 'FINAL', sportFil
       // 仅在仍为最新请求且未被取消时更新列表
       if (seqLocal === seqRef.current && !controller.signal.aborted) {
         setMatches(mm);
+        setError(null);
       }
-      setError(null);
     } catch (e: any) {
-      console.warn('[EventsQuickBar] load fixtures failed:', e);
-      const msg = (e?.name === 'AbortError' || e?.message === 'Timeout') ? '网络超时，请稍后重试' : (e?.message || '加载失败');
-      setError(msg);
+      // 忽略手动取消（非超时导致的 AbortError）
+      if (e?.name === 'AbortError' && e?.message !== 'Timeout') return;
+
+      // 只有最新请求的错误才显示
+      if (seqLocal === seqRef.current) {
+        console.warn('[EventsQuickBar] load fixtures failed:', e);
+        const msg = (e?.message === 'Timeout') ? '网络超时，请稍后重试' : (e?.message || '加载失败');
+        setError(msg);
+      }
     } finally {
-      setLoading(false);
-      pendingRef.current = false;
+      // 只有当这是最新请求时才关闭 loading
+      if (seqLocal === seqRef.current) {
+        setLoading(false);
+      }
     }
   };
 

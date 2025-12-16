@@ -17,7 +17,7 @@ impl MarketRepository {
         let rows = sqlx::query(
             r#"
             SELECT id, market_id, title, description, option_a, option_b,
-                   start_time, end_time, status::TEXT AS status_text, winning_option, version,
+                   api_match_id, start_time, end_time, status::TEXT AS status_text, winning_option, version,
                    created_at, updated_at
             FROM markets
             WHERE status = 'active' AND end_time > NOW()
@@ -41,6 +41,7 @@ impl MarketRepository {
                 description: row.try_get("description").ok(),
                 option_a: row.try_get("option_a").unwrap_or_default(),
                 option_b: row.try_get("option_b").unwrap_or_default(),
+                api_match_id: row.try_get("api_match_id").ok(),
                 start_time: row.try_get("start_time").unwrap(),
                 end_time: row.try_get("end_time").unwrap(),
                 status,
@@ -59,7 +60,7 @@ impl MarketRepository {
         let row = sqlx::query(
             r#"
             SELECT id, market_id, title, description, option_a, option_b,
-                   start_time, end_time, status::TEXT AS status_text, winning_option, version,
+                   api_match_id, start_time, end_time, status::TEXT AS status_text, winning_option, version,
                    created_at, updated_at
             FROM markets
             WHERE market_id = $1
@@ -79,6 +80,7 @@ impl MarketRepository {
                 description: row.try_get("description").ok(),
                 option_a: row.try_get("option_a").unwrap_or_default(),
                 option_b: row.try_get("option_b").unwrap_or_default(),
+                api_match_id: row.try_get("api_match_id").ok(),
                 start_time: row.try_get("start_time").unwrap(),
                 end_time: row.try_get("end_time").unwrap(),
                 status,
@@ -122,10 +124,10 @@ impl MarketRepository {
         if m.market_id <= 0 || m.title.trim().is_empty() { return Err(DataAccessError::InvalidArgument("market fields".into())); }
         let rec = sqlx::query(
             r#"
-            INSERT INTO markets (market_id, title, description, option_a, option_b, start_time, end_time, status, home_name, away_name, home_code, away_code, league)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9, $10, $11, $12)
+            INSERT INTO markets (market_id, title, description, option_a, option_b, start_time, end_time, status, home_name, away_name, home_code, away_code, league, api_match_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9, $10, $11, $12, $13)
             RETURNING id, market_id, title, description, option_a, option_b,
-                      start_time, end_time, status::TEXT AS status_text, winning_option, version,
+                      api_match_id, start_time, end_time, status::TEXT AS status_text, winning_option, version,
                       created_at, updated_at
             "#
         )
@@ -141,6 +143,7 @@ impl MarketRepository {
         .bind(m.home_code)
         .bind(m.away_code)
         .bind(m.league)
+        .bind(m.api_match_id)
         .fetch_one(&self.db_pool)
         .await
         .map_err(translate_sqlx_error)?;
@@ -154,6 +157,7 @@ impl MarketRepository {
             description: rec.try_get("description").ok(),
             option_a: rec.try_get("option_a").unwrap_or_default(),
             option_b: rec.try_get("option_b").unwrap_or_default(),
+            api_match_id: rec.try_get("api_match_id").ok(),
             start_time: rec.try_get("start_time").unwrap(),
             end_time: rec.try_get("end_time").unwrap(),
             status,
@@ -183,7 +187,7 @@ impl MarketRepository {
                 periods = COALESCE($12, periods)
             WHERE id = $2 AND version = $3
             RETURNING id, market_id, title, description, option_a, option_b,
-                      start_time, end_time, status::TEXT AS status_text, winning_option, version,
+                      api_match_id, start_time, end_time, status::TEXT AS status_text, winning_option, version,
                       created_at, updated_at
             "#
         )
@@ -213,6 +217,7 @@ impl MarketRepository {
             description: rec.try_get("description").ok(),
             option_a: rec.try_get("option_a").unwrap_or_default(),
             option_b: rec.try_get("option_b").unwrap_or_default(),
+            api_match_id: rec.try_get("api_match_id").ok(),
             start_time: rec.try_get("start_time").unwrap(),
             end_time: rec.try_get("end_time").unwrap(),
             status,
@@ -310,4 +315,5 @@ pub struct CreateMarketRequest {
     pub home_code: Option<i32>,
     pub away_code: Option<i32>,
     pub league: Option<String>,
+    pub api_match_id: Option<i64>,
 }

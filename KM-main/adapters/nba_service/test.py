@@ -6,5 +6,5 @@ games = scoreboard.ScoreBoard()
 # json
 print(games.get_json())
 
-# dictionary
-print(games.get_dict())
+# # # dictionary
+# print(games.get_dict())

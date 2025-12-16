@@ -8,6 +8,7 @@ export interface Team {
   code: string;
   name: string;
   teamId?: number;
+  logo?: string;
 }
 
 export interface SportsOdds {
@@ -36,7 +37,13 @@ export interface BetRecord {
 }
 
 export interface LivePoint { t: number; ts: number; home: number; away: number; }
-export interface MatchEvent { ts: number; type: string }
+export interface MatchEvent {
+  ts: string | number;
+  type: string;
+  homeScore?: number;
+  awayScore?: number;
+  details?: any;
+}
 
 export interface MatchData {
   matchId: string;
@@ -65,38 +72,7 @@ export function useSportsBetting(initialId?: string) {
   };
   const oddsOscRef = useRef<{ phase: number; ampBase: number; carry: number }>({ phase: 0, ampBase: 0.09, carry: 0 });
   const mockOddsMode = (process.env.NEXT_PUBLIC_USE_ODDS_MOCK ?? 'false').toLowerCase() === 'true';
-  const computeLiveOddsFromScore = ({ home, away, remainRatio, last, jumpSign }: { home: number; away: number; remainRatio: number; last: { home: number; away: number }; jumpSign?: number }): { home: number; away: number } => {
-    const d = toNumber(home, 0) - toNumber(away, 0);
-    const gamma = cfg.gamma;
-    const eps = 0.02;
-    let p = 1 / (1 + Math.exp(-gamma * d));
-    const t = Math.min(1, Math.max(0, remainRatio));
-    const pow = Math.max(0.001, 1 - t);
-    const num = Math.pow(p, pow);
-    const den = num + Math.pow(1 - p, pow);
-    p = Math.min(1 - eps, Math.max(eps, num / den));
-    if (jumpSign) p = Math.min(1 - eps, Math.max(eps, p + cfg.jump * Math.sign(jumpSign)));
-    const sigma = cfg.noise * (0.4 + 0.6 * (1 - t));
-    const noise = (Math.random() - 0.5) * 2 * sigma;
-    const scoreGap = Math.abs(toNumber(home, 0) - toNumber(away, 0));
-    const amp = oddsOscRef.current.ampBase * (0.5 + 0.5 * Math.exp(-0.6 * scoreGap));
-    oddsOscRef.current.phase += 0.6 + Math.random() * 0.8;
-    const osc = amp * Math.sin(oddsOscRef.current.phase);
-    const carryBias = oddsOscRef.current.carry;
-    oddsOscRef.current.carry = 0.6 * carryBias + 0.4 * ((jumpSign ? Math.sign(jumpSign) : 0) * 0.06);
-    let qHome = Math.min(1 - eps, Math.max(eps, p + noise + osc + oddsOscRef.current.carry));
-    let qAway = 1 - qHome;
-    const v = cfg.vigorish;
-    let h = Math.min(6.0, Math.max(1.2, v / qHome));
-    let a = Math.min(6.0, Math.max(1.2, v / qAway));
-    if (last && last.home && last.away) {
-      h = cfg.alpha * h + (1 - cfg.alpha) * last.home;
-      a = cfg.alpha * a + (1 - cfg.alpha) * last.away;
-    }
-    h = Number(h.toFixed(2));
-    a = Number(a.toFixed(2));
-    return { home: h, away: a };
-  };
+
   const normalizeId = (id: string): string => {
     try { id = decodeURIComponent(String(id)); } catch (e) {}
     const cut = String(id).split('?')[0].split('&')[0];
@@ -178,9 +154,18 @@ export function useSportsBetting(initialId?: string) {
   const [settlement, setSettlement] = useState<SettlementResult>(null);
   const finalOddsRef = useRef<{ home: number; away: number }>({ home: 0, away: 0 });
 
-  const abbr = (name: string) => {
-    const letters = name.split(/\s+/).map(w => w[0] || '').join('').toUpperCase();
-    return letters.slice(0, 3) || name.slice(0, 3).toUpperCase();
+  // 获取NBA球队的team_id作为code，确保使用有效的球队ID
+  const getTeamCode = (teamInfo: any) => {
+    const teamId = teamInfo?.team_id || teamInfo?.teamId || '';
+    console.log(`[getTeamCode] 提取team_id: ${teamId} (from team: ${teamInfo?.fullName || teamInfo?.full_name || 'unknown'})`);
+    // 直接返回NBA球队表中的team_id，这是API返回的真实球队标识符
+    return String(teamId);
+  };
+
+  // 生成NBA官方logo URL
+  const getNbaLogoUrl = (teamId: number | string | undefined) => {
+    if (!teamId) return undefined;
+    return `https://cdn.nba.com/logos/nba/${teamId}/global/L/logo.svg`;
   };
 
   // 移除本地随机模拟，数据仅来自后端 fixtures 与 SSE
@@ -275,23 +260,115 @@ export function useSportsBetting(initialId?: string) {
       try { console.log('[markets/raw:init]', { fixtureId, status: row?.status, homeScore: row?.home_score, awayScore: row?.away_score, odds: { home: homeOdds, away: awayOdds }, simEndsAt: row?.sim_ends_at }); } catch (e) {}
       
       const findTeam = (name: string, code?: number | string) => {
-        if (code && Number(code) > 0) {
-          const byId = nbaTeamsRef.current.find(t => t.team_id === Number(code) || t.teamId === Number(code));
-          if (byId) return byId;
+        console.log(`[findTeam] 查找球队: name="${name}", code="${code}"`);
+        
+        // 1. 优先使用code（球队缩写）进行精确匹配
+        if (code && typeof code === 'string') {
+          const upperCode = code.toUpperCase().trim();
+          console.log(`[findTeam] 尝试通过缩写匹配: "${upperCode}"`);
+          const byAbbr = nbaTeamsRef.current.find(t => {
+            const teamAbbr = (t.abbreviation || '').toUpperCase().trim();
+            return teamAbbr === upperCode;
+          });
+          if (byAbbr) {
+            console.log(`[findTeam] 缩写匹配成功: ${byAbbr.fullName || byAbbr.full_name} (team_id: ${byAbbr.team_id})`);
+            return byAbbr;
+          } else {
+            console.log(`[findTeam] 缩写匹配失败: "${upperCode}"`);
+          }
         }
-        if (!name) return undefined;
-        const lower = name.toLowerCase();
-        return nbaTeamsRef.current.find(t => 
-          (t.fullName || t.full_name || '').toLowerCase() === lower || 
-          (t.abbreviation || '').toLowerCase() === lower ||
-          (t.city || '').toLowerCase() === lower ||
-          (t.nickname || '').toLowerCase() === lower
-        );
+        
+        // 2. 如果code是数字，尝试通过team_id匹配
+        if (code && Number(code) > 0) {
+          console.log(`[findTeam] 尝试通过数字ID匹配: ${code}`);
+          const byId = nbaTeamsRef.current.find(t => t.team_id === Number(code) || t.teamId === Number(code));
+          if (byId) {
+            console.log(`[findTeam] 数字ID匹配成功: ${byId.fullName || byId.full_name} (team_id: ${byId.team_id})`);
+            return byId;
+          } else {
+            console.log(`[findTeam] 数字ID匹配失败: ${code}`);
+          }
+        }
+        
+        // 3. 如果code匹配失败，使用name进行匹配（保持原有逻辑）
+        if (!name) {
+          console.log(`[findTeam] 没有名称，返回undefined`);
+          return undefined;
+        }
+        const lower = name.toLowerCase().trim();
+        console.log(`[findTeam] 尝试通过名称匹配: "${lower}"`);
+        const byName = nbaTeamsRef.current.find(t => {
+          const fn = (t.fullName || t.full_name || '').toLowerCase();
+          const abbr = (t.abbreviation || '').toLowerCase();
+          const city = (t.city || '').toLowerCase();
+          // Exact match
+          if (fn === lower || abbr === lower || city === lower) return true;
+          // Partial match (nickname usually at the end)
+          if (fn.endsWith(' ' + lower)) return true;
+          // Loose includes for other cases
+          if (fn.includes(lower)) return true;
+          return false;
+        });
+        if (byName) {
+          console.log(`[findTeam] 名称匹配成功: ${byName.fullName || byName.full_name} (team_id: ${byName.team_id})`);
+        } else {
+          console.log(`[findTeam] 名称匹配失败: "${lower}"`);
+        }
+        return byName;
       };
       const homeName = String(row.home_name ?? 'Home');
       const awayName = String(row.away_name ?? 'Away');
-      const homeTeamInfo = findTeam(homeName, row.home_code);
-      const awayTeamInfo = findTeam(awayName, row.away_code);
+      
+      // 直接使用后端返回的team_id
+      const homeTeamId = row.home_team_id || row.homeTeamId;
+      const awayTeamId = row.away_team_id || row.awayTeamId;
+      
+      console.log(`[loadFixtureById] 处理球队数据:`, {
+        home: { name: homeName, teamId: homeTeamId, code: row.home_code },
+        away: { name: awayName, teamId: awayTeamId, code: row.away_code }
+      });
+      
+      // 如果有真实的team_id，直接使用；否则才去查找
+      const homeTeamInfo = homeTeamId ? { team_id: homeTeamId } : findTeam(homeName, row.home_code);
+      const awayTeamInfo = awayTeamId ? { team_id: awayTeamId } : findTeam(awayName, row.away_code);
+      
+      const homeCode = getTeamCode(homeTeamInfo);
+      const awayCode = getTeamCode(awayTeamInfo);
+      
+      // 获取logo信息 - 优先使用NBA官方logo，回退到mock数据
+      const { mockTeamsAPI } = await import('@/lib/sports/mockTeamsAPI');
+      const homeMockTeam = mockTeamsAPI.getTeamById(homeCode) || mockTeamsAPI.searchTeams(homeName)[0];
+      const awayMockTeam = mockTeamsAPI.getTeamById(awayCode) || mockTeamsAPI.searchTeams(awayName)[0];
+      
+      // 生成NBA官方logo URL
+      const homeNbaLogo = getNbaLogoUrl(homeTeamId || homeTeamInfo?.teamId || homeTeamInfo?.team_id);
+      const awayNbaLogo = getNbaLogoUrl(awayTeamId || awayTeamInfo?.teamId || awayTeamInfo?.team_id);
+      
+      // 优先使用NBA官方logo，回退到mock数据
+      const homeLogo = homeNbaLogo || homeMockTeam?.logo;
+      const awayLogo = awayNbaLogo || awayMockTeam?.logo;
+      
+      console.log(`[loadFixtureById] 最终设置的球队数据:`, {
+        home: { name: homeName, code: homeCode, teamId: homeTeamId || homeTeamInfo?.teamId || homeTeamInfo?.team_id, logo: homeLogo },
+        away: { name: awayName, code: awayCode, teamId: awayTeamId || awayTeamInfo?.teamId || awayTeamInfo?.team_id, logo: awayLogo }
+      });
+      
+      // 打印logo获取成功的日志
+      if (homeNbaLogo) {
+        console.log(`[loadFixtureById] ✅ 主队NBA官方logo生成成功: ${homeName} -> ${homeNbaLogo}`);
+      } else if (homeMockTeam?.logo) {
+        console.log(`[loadFixtureById] ✅ 主队mock logo获取成功: ${homeName} -> ${homeMockTeam.logo}`);
+      } else {
+        console.log(`[loadFixtureById] ⚠️ 主队logo未找到: ${homeName}`);
+      }
+      
+      if (awayNbaLogo) {
+        console.log(`[loadFixtureById] ✅ 客队NBA官方logo生成成功: ${awayName} -> ${awayNbaLogo}`);
+      } else if (awayMockTeam?.logo) {
+        console.log(`[loadFixtureById] ✅ 客队mock logo获取成功: ${awayName} -> ${awayMockTeam.logo}`);
+      } else {
+        console.log(`[loadFixtureById] ⚠️ 客队logo未找到: ${awayName}`);
+      }
 
       setMatchData(prev => ({
         ...prev,
@@ -299,14 +376,16 @@ export function useSportsBetting(initialId?: string) {
         marketAddress: `market_${tail}`,
         teams: {
           home: { 
-             code: abbr(String(row.home_name ?? 'HOME')), 
+             code: homeCode, 
              name: homeName,
-             teamId: homeTeamInfo?.teamId || homeTeamInfo?.team_id
+             teamId: homeTeamId || homeTeamInfo?.teamId || homeTeamInfo?.team_id,
+             logo: homeLogo
           },
           away: { 
-             code: abbr(String(row.away_name ?? 'AWAY')), 
+             code: awayCode, 
              name: awayName,
-             teamId: awayTeamInfo?.teamId || awayTeamInfo?.team_id
+             teamId: awayTeamId || awayTeamInfo?.teamId || awayTeamInfo?.team_id,
+             logo: awayLogo
           },
         },
         odds: {
@@ -365,6 +444,15 @@ export function useSportsBetting(initialId?: string) {
     let stop: any = null;
     stop = subscribeFixtureStream('', fid, (d: any) => {
       const ts = Date.now();
+      if (d && (d.kind === 'event' || d.kind === 'scores')) {
+         // Append event if needed. For scores, we can treat it as an event or wait for explicit event msg.
+         // Current backend post_scores also inserts 'GOAL' into match_events but doesn't publish 'event' kind message, only 'scores'.
+         // So we can synthesize an event here if we want instant feedback, OR just rely on history polling for strict consistency.
+         // Let's rely on history polling when status changes or periodic refresh, but we can also optimistically add if type is event.
+         if (d.kind === 'event') {
+             setEvents(prev => [...prev, { ts: d.ts, type: d.type, details: d.details }]);
+         }
+      }
       if (d && d.kind === 'scores') {
         setMatchData(prev => {
           const homeScore = Number(d.home ?? prev.homeScore ?? 0);
@@ -430,8 +518,21 @@ export function useSportsBetting(initialId?: string) {
         if (items.length) {
           const mapped = items
             .filter((it: any) => Number(it.home || 0) > 0 && Number(it.away || 0) > 0)
-            .map((it: any, idx: number) => ({ t: Number(it.t ?? idx + 1), ts: new Date(it.ts).getTime(), home: Number(it.home || 0), away: Number(it.away || 0) }));
+            .map((it: any, idx: number) => ({
+              t: Number(it.t ?? idx + 1),
+              ts: new Date(it.ts).getTime(),
+              home: Number(it.home || 0),
+              away: Number(it.away || 0),
+              period: it.period ? Number(it.period) : undefined,
+              clock: it.clock ? Number(it.clock) : undefined
+            }));
           setLiveSeries(mapped);
+        }
+        
+        // Fetch events history
+        const evRes = await apiClient.get('/api/v1/sports/history/events', { query: { match_id: fid }, timeoutMs: 8000 });
+        if (evRes && evRes.ok && Array.isArray(evRes.events)) {
+             setEvents(evRes.events);
         }
       } catch {}
     };
@@ -488,19 +589,7 @@ export function useSportsBetting(initialId?: string) {
         let finalHomeOdds = h;
         let finalAwayOdds = a;
 
-        if (simMode === 'on' && status === 'live') {
-          // 使用模拟算法生成赔率
-          const homeScore = Number(row?.home_score ?? matchData.homeScore ?? 0);
-          const awayScore = Number(row?.away_score ?? matchData.awayScore ?? 0);
-          const now = Date.now();
-          const se = matchData.simEndsAt || (now + 60 * 60 * 1000);
-          const remainRatio = Math.max(0, Math.min(1, (se - now) / (60 * 60 * 1000)));
-          const last = { home: Number(matchData.odds.home || h || 2.65), away: Number(matchData.odds.away || a || 1.35) };
-          const jumpSign = Math.sign(homeScore - awayScore) || (Math.random() < 0.5 ? -1 : 1);
-          const simulatedOdds = computeLiveOddsFromScore({ home: homeScore, away: awayScore, remainRatio, last, jumpSign });
-          finalHomeOdds = simulatedOdds.home;
-          finalAwayOdds = simulatedOdds.away;
-        }
+        // REMOVED SIMULATION LOGIC
 
         setMatchData(prev => {
           const payout = calculatePayout(prev.wager.amount, prev.wager.multiplier, prev.wager.selectedTeam, { home: finalHomeOdds, away: finalAwayOdds });
@@ -509,7 +598,20 @@ export function useSportsBetting(initialId?: string) {
           const simEndsAt = (() => { try { const se = row?.sim_ends_at; return se ? new Date(se).getTime() : prev.simEndsAt; } catch (e) { return prev.simEndsAt; } })();
           return {
             ...prev,
-            teams: { home: { code: abbr(homeName), name: homeName }, away: { code: abbr(awayName), name: awayName } },
+            teams: { 
+              home: { 
+                code: prev.teams.home.code, 
+                name: homeName,
+                teamId: prev.teams.home.teamId,
+                logo: prev.teams.home.logo
+              }, 
+              away: { 
+                code: prev.teams.away.code, 
+                name: awayName,
+                teamId: prev.teams.away.teamId,
+                logo: prev.teams.away.logo
+              } 
+            },
             odds: { ...prev.odds, home: finalHomeOdds, away: finalAwayOdds },
             wager: { ...prev.wager, payout },
             kickoffAt: prev.kickoffAt || (status === 'live' ? Date.now() : prev.kickoffAt),
@@ -618,49 +720,9 @@ export function useSportsBetting(initialId?: string) {
     // ✅ 前端赔率模拟：通过 NEXT_PUBLIC_SIMULATE_LIVE_ODDS 环境变量控制
     if (simMode === 'on') {
       if (simulateScoresTimerRef.current) { clearInterval(simulateScoresTimerRef.current); simulateScoresTimerRef.current = null; }
-      const scheduleScoreTick = () => {
-        const gap = Math.abs(Number(matchData.homeScore || 0) - Number(matchData.awayScore || 0));
-        const factor = 0.5 + 0.5 * Math.exp(-0.6 * gap);
-        const delay = Math.max(3000, Math.min(9000, Math.floor(9000 - 6000 * factor)));
-        simulateScoresTimerRef.current = setTimeout(() => {
-          const pick = Math.random() < 0.5 ? 'home' : 'away';
-          setMatchData(prev => {
-            const homeScore = Number(prev.homeScore || 0) + (pick === 'home' ? 1 : 0);
-            const awayScore = Number(prev.awayScore || 0) + (pick === 'away' ? 1 : 0);
-            return { ...prev, homeScore, awayScore, score: { home: homeScore, away: awayScore } };
-          });
-          scheduleScoreTick();
-        }, delay);
-      };
-      scheduleScoreTick();
+      // Removed score simulation tick
       if (devSimTimerRef.current) { clearInterval(devSimTimerRef.current); devSimTimerRef.current = null; }
-      devSimTimerRef.current = setInterval(() => {
-        const now = Date.now();
-        const se = matchData.simEndsAt || (now + 60 * 60 * 1000);
-        const remainRatio = Math.max(0, Math.min(1, (se - now) / (60 * 60 * 1000)));
-        const last = { home: Number(matchData.odds.home || 2.65), away: Number(matchData.odds.away || 1.35) };
-        const jumpSign = Math.sign((matchData.homeScore || 0) - (matchData.awayScore || 0)) || (Math.random() < 0.5 ? -1 : 1);
-        const next = computeLiveOddsFromScore({ home: Number(matchData.homeScore || 0), away: Number(matchData.awayScore || 0), remainRatio, last, jumpSign });
-        setMatchData(prev => {
-          const payout = calculatePayout(prev.wager.amount, prev.wager.multiplier, prev.wager.selectedTeam, { home: next.home, away: next.away });
-          return { ...prev, odds: { ...prev.odds, home: next.home, away: next.away }, wager: { ...prev.wager, payout } };
-        });
-        const ts = now;
-        const canAppendByTime = ts - (lastAppendTsRef.current || 0) >= APPEND_INTERVAL_MS;
-        if (canAppendByTime) {
-          setLiveSeries(prev => {
-            const lastP = prev[prev.length - 1];
-            const nextT = lastP ? lastP.t + 1 : 1;
-            const point: LivePoint = { t: nextT, ts, home: next.home, away: next.away };
-            lastAppendTsRef.current = ts;
-            return [...prev.slice(-119), point];
-          });
-          const fid = normalizeId(String(matchData.matchId || ''));
-          if (fid) {
-            apiClient.post('/api/v1/sports/live/odds', { fixture_id: fid, ts: Math.floor(ts / 1000), home: next.home, away: next.away }, { timeoutMs: 5000 }).catch(() => {});
-          }
-        }
-      }, SIM_UPDATE_MS);
+      // Removed odds simulation loop
     }
   };
 

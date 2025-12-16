@@ -54,7 +54,7 @@ export function MainContent({ topBarHeight = 64, sidebarWidth }: MainContentProp
   }, []);
 
   return (
-    <main className="min-h-screen bg-background transition-all duration-300">
+    <main className="w-full bg-background transition-all duration-300">
       <div className="p-6 space-y-6">
         {/* 顶部：赛事快捷栏 */}
         <section>

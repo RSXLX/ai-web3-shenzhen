@@ -357,6 +357,7 @@ def run_once(source: str | None, date: str | None) -> None:
             'league': 'NBA',
             'home_score': home_score,
             'away_score': away_score,
+            'api_match_id': gid,
         }
         internal_id = get_market_internal_id(mid_str)
         if internal_id == 0:

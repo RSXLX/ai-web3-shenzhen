@@ -38,7 +38,8 @@
     "admin": "Admin",
     "personalSpace": "Profile",
     "auth": {
-    "signIn": "Sign In"
+      "signIn": "Sign In"
+    }
   },
   "positions": {
     "title": "My Positions",
@@ -103,79 +104,13 @@
       "4": "Cancelled",
       "5": "Refunded",
       "6": "Early Close"
-    }
-  },
+    },
     "topbar": {
       "kmark": "KMARK",
       "contractAddress": "Contract Address",
       "mintAddress": "Mint Address",
       "copyContract": "Copy Contract Address",
       "copyMint": "Copy Mint Address"
-    }
-  },
-  "positions": {
-    "title": "My Positions",
-    "subtitle": "Track your open and closed positions",
-    "connectWallet": "Connect wallet to view your positions and trading history.",
-    "orDebug": "Or use query parameter <code>?wallet_address=...</code> to debug view.",
-    "stats": {
-      "title": "Trading Statistics",
-      "totalPositions": "Total Positions",
-      "openPositions": "Open Positions",
-      "closedPositions": "Closed Positions",
-      "winRate": "Win Rate",
-      "totalPnL": "Total P&L",
-      "totalVolume": "Total Volume",
-      "totalFees": "Total Fees",
-      "wonCount": "Won",
-      "lostCount": "Lost"
-    },
-    "filter": {
-      "status": "Filter by Status",
-      "all": "All",
-      "open": "Open",
-      "closed": "Closed",
-      "fixtureId": "Fixture ID",
-      "placeholder": "Optional: enter fixture ID to filter"
-    },
-    "tabs": {
-      "open": "Open Positions",
-      "history": "Trade History"
-    },
-    "empty": {
-      "open": "No open positions",
-      "history": "No trade history"
-    },
-    "card": {
-      "vs": "vs",
-      "choice": "Choice",
-      "betAmount": "Bet Amount",
-      "leverage": "Leverage",
-      "expectedReturn": "Expected Return",
-      "pnl": "P&L",
-      "homeOdds": "Home Odds",
-      "awayOdds": "Away Odds",
-      "selectedOdds": "Selected Odds",
-      "created": "Created",
-      "viewTx": "View Transaction",
-      "close": "Close",
-      "confirmClose": "Confirm Close",
-      "confirmDesc": "Are you sure you want to close this position?",
-      "match": "Match",
-      "currentPnL": "Current P&L",
-      "closePriceOptional": "Close Price (SOL, optional)",
-      "closePricePlaceholder": "Leave blank to use market price",
-      "cancel": "Cancel",
-      "confirm": "Confirm Close",
-      "processing": "Processing..."
-    },
-    "status": {
-      "1": "Bet Placed",
-      "2": "Settled (Win)",
-      "3": "Settled (Loss)",
-      "4": "Cancelled",
-      "5": "Refunded",
-      "6": "Early Close"
     }
   },
   "social": {
@@ -199,6 +134,25 @@
       "loading": "Loading markets...",
       "error": "Load failed",
       "empty": "No markets available"
+    },
+    "topic": {
+      "activeMarkets": "Active Markets",
+      "explore": "Click to explore →"
+    },
+    "category": {
+      "activeMarkets": "{count} active markets",
+      "viewAll": "View All",
+      "inPlayNow": "In-Play Now"
+    },
+    "category_list": {
+      "error": "Error loading markets",
+      "tryAgain": "Try Again",
+      "empty": "No markets found in this category",
+      "emptyHint": "Check back later for new prediction markets!",
+      "count": "{count} markets",
+      "filters": { "filter": "Filter", "all": "All Markets", "active": "Active Only", "resolved": "Resolved Only" },
+      "sort": { "sort": "Sort", "newest": "Newest First", "popular": "Most Popular", "ending": "Ending Soon" },
+      "loadMore": "Load More Markets"
     }
   },
   "auth": {
@@ -245,124 +199,6 @@
     "yes": "YES",
     "no": "NO"
   },
-  "sports": {
-    "live": "Live In-Play",
-    "pre_game": "Pre-Game",
-    "remaining": "Remaining {time}",
-    "oddsLabel": "Odds",
-    "settlement": {
-      "title": "Match Ended / Settlement",
-      "confirm": "Confirm Settlement",
-      "retry": "Play Again"
-    },
-    "finalScoreLabel": "Final Score: ",
-    "winnerLabel": "Winner: ",
-    "finalOddsLabel": "Closing Odds",
-    "totalStakeLabel": "Total Stake: ",
-    "totalReturnedLabel": "Total Returned: ",
-    "netProfitLabel": "Net Profit: ",
-    "claim": {
-      "success": "Claimed successfully",
-      "failed": "Claim failed"
-    },
-    "sim": {
-      "starting": "Starting...",
-      "start": "Start Simulation"
-    },
-    "post": {
-      "loading": "Loading post-match data...",
-      "title": "Match Ended",
-      "finishedAtLabel": "Finished At: ",
-      "winnerLabel": "Winner: ",
-      "mySettlementTitle": "My Settlement",
-      "connectWalletHint": "Connect wallet to view settlement",
-      "noSettled": "No settled orders",
-      "orderId": "Order",
-      "claim": "Claim",
-      "claiming": "Claiming...",
-      "reviewTitle": "Review",
-      "noChart": "No odds chart data"
-    }
-  },
-  "admin": {
-    "markets": {
-      "title": "Market Management",
-      "desc": "Create / Activate / Settle",
-      "actions": {
-        "generateSimNBA": "Generate NBA Simulation",
-        "create": "Create Market",
-        "createAndBind": "Generate and Bind On-chain",
-        "createAndBindWithWallet": "Create with MetaMask and Bind",
-        "deactivate": "Deactivate",
-        "settleA": "Settle A Wins",
-        "settleB": "Settle B Wins"
-      },
-      "filters": {
-        "keyword": "Keyword",
-        "keywordPlaceholder": "Search by title/options",
-        "status": "Status",
-        "allStatus": "All Status",
-        "all": "All",
-        "clear": "Clear"
-      },
-      "table": {
-        "id": "ID",
-        "bizId": "Biz ID",
-        "title": "Title",
-        "status": "Status",
-        "options": "Options",
-        "oddsBps": "Odds (bps)",
-        "actions": "Actions"
-      },
-      "create": {
-        "title": "Create Market",
-        "bizId": "Biz ID",
-        "titleLabel": "Title",
-        "optionA": "Option A",
-        "optionB": "Option B",
-        "startTime": "Start Time",
-        "endTime": "End Time",
-        "status": "Status",
-        "selectStatus": "Select Status",
-        "homeOddsBps": "Home Odds bps",
-        "awayOddsBps": "Away Odds bps"
-      },
-      "onchain": {
-        "title": "On-chain Management",
-        "createTitle": "Create On-chain Market",
-        "createBtn": "Create On-chain Market",
-        "opsTitle": "Update / Settle / Withdraw Fee",
-        "marketId": "On-chain Market ID",
-        "settle": "Settle",
-        "settleA": "A Wins",
-        "settleB": "B Wins",
-        "settleDraw": "Draw",
-        "updateStatus": "Update Status",
-        "settleBtn": "Settle",
-        "withdrawMarketId": "Market ID to Withdraw Fee",
-        "withdrawFee": "Withdraw Platform Fee",
-        "bindTitle": "Bind On-chain Market Manually",
-        "localId": "Local Market ID",
-        "onchainId": "On-chain MarketId",
-        "contractAddr": "Contract Address (optional)",
-        "bindBtn": "Bind"
-      },
-      "create_failed": "Create failed",
-      "deactivate_failed": "Deactivate failed",
-      "settle_failed": "Settle failed",
-      "onchain_create_failed": "On-chain creation failed",
-      "onchain_update_failed": "Update status failed",
-      "onchain_settle_failed": "On-chain settle failed",
-      "withdraw_fee_failed": "Withdraw fee failed",
-      "bind_params_incomplete": "Bind parameters incomplete",
-      "bind_failed": "Bind failed",
-      "generate_failed": "Generate failed",
-      "onchain_create_id_missing": "Cannot fetch created on-chain marketId, please retry",
-      "metamask_connect_required": "Please connect MetaMask",
-      "contract_paused": "Contract paused",
-      "not_owner": "Current address is not contract owner"
-    }
-  },
   "bet": {
     "placeBet": "Place Predicted",
     "amount": "Amount",
@@ -374,118 +210,6 @@
     "insufficientBalance": "Insufficient Balance",
     "betPlaced": "Bet Placed Successfully",
     "betFailed": "Failed to Place Bet"
-  },
-  "topics": {
-    "crypto": "Crypto",
-    "sports": "Sports",
-    "politics": "Politics",
-    "economy": "Economy",
-    "gaming": "Gaming",
-    "culture": "Culture",
-    "tech": "Tech & Science"
-  },
-  "leaderboard": {
-    "title": "Leaderboard",
-    "rank": "Rank",
-    "user": "User",
-    "points": "Points",
-    "accuracy": "Accuracy",
-    "totalBets": "Total Bets"
-  },
-  "earn": {
-    "title": "Earn Rewards",
-    "dailyRewards": "Daily Rewards",
-    "referralBonus": "Referral Bonus",
-    "tournamentPrizes": "Tournament Prizes",
-    "stakingRewards": "Staking Rewards"
-  },
-  "news": {
-    "title": "Latest News",
-    "description": "Stay updated with the latest news from major sources",
-    "readMore": "Read More",
-    "source": "Source"
-  },
-  "rewards": {
-    "dailyCheckinRewards": "Daily Check-in Rewards",
-    "dailyCheckinDescription": "Check in daily to earn KMARK tokens and build your streak!",
-    "dailyCheckin": "Daily Check-in",
-    "todayReward": "Today's Reward",
-    "streakBonus": "Streak Bonus: {multiplier}x",
-    "checkedIn": "Checked In",
-    "checkInNow": "Check In Now",
-    "checkingIn": "Checking In...",
-    "processing": "Processing...",
-    "txHash": "Tx Hash",
-    "currentStreak": "Current Streak",
-    "daysInARow": "days in a row",
-    "multiplier": "Multiplier",
-    "baseReward": "Base Reward",
-    "actualReward": "Actual Reward",
-    "checkinCalendar": "Check-in Calendar",
-    "claimProcessing": "Claim processing...",
-    "claimSucceeded": "Claim succeeded",
-    "alreadyCheckedIn": "Already checked in today",
-    "checkinSuccess": "Check-in successful",
-    "rewardsTiers": "Rewards Tiers",
-    "days": "days",
-    "bonus": "bonus",
-    "connectEvmWallet": "Please connect EVM wallet",
-    "noWalletDetected": "No wallet detected",
-    "noEvmProvider": "No EVM provider detected",
-    "loginFailed": "Login failed",
-    "checkinFailed": "Check-in failed",
-    "claimFailed": "Claim failed",
-    "viewCalendar": "View Calendar",
-    "viewOnExplorer": "View on Explorer",
-    "switchNetwork": "Switch Network",
-    "currentHolding": "Current Holding",
-    "calendarTitle": "Check-in Calendar",
-    "tiers": "Rewards Tiers",
-    "streak": "Streak"
-    ,
-    "todayCheckedInStatus": "Checked In Today",
-    "todayNotCheckedInStatus": "Not Checked In Today",
-    "keepStreakHint": "Keep the streak going!",
-    "rememberToCheckinHint": "Don't forget to check in today",
-    "checkedTooltip": "Checked in: {date}",
-    "networkMismatch": "Wallet network mismatch, please switch to {network}",
-    "waitForSwitch": "Wait to claim after switching",
-    "connectAndLogin": "Connect & Sign In",
-    "switchToBscTestnet": "Switch to BSC Testnet",
-    "processingModalTitle": "Processing check-in...",
-    "processingModalDesc": "Please wait, verifying your check-in status",
-    "successTitle": "Check-in Successful!",
-    "alreadyCheckedTitle": "Already checked in today",
-    "failTitle": "Check-in Failed",
-    "ok": "OK"
-  }
-  ,
-  "markets": {
-    "subtitle": "Explore all prediction market categories",
-    "grid": {
-      "loading": "Loading markets...",
-      "error": "Load failed",
-      "empty": "No markets available"
-    },
-    "topic": {
-      "activeMarkets": "Active Markets",
-      "explore": "Click to explore →"
-    },
-    "category": {
-      "activeMarkets": "{count} active markets",
-      "viewAll": "View All",
-      "inPlayNow": "In-Play Now"
-    },
-    "category_list": {
-      "error": "Error loading markets",
-      "tryAgain": "Try Again",
-      "empty": "No markets found in this category",
-      "emptyHint": "Check back later for new prediction markets!",
-      "count": "{count} markets",
-      "filters": { "filter": "Filter", "all": "All Markets", "active": "Active Only", "resolved": "Resolved Only" },
-      "sort": { "sort": "Sort", "newest": "Newest First", "popular": "Most Popular", "ending": "Ending Soon" },
-      "loadMore": "Load More Markets"
-    }
   },
   "sports": {
     "live": "Live In-Play",
@@ -597,7 +321,61 @@
       "lineup": { "title": "Starting Lineup" },
       "stats": { "title": "Season Stats", "seasonSuffix": "Season" },
       "matchup": { "title": "Matchup", "recent": "Recent Meetings", "upcoming": "Upcoming", "home": "Home", "away": "Away" },
-      "vs": "vs"
+      "vs": "vs",
+      "recentGames": "Recent Games",
+      "standings": "League Standings",
+      "table": {
+        "date": "Date",
+        "matchup": "Matchup",
+        "result": "Result",
+        "score": "Score",
+        "rank": "Rank",
+        "team": "Team",
+        "wins": "W",
+        "losses": "L",
+        "pct": "Pct",
+        "streak": "Strk",
+        "noGames": "No game records available",
+        "noStandings": "No standings data available"
+      }
+    },
+    "teamInfo": {
+      "founded": "Founded",
+      "city": "City",
+      "coach": "Coach",
+      "stadium": "Stadium",
+      "capacity": "Capacity",
+      "website": "Official Website",
+      "colors": "Team Colors",
+      "primaryColor": "Primary",
+      "secondaryColor": "Secondary",
+      "division": "Division"
+    },
+    "playerInfo": {
+      "age": "Age",
+      "nationality": "Nationality",
+      "height": "Height",
+      "weight": "Weight",
+      "seasonStats": "Season Stats",
+      "perGame": "Per Game Stats",
+      "gamesPlayed": "Apps",
+      "minutesPlayed": "Mins",
+      "goals": "Goals",
+      "assists": "Assists",
+      "points": "Pts",
+      "rebounds": "Reb",
+      "steals": "Stl",
+      "blocks": "Blk",
+      "yellowCards": "Yellow",
+      "redCards": "Red",
+      "touchdowns": "TDs",
+      "yards": "Yards",
+      "passCompletion": "Pass %",
+      "passAttempts": "Pass Att",
+      "avgTime": "Avg Time",
+      "avgGoals": "Avg Goals",
+      "avgPoints": "Avg Pts",
+      "avgAssists": "Avg Ast"
     },
     "mybet": {
       "title": "My Predictions",
@@ -637,6 +415,59 @@
       "searchPlaceholder": "Search by title or teams",
       "matches": "Matches: {count}"
     }
+  },
+  "rewards": {
+    "dailyCheckinRewards": "Daily Check-in Rewards",
+    "dailyCheckinDescription": "Check in daily to earn KMARK tokens and build your streak!",
+    "dailyCheckin": "Daily Check-in",
+    "todayReward": "Today's Reward",
+    "streakBonus": "Streak Bonus: {multiplier}x",
+    "checkedIn": "Checked In",
+    "checkInNow": "Check In Now",
+    "checkingIn": "Checking In...",
+    "processing": "Processing...",
+    "txHash": "Tx Hash",
+    "currentStreak": "Current Streak",
+    "daysInARow": "days in a row",
+    "multiplier": "Multiplier",
+    "baseReward": "Base Reward",
+    "actualReward": "Actual Reward",
+    "checkinCalendar": "Check-in Calendar",
+    "claimProcessing": "Claim processing...",
+    "claimSucceeded": "Claim succeeded",
+    "alreadyCheckedIn": "Already checked in today",
+    "checkinSuccess": "Check-in successful",
+    "rewardsTiers": "Rewards Tiers",
+    "days": "days",
+    "bonus": "bonus",
+    "connectEvmWallet": "Please connect EVM wallet",
+    "noWalletDetected": "No wallet detected",
+    "noEvmProvider": "No EVM provider detected",
+    "loginFailed": "Login failed",
+    "checkinFailed": "Check-in failed",
+    "claimFailed": "Claim failed",
+    "viewCalendar": "View Calendar",
+    "viewOnExplorer": "View on Explorer",
+    "switchNetwork": "Switch Network",
+    "currentHolding": "Current Holding",
+    "calendarTitle": "Check-in Calendar",
+    "tiers": "Rewards Tiers",
+    "streak": "Streak",
+    "todayCheckedInStatus": "Checked In Today",
+    "todayNotCheckedInStatus": "Not Checked In Today",
+    "keepStreakHint": "Keep the streak going!",
+    "rememberToCheckinHint": "Don't forget to check in today",
+    "checkedTooltip": "Checked in: {date}",
+    "networkMismatch": "Wallet network mismatch, please switch to {network}",
+    "waitForSwitch": "Wait to claim after switching",
+    "connectAndLogin": "Connect & Sign In",
+    "switchToBscTestnet": "Switch to BSC Testnet",
+    "processingModalTitle": "Processing check-in...",
+    "processingModalDesc": "Please wait, verifying your check-in status",
+    "successTitle": "Check-in Successful!",
+    "alreadyCheckedTitle": "Already checked in today",
+    "failTitle": "Check-in Failed",
+    "ok": "OK"
   },
   "admin": {
     "markets": {
@@ -882,5 +713,26 @@
       "culture": "Movies, music, celebrities, awards shows, and cultural phenomena",
       "tech": "Tech IPOs, product launches, AI breakthroughs, and innovation trends"
     }
+  },
+  "earn": {
+    "title": "Earn Rewards",
+    "dailyRewards": "Daily Rewards",
+    "referralBonus": "Referral Bonus",
+    "tournamentPrizes": "Tournament Prizes",
+    "stakingRewards": "Staking Rewards"
+  },
+  "news": {
+    "title": "Latest News",
+    "description": "Stay updated with the latest news from major sources",
+    "readMore": "Read More",
+    "source": "Source"
+  },
+  "leaderboard": {
+    "title": "Leaderboard",
+    "rank": "Rank",
+    "user": "User",
+    "points": "Points",
+    "accuracy": "Accuracy",
+    "totalBets": "Total Bets"
   }
 }

@@ -3,11 +3,20 @@ use std::time::Duration;
 use anyhow::Result;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
-use sqlx::Row;
+
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::{broadcast, RwLock};
+use tokio::sync::{broadcast, RwLock, mpsc};
 use tokio::task::JoinHandle;
+use crate::onchain::chain_service::ChainService;
+use crate::onchain::provider_pool::{ProviderPool, NodeConfig};
+use crate::onchain::explorer_client::{ExplorerClient, ExplorerConfig};
+use crate::onchain::nonce_manager::{InMemoryNonceManager, NonceProvider};
+use crate::onchain::tx_worker::{RelayerTask, run_worker};
+use ethers::signers::{LocalWallet, Signer};
+use std::str::FromStr;
+
+use std::time::Instant;
 
 /// Global application state with database connection
 #[derive(Clone)]
@@ -16,6 +25,10 @@ pub struct AppState {
     pub live_channels: Arc<RwLock<HashMap<String, broadcast::Sender<String>>>>,
     pub sim_handles: Arc<RwLock<HashMap<String, JoinHandle<()>>>>,
     pub onchain_lock: Arc<tokio::sync::Mutex<()>>,
+    pub chain_service: Arc<ChainService>,
+    pub tx_sender: mpsc::Sender<RelayerTask>,
+    pub nonce_manager: Arc<dyn NonceProvider>,
+    pub rate_limiter: Arc<tokio::sync::Mutex<HashMap<String, Vec<Instant>>>>,
 }
 
 impl AppState {
@@ -44,7 +57,79 @@ impl AppState {
         ensure_default_admin(&pool).await?;
         ensure_rewards_tables(&pool).await?;
 
-        Ok(Self { db_pool: pool, live_channels: Arc::new(RwLock::new(HashMap::new())), sim_handles: Arc::new(RwLock::new(HashMap::new())), onchain_lock: Arc::new(tokio::sync::Mutex::new(())) })
+        // Init ChainService
+        let rpc_url = std::env::var("RPC_URL").unwrap_or_else(|_| "http://localhost:8545".to_string());
+        let backup_url = std::env::var("RPC_BACKUP_URL").ok();
+        
+        let mut node_configs = vec![NodeConfig { url: rpc_url, priority: 0 }];
+        if let Some(url) = backup_url {
+            node_configs.push(NodeConfig { url, priority: 1 });
+        }
+        
+        let provider_pool = Arc::new(ProviderPool::new(node_configs).map_err(|e| anyhow::anyhow!("Provider pool init failed: {}", e))?);
+        
+        let explorer_url = std::env::var("EXPLORER_API_URL").ok();
+        let explorer_key = std::env::var("EXPLORER_API_KEY").unwrap_or_default();
+        
+        let explorer: Option<Arc<dyn crate::onchain::types::ChainProvider>> = if let Some(url) = explorer_url {
+             Some(Arc::new(ExplorerClient::new(ExplorerConfig {
+                 api_url: url,
+                 api_key: explorer_key,
+             })))
+        } else {
+             tracing::warn!("Explorer API URL not set, running in single verification mode");
+             None
+        };
+        
+        let chain_service = Arc::new(ChainService::new(provider_pool, explorer));
+
+        // Init Nonce Manager
+        let nonce_manager = Arc::new(InMemoryNonceManager::new(chain_service.clone()));
+
+        // Init Channel
+        let (tx_sender, rx) = mpsc::channel(1000);
+
+        // Init Wallets
+        let mut wallets = HashMap::new();
+        if let Ok(pks) = std::env::var("RELAYER_PKS") {
+            let chain_id_str = std::env::var("CHAIN_ID").unwrap_or_else(|_| "31337".to_string());
+            let chain_id = chain_id_str.parse::<u64>().unwrap_or(31337);
+            
+            for pk in pks.split(',') {
+                let pk = pk.trim();
+                if pk.is_empty() { continue; }
+                match LocalWallet::from_str(pk) {
+                    Ok(wallet) => {
+                        let wallet = wallet.with_chain_id(chain_id);
+                        let addr = wallet.address();
+                        wallets.insert(addr, wallet);
+                        tracing::info!("Loaded Relayer Wallet: {:?}", addr);
+                    },
+                    Err(e) => {
+                        tracing::warn!("Invalid Relayer PK in env: {}", e);
+                    }
+                }
+            }
+        }
+        
+        // Spawn Worker
+        let nm = nonce_manager.clone();
+        let cs = chain_service.clone();
+        let worker_pool = pool.clone();
+        tokio::spawn(async move {
+            run_worker(rx, nm, cs, wallets, worker_pool).await;
+        });
+
+        Ok(Self { 
+            db_pool: pool, 
+            live_channels: Arc::new(RwLock::new(HashMap::new())), 
+            sim_handles: Arc::new(RwLock::new(HashMap::new())), 
+            onchain_lock: Arc::new(tokio::sync::Mutex::new(())), 
+            chain_service,
+            tx_sender,
+            nonce_manager,
+            rate_limiter: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        })
     }
 }
 

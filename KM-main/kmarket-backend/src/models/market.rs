@@ -20,6 +20,7 @@ pub struct Market {
     pub description: Option<String>,
     pub option_a: String,
     pub option_b: String,
+    pub api_match_id: Option<i64>,
     pub start_time: DateTime<Utc>,
     pub end_time: DateTime<Utc>,
     pub status: MarketStatus,

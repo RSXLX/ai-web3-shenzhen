@@ -11,8 +11,8 @@ import { Loader2 } from 'lucide-react';
 import { useSimpleTranslation } from '@/lib/i18n-simple';
 
 interface BetPanelProps {
-  home: { code: string; name: string; odds: number };
-  away: { code: string; name: string; odds: number };
+  home: { code: string; name: string; odds: number; logo?: string };
+  away: { code: string; name: string; odds: number; logo?: string };
   selectedTeam: 'home' | 'away' | null;
   amount: number;
   multiplier: number;
@@ -64,7 +64,26 @@ export function BetPanel({
             onClick={() => onSelectTeam('home')}
           >
             <div className="w-full text-center">
-              <p className="font-bold text-lg">{home.code}</p>
+              {home.logo ? (
+                (() => {
+                  const isNbaLogo = home.logo.includes('cdn.nba.com');
+                  console.log(`[BetPanel] 🏀 主队按钮${isNbaLogo ? 'NBA官方' : 'Mock'}logo: ${home.name} -> ${home.logo}`);
+                  return (
+                    <img 
+                      src={home.logo} 
+                      alt={home.name}
+                      className="w-12 h-12 object-contain mx-auto mb-2"
+                    />
+                  );
+                })()
+              ) : (
+                (() => {
+                  console.log(`[BetPanel] ⚠️ 主队无logo，使用代码: ${home.name} -> ${home.code}`);
+                  return (
+                    <p className="font-bold text-lg">{home.code}</p>
+                  );
+                })()
+              )}
               <p className={`text-2xl font-bold ${selectedTeam === 'home' ? 'text-foreground' : 'text-[#6A4BFF]'}`}>{home.odds}</p>
               <p className="text-muted-foreground text-sm">{home.name}</p>
             </div>
@@ -76,7 +95,26 @@ export function BetPanel({
             onClick={() => onSelectTeam('away')}
           >
             <div className="w-full text-center">
-              <p className="font-bold text-lg">{away.code}</p>
+              {away.logo ? (
+                (() => {
+                  const isNbaLogo = away.logo.includes('cdn.nba.com');
+                  console.log(`[BetPanel] 🏀 客队按钮${isNbaLogo ? 'NBA官方' : 'Mock'}logo: ${away.name} -> ${away.logo}`);
+                  return (
+                    <img 
+                      src={away.logo} 
+                      alt={away.name}
+                      className="w-12 h-12 object-contain mx-auto mb-2"
+                    />
+                  );
+                })()
+              ) : (
+                (() => {
+                  console.log(`[BetPanel] ⚠️ 客队无logo，使用代码: ${away.name} -> ${away.code}`);
+                  return (
+                    <p className="font-bold text-lg">{away.code}</p>
+                  );
+                })()
+              )}
               <p className={`text-2xl font-bold ${selectedTeam === 'away' ? 'text-foreground' : 'text-[#00E0A8]'}`}>{away.odds}</p>
               <p className="text-muted-foreground text-sm">{away.name}</p>
             </div>

@@ -1,4 +1,4 @@
-use chrono::{Utc, NaiveDate};
+use chrono::Utc;
 use sqlx::PgPool;
 use crate::models::rewards::DailyCheckin;
 

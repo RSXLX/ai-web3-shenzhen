@@ -19,6 +19,7 @@ abigen!(
         function nextMarketId() external view returns (uint256)
         function getMarketStats(uint256 marketId) external view returns (uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders)
         function getMarket(uint256 marketId) external view returns (tuple(uint256 id, string title, string description, string optionA, string optionB, uint256 startTime, uint256 endTime, uint8 status, uint8 result, uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders, uint256 platformFeeRate, uint256 platformFeeCollected, uint256 createdAt, uint256 settledAt))
+        function placeOrder(uint256 marketId, uint8 option, uint256 amount, uint256 odds, bytes calldata signature) external
     ]"
 );
 

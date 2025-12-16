@@ -22,3 +22,4 @@ pub mod user_auth;
 pub mod rewards;
 pub mod session_exchange;
 pub mod wallet;
+pub mod agent;

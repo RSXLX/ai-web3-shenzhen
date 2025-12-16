@@ -40,8 +40,8 @@ export function fixtureToLiveMatch(f: MockFixture | any): LiveMatch {
     sport: sport || f.sport,
     league: league ?? f.league,
     teams: {
-      home: { name: homeName, code: homeCode, score: typeof hs === 'number' ? hs : undefined },
-      away: { name: awayName, code: awayCode, score: typeof as === 'number' ? as : undefined },
+      home: { id: f.homeTeamId, name: homeName, code: homeCode, score: typeof hs === 'number' ? hs : undefined },
+      away: { id: f.awayTeamId, name: awayName, code: awayCode, score: typeof as === 'number' ? as : undefined },
     },
     status: {
       time: isLive ? undefined : formatDateTime(startTime),

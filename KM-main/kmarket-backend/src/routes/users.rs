@@ -24,8 +24,9 @@ pub struct UserPath { pub id: i64 }
 
 pub async fn get_user(state: web::Data<AppState>, path: web::Path<UserPath>) -> Result<HttpResponse> {
     let id = path.id;
+    tracing::info!("get_user: requesting id={}", id);
     let rec = sqlx::query_as::<_, crate::models::user::User>(
-        r#"SELECT id, address, username, email, password_hash, salt, status, version, created_at, updated_at FROM users WHERE id = $1"#
+        r#"SELECT id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections FROM users WHERE id = $1"#
     )
     .bind(id)
     .fetch_optional(&state.db_pool)

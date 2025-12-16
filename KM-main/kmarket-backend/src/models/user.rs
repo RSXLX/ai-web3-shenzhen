@@ -15,5 +15,5 @@ pub struct User {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub twitter_username: Option<String>,
-    pub social_connections: Value,
+    pub social_connections: Option<Value>,
 }
