@@ -260,60 +260,296 @@ def normalize_games(scoreboard_data: dict):
     return games
 
 def try_scoreboard(date: str | None):
-    # Prefer remote source if configured
-    src = NBA_SOURCE_URL
-    if src:
-        try:
-            r = requests.get(src, timeout=10)
-            j = r.json() if 'application/json' in (r.headers.get('content-type') or '') else {}
-            if 'games' in j:
-                return j['games']
-            else:
-                scoreboard_data = extract_scoreboard_data(j)
-                return normalize_games(scoreboard_data)
-        except Exception as e:
-            logger.warning(f"Error fetching from remote source: {e}")
-    
-    # Try scoreboardv2 API first
-    try:
-        from nba_api.stats.endpoints import scoreboardv2
-        if date and len(date) == 8 and date.isdigit():
-             formatted_date = f"{date[:4]}-{date[4:6]}-{date[6:8]}"
-        else:
-             formatted_date = date
-
-        sb = scoreboardv2.ScoreboardV2(game_date=formatted_date)
-        data = sb.get_dict()
-        scoreboard_data = extract_scoreboard_data(data)
-        return normalize_games(scoreboard_data)
-    except Exception as e:
-        logger.warning(f"Error fetching from scoreboardv2 API: {e}")
-    
-    # Fallback to live API if scoreboardv2 fails
-    try:
-        from nba_api.live.nba.endpoints import scoreboard
-        sb = scoreboard.ScoreBoard() if not date else scoreboard.ScoreBoard(gameDate=date)
-        data = sb.get_dict()
-        if 'games' in data:
-            return data['games']
-    except Exception as e:
-        logger.warning(f"Error fetching from live API: {e}")
-    
-    # Final fallback to mock data
-    try:
-        from mock_data import create_mock_scoreboard_data
-        mock_data = create_mock_scoreboard_data()
-        logger.info("Using mock data for testing")
-        return mock_data['games']
-    except Exception as e:
-        logger.error(f"Error loading mock data: {e}")
-        return []
+    """
+    获取 NBA 比分数据 (向后兼容)
+    调用增强版函数
+    """
+    return try_scoreboard_enhanced(date)
 
 def parse_utils_result_set(result_set):
     if not result_set: return []
     headers = result_set['headers']
     rows = result_set['rowSet']
     return [dict(zip(headers, row)) for row in rows]
+
+# ==========================================
+# Enhanced NBA Scoreboard Functions
+# ==========================================
+
+# NBA 官方 API Headers
+NBA_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Accept-Encoding': 'gzip, deflate, br',
+    'Origin': 'https://www.nba.com',
+    'Referer': 'https://www.nba.com/',
+    'Connection': 'keep-alive',
+    'Host': 'stats.nba.com',
+    'x-nba-stats-origin': 'stats',
+    'x-nba-stats-token': 'true'
+}
+
+# AWS S3 静态数据源 (最稳定)
+NBA_LIVE_SCOREBOARD_URL = "https://nba-prod-us-east-1-mediaops-stats.s3.amazonaws.com/NBA/liveData/scoreboard/todaysScoreboard_00.json"
+NBA_CDN_SCOREBOARD_URL = "https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json"
+
+def get_today_date_est() -> str:
+    """获取美东时间今天的日期 (NBA 使用 EST/EDT)"""
+    est = timezone(timedelta(hours=-5))
+    return datetime.now(est).strftime('%Y-%m-%d')
+
+def get_today_date_formatted() -> str:
+    """获取今天日期，格式为 YYYYMMDD"""
+    est = timezone(timedelta(hours=-5))
+    return datetime.now(est).strftime('%Y%m%d')
+
+def fetch_from_aws_s3() -> Optional[Dict[str, Any]]:
+    """从 AWS S3 获取实时比分 (最稳定)"""
+    try:
+        response = requests.get(NBA_LIVE_SCOREBOARD_URL, timeout=10)
+        if response.ok:
+            data = response.json()
+            return data.get('scoreboard', {})
+        logger.warning(f"AWS S3 fetch failed: {response.status_code}")
+    except Exception as e:
+        logger.warning(f"AWS S3 fetch error: {e}")
+    return None
+
+def fetch_from_cdn() -> Optional[Dict[str, Any]]:
+    """从 NBA CDN 获取数据"""
+    try:
+        response = requests.get(NBA_CDN_SCOREBOARD_URL, timeout=10)
+        if response.ok:
+            data = response.json()
+            return data.get('scoreboard', {})
+        logger.warning(f"CDN fetch failed: {response.status_code}")
+    except Exception as e:
+        logger.warning(f"CDN fetch error: {e}")
+    return None
+
+def fetch_from_stats_api(game_date: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """从 stats.nba.com API 获取数据 (支持历史日期)"""
+    if game_date is None:
+        game_date = get_today_date_est()
+    
+    # 格式化日期
+    if len(game_date) == 8 and game_date.isdigit():
+        formatted_date = f"{game_date[:4]}-{game_date[4:6]}-{game_date[6:8]}"
+    else:
+        formatted_date = game_date
+    
+    url = "https://stats.nba.com/stats/scoreboardv2"
+    params = {
+        'DayOffset': 0,
+        'GameDate': formatted_date,
+        'LeagueID': '00'
+    }
+    
+    try:
+        response = requests.get(url, headers=NBA_HEADERS, params=params, timeout=15)
+        if response.ok:
+            return response.json()
+        logger.warning(f"Stats API fetch failed: {response.status_code}")
+    except Exception as e:
+        logger.warning(f"Stats API fetch error: {e}")
+    return None
+
+def fetch_from_espn(sport: str = 'basketball', league: str = 'nba', 
+                    date: Optional[str] = None) -> Optional[List[Dict]]:
+    """从 ESPN API 获取数据 (备用方案)"""
+    if date is None:
+        date = get_today_date_formatted()
+    
+    url = f"https://site.api.espn.com/apis/site/v2/sports/{sport}/{league}/scoreboard"
+    params = {'dates': date}
+    
+    try:
+        response = requests.get(url, params=params, timeout=10)
+        if response.ok:
+            data = response.json()
+            return normalize_espn_games(data.get('events', []))
+        logger.warning(f"ESPN API fetch failed: {response.status_code}")
+    except Exception as e:
+        logger.warning(f"ESPN API fetch error: {e}")
+    return None
+
+def normalize_espn_games(events: List[Dict]) -> List[Dict]:
+    """将 ESPN 数据格式转换为统一格式"""
+    games = []
+    for event in events:
+        try:
+            competition = event.get('competitions', [{}])[0]
+            competitors = competition.get('competitors', [])
+            
+            home_team = next((c for c in competitors if c.get('homeAway') == 'home'), {})
+            away_team = next((c for c in competitors if c.get('homeAway') == 'away'), {})
+            
+            game = {
+                'gameId': event.get('id'),
+                'gameDate': event.get('date'),
+                'gameStatus': event.get('status', {}).get('type', {}).get('shortDetail', ''),
+                'gameStatusId': event.get('status', {}).get('type', {}).get('id', 0),
+                'homeTeam': {
+                    'teamId': home_team.get('team', {}).get('id'),
+                    'teamName': home_team.get('team', {}).get('shortDisplayName'),
+                    'teamAbbreviation': home_team.get('team', {}).get('abbreviation'),
+                    'score': int(home_team.get('score', 0) or 0),
+                },
+                'awayTeam': {
+                    'teamId': away_team.get('team', {}).get('id'),
+                    'teamName': away_team.get('team', {}).get('shortDisplayName'),
+                    'teamAbbreviation': away_team.get('team', {}).get('abbreviation'),
+                    'score': int(away_team.get('score', 0) or 0),
+                }
+            }
+            games.append(game)
+        except Exception as e:
+            logger.error(f"Error normalizing ESPN game: {e}")
+            continue
+    return games
+
+def normalize_live_games(scoreboard: Dict) -> List[Dict]:
+    """将 NBA Live API 数据格式转换为统一格式"""
+    games = []
+    raw_games = scoreboard.get('games', [])
+    
+    for game in raw_games:
+        try:
+            home = game.get('homeTeam', {})
+            away = game.get('awayTeam', {})
+            
+            normalized = {
+                'gameId': game.get('gameId'),
+                'gameDate': game.get('gameTimeUTC'),
+                'gameStatus': game.get('gameStatusText'),
+                'gameStatusId': game.get('gameStatus'),
+                'period': game.get('period', 0),
+                'gameClock': game.get('gameClock', ''),
+                'homeTeam': {
+                    'teamId': home.get('teamId'),
+                    'teamName': home.get('teamName'),
+                    'teamCity': home.get('teamCity'),
+                    'teamAbbreviation': home.get('teamTricode'),
+                    'score': int(home.get('score', 0)),
+                    'wins': home.get('wins', 0),
+                    'losses': home.get('losses', 0),
+                },
+                'awayTeam': {
+                    'teamId': away.get('teamId'),
+                    'teamName': away.get('teamName'),
+                    'teamCity': away.get('teamCity'),
+                    'teamAbbreviation': away.get('teamTricode'),
+                    'score': int(away.get('score', 0)),
+                    'wins': away.get('wins', 0),
+                    'losses': away.get('losses', 0),
+                }
+            }
+            games.append(normalized)
+        except Exception as e:
+            logger.error(f"Error normalizing live game: {e}")
+            continue
+    
+    return games
+
+def try_scoreboard_enhanced(date: Optional[str] = None) -> List[Dict]:
+    """
+    增强版比分获取函数 - 多数据源容错
+    按优先级尝试不同数据源
+    """
+    
+    # 0. 优先检查环境变量配置的远程源
+    src = NBA_SOURCE_URL
+    if src:
+        try:
+            r = requests.get(src, timeout=10)
+            j = r.json() if 'application/json' in (r.headers.get('content-type') or '') else {}
+            if 'games' in j:
+                logger.info("Fetched from configured remote source")
+                return j['games']
+            else:
+                scoreboard_data = extract_scoreboard_data(j)
+                return normalize_games(scoreboard_data)
+        except Exception as e:
+            logger.warning(f"Remote source error: {e}")
+    
+    # 1. 如果是查询当天数据，优先使用 AWS S3 (最稳定)
+    if date is None or date == get_today_date_formatted():
+        scoreboard = fetch_from_aws_s3()
+        if scoreboard:
+            logger.info("Fetched from AWS S3")
+            return normalize_live_games(scoreboard)
+        
+        # 2. 尝试 CDN
+        scoreboard = fetch_from_cdn()
+        if scoreboard:
+            logger.info("Fetched from NBA CDN")
+            return normalize_live_games(scoreboard)
+    
+    # 3. 尝试直接调用 stats.nba.com API
+    data = fetch_from_stats_api(date)
+    if data:
+        logger.info("Fetched from stats.nba.com API")
+        scoreboard_data = extract_scoreboard_data(data)
+        return normalize_games(scoreboard_data)
+    
+    # 4. 尝试 nba_api 库
+    try:
+        from nba_api.stats.endpoints import scoreboardv2
+        if date and len(date) == 8 and date.isdigit():
+            formatted_date = f"{date[:4]}-{date[4:6]}-{date[6:8]}"
+        else:
+            formatted_date = date or get_today_date_est()
+        
+        sb = scoreboardv2.ScoreboardV2(game_date=formatted_date)
+        data = sb.get_dict()
+        scoreboard_data = extract_scoreboard_data(data)
+        logger.info("Fetched from nba_api library")
+        return normalize_games(scoreboard_data)
+    except Exception as e:
+        logger.warning(f"nba_api library error: {e}")
+    
+    # 5. 最后备用: ESPN API
+    games = fetch_from_espn(date=date)
+    if games:
+        logger.info("Fetched from ESPN API (fallback)")
+        return games
+    
+    # 6. 如果都失败了，尝试 mock data
+    try:
+        from mock_data import create_mock_scoreboard_data
+        mock_data = create_mock_scoreboard_data()
+        logger.warning("Using mock data (all sources failed)")
+        return mock_data.get('games', [])
+    except Exception as e:
+        logger.error(f"All data sources failed, mock data unavailable: {e}")
+        return []
+
+# ==========================================
+# 缓存与定时刷新
+# ==========================================
+
+# 简单的内存缓存
+_games_cache = {
+    'data': [],
+    'timestamp': 0,
+    'ttl': 30  # 缓存30秒
+}
+_cache_lock = threading.Lock()
+
+def get_cached_games() -> List[Dict]:
+    """获取缓存的比赛数据"""
+    current_time = time.time()
+    
+    with _cache_lock:
+        if current_time - _games_cache['timestamp'] < _games_cache['ttl']:
+            return _games_cache['data']
+        
+        # 缓存过期，重新获取
+        games = try_scoreboard_enhanced()
+        _games_cache['data'] = games
+        _games_cache['timestamp'] = current_time
+        return games
 
 # ==========================================
 # Ingestion Logic 
@@ -695,6 +931,84 @@ def nba_scoreboard():
     date = request.args.get('date')
     games = try_scoreboard(date)
     return jsonify({ 'games': games, 'date': date })
+
+@app.get('/nba/today')
+def nba_today():
+    """获取今天的所有比赛"""
+    games = try_scoreboard_enhanced()
+    return jsonify({
+        'success': True,
+        'date': get_today_date_est(),
+        'count': len(games),
+        'games': games
+    })
+
+@app.get('/nba/schedule/<date>')
+def nba_schedule_by_date(date: str):
+    """
+    获取指定日期的比赛
+    日期格式: YYYYMMDD 或 YYYY-MM-DD
+    """
+    try:
+        games = try_scoreboard_enhanced(date)
+        return jsonify({
+            'success': True,
+            'date': date,
+            'count': len(games),
+            'games': games
+        })
+    except Exception as e:
+        logger.error(f"Error fetching schedule for {date}: {e}")
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+@app.get('/nba/live')
+def nba_live_games():
+    """只获取正在进行的比赛"""
+    all_games = try_scoreboard_enhanced()
+    live_games = [g for g in all_games if g.get('gameStatusId') == 2 or 
+                  'Q' in str(g.get('gameStatus', '')) or
+                  ':' in str(g.get('gameStatus', ''))]
+    return jsonify({
+        'success': True,
+        'count': len(live_games),
+        'games': live_games
+    })
+
+@app.get('/nba/upcoming')
+def nba_upcoming_games():
+    """获取今天即将开始的比赛"""
+    all_games = try_scoreboard_enhanced()
+    upcoming = [g for g in all_games if g.get('gameStatusId') == 1 or 
+                'PM' in str(g.get('gameStatus', '')) or
+                'ET' in str(g.get('gameStatus', ''))]
+    return jsonify({
+        'success': True,
+        'count': len(upcoming),
+        'games': upcoming
+    })
+
+@app.get('/nba/finished')
+def nba_finished_games():
+    """获取今天已结束的比赛"""
+    all_games = try_scoreboard_enhanced()
+    finished = [g for g in all_games if g.get('gameStatusId') == 3 or 
+                'Final' in str(g.get('gameStatus', ''))]
+    return jsonify({
+        'success': True,
+        'count': len(finished),
+        'games': finished
+    })
+
+@app.get('/nba/scoreboard/cached')
+def nba_scoreboard_cached():
+    """获取缓存的比分数据（推荐用于频繁请求）"""
+    games = get_cached_games()
+    return jsonify({
+        'success': True,
+        'cached': True,
+        'count': len(games),
+        'games': games
+    })
 
 @app.get('/nba/teams')
 def nba_teams():
