@@ -10,6 +10,9 @@ mod models;
 mod utils;
 mod risk_daemon;
 mod claims_worker;
+mod payout_worker;
+mod limit_order_daemon;
+mod order_recovery_daemon;
 mod onchain;
 
 #[actix_web::main]
@@ -43,6 +46,9 @@ async fn main() -> std::io::Result<()> {
 
     let _risk = risk_daemon::spawn_risk_daemon(app_state.clone());
     let _claims = claims_worker::spawn_claims_worker(std::sync::Arc::new(app_state.clone()));
+    let _payout = payout_worker::spawn_payout_worker(std::sync::Arc::new(app_state.clone()));
+    let _limit_order = limit_order_daemon::spawn_limit_order_daemon(std::sync::Arc::new(app_state.clone()));
+    let _recovery = order_recovery_daemon::spawn_order_recovery_daemon(std::sync::Arc::new(app_state.clone()));
 
     // CORS配置: 支持通过FRONTEND_URL环境变量指定前端域名
     // 开发环境可以不设置FRONTEND_URL,默认允许所有源
@@ -105,10 +111,13 @@ async fn main() -> std::io::Result<()> {
                     .route("/markets/{id}/stats", web::get().to(routes::markets::get_market_stats))
                     .route("/markets/raw/by-market-id", web::get().to(routes::markets::get_market_raw_by_market_id))
                     .route("/orders", web::post().to(routes::orders::create_order))
+                    .route("/orders/address", web::post().to(routes::orders::create_order_by_address))
+                    .route("/orders/sign-message", web::get().to(routes::orders::get_sign_message_template))
                     .route("/orders/{id}", web::get().to(routes::orders::get_order))
                     .route("/orders/{id}", web::put().to(routes::orders::update_order_status))
                     .route("/orders/{id}", web::delete().to(routes::orders::delete_order))
                     .route("/orders/{id}/claim", web::post().to(routes::orders::claim_order))
+                    .route("/orders/{id}/claim-status", web::get().to(routes::orders::get_claim_status))
                     .route("/users/{address}/orders", web::get().to(routes::orders::get_user_orders))
                     .route("/users/{address}/stats", web::get().to(routes::orders::get_user_stats))
                     .route("/users/stats", web::get().to(routes::orders::get_user_stats_by_query))
@@ -135,6 +144,9 @@ async fn main() -> std::io::Result<()> {
                     .route("/sports/live/odds/random", web::get().to(routes::sports_live::get_random_odds))
                     .route("/sports/history/odds", web::get().to(routes::sports_live::get_history_odds))
             .route("/sports/history/events", web::get().to(routes::sports_live::get_history_events))
+                    // SSE 事件推送
+                    .route("/events/stream", web::get().to(routes::sse_events::events_stream))
+                    .route("/events/ping", web::post().to(routes::sse_events::ping_event))
                     .route("/odds_ticks/history", web::get().to(routes::sports_live::get_odds_ticks_history))
                     .route("/odds_ticks/latest", web::get().to(routes::sports_live::get_odds_ticks_latest))
                     .route("/sports/live/sim/start", web::post().to(routes::sports_live::sim_start))

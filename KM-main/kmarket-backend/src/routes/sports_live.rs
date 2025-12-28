@@ -571,7 +571,7 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
             LOWER(away_nba.full_name) LIKE '%' || LOWER(m.away_name) || '%' OR
             LOWER(m.away_name) LIKE '%' || LOWER(away_nba.city) || '%'
          )
-         WHERE CAST(m.market_id AS TEXT) = $1
+         WHERE (CAST(m.market_id AS TEXT) = $1 OR CAST(m.api_match_id AS TEXT) = $1)
          ORDER BY (m.sim_started_at IS NOT NULL AND NOW() BETWEEN m.sim_started_at AND m.sim_ends_at) DESC,
                   m.sim_started_at DESC NULLS LAST,
                   m.id DESC

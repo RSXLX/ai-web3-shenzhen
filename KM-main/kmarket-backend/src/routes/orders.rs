@@ -1,8 +1,10 @@
 use actix_web::{web, HttpResponse, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use crate::state::AppState;
 use crate::repository::order_repo::{OrderRepository, CreateOrderRequest};
 use crate::utils::response::ApiResponse;
+use crate::utils::odds_validator::{OddsValidator, OddsValidationRequest, OrderType};
+use crate::utils::errors::{ApiErrorCode, ApiError};
 
 use ethers::core::types::U256;
 use crate::onchain::eth::{EthConfig, KmarkTokenService, parse_evm_address, PredictionMarketCalls};
@@ -19,15 +21,56 @@ pub struct CreateOrderBody {
     pub market_id: i64,
     pub amount: f64,
     pub odds: f64,
+    pub odds_ts: Option<i64>,           // 用户获取赔率的时间戳（毫秒）
     pub option: i16,
     pub signature: String,
+    pub order_type: Option<String>,     // "market" | "limit"，默认 "market"
+    pub limit_odds: Option<f64>,        // 限价单目标赔率
 }
+
+/// 按钱包地址创建订单（前端友好接口）
+#[derive(Deserialize)]
+pub struct CreateOrderByAddressBody {
+    pub wallet_address: String,         // 用户钱包地址
+    pub market_id: i64,
+    pub amount: f64,
+    pub odds: f64,
+    pub odds_ts: Option<i64>,
+    pub option: i16,                    // 1=主队, 2=客队
+    pub signature: String,
+    pub order_type: Option<String>,
+    pub limit_odds: Option<f64>,
+}
+
+/// 签名消息模板请求
+#[derive(Deserialize)]
+pub struct SignMessageQuery {
+    pub market_id: i64,
+    pub amount: f64,
+    pub option: i16,
+    pub wallet_address: String,
+}
+
+/// 签名消息模板响应
+#[derive(Serialize)]
+pub struct SignMessageResponse {
+    pub message: String,
+    pub nonce: String,
+    pub expires_at: i64,
+}
+
 
 pub async fn create_order(
     state: web::Data<AppState>,
     body: web::Json<CreateOrderBody>,
 ) -> Result<HttpResponse> {
     tracing::info!("create_order: checking user_id={}", body.user_id);
+    
+    // 0. 解析订单类型
+    let order_type_str = body.order_type.as_deref().unwrap_or("market");
+    let order_type = OrderType::from_str(order_type_str)
+        .map_err(|e| actix_web::error::ErrorBadRequest(format!("Invalid order type: {}", e)))?;
+    
     // 1. Check user exists & get address
     let user_addr_str: Option<String> = sqlx::query_scalar("SELECT address FROM users WHERE id = $1")
         .bind(body.user_id)
@@ -47,17 +90,69 @@ pub async fn create_order(
         return Err(actix_web::error::ErrorBadRequest(format!("Insufficient funds: {}", e)));
     }
 
-    // 1. Create in DB (Status: placed, Onchain: PENDING)
+    // 2. 赔率校验
+    let validator = OddsValidator::new(state.db_pool.clone());
+    let validation_req = OddsValidationRequest {
+        market_id: body.market_id,
+        option: body.option as u8,
+        submitted_odds: body.odds,
+        submitted_ts: body.odds_ts,
+        order_type: order_type.clone(),
+        limit_odds: body.limit_odds,
+    };
+    
+    let validation_result = validator.validate(&validation_req).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Odds validation error: {}", e)))?;
+    
+    if !validation_result.is_valid {
+        tracing::warn!(
+            "Order rejected due to odds validation failure: {:?}",
+            validation_result.rejection_reason
+        );
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+            "ODDS_VALIDATION_FAILED",
+            &validation_result.rejection_reason.unwrap_or_else(|| "Invalid odds".to_string()),
+        )));
+    }
+    
+    tracing::info!(
+        "Odds validation passed: submitted={}, validated={}, deviation={}bps",
+        body.odds, validation_result.validated_odds, validation_result.deviation_bps
+    );
+
+    // 3. Create in DB (Status: placed, Onchain: PENDING)
     let repo = OrderRepository::new(state.db_pool.clone());
     let order = repo.create_with_audit(CreateOrderRequest {
         order_id: body.order_id,
         user_id: body.user_id,
         market_id: body.market_id,
         amount: body.amount,
-        odds: body.odds,
+        odds: validation_result.validated_odds,  // 使用验证后的赔率
         option: body.option,
         signature: body.signature.clone(),
     }).await.map_err(|e| actix_web::error::ErrorBadRequest(e))?;
+    
+    // 4. 更新订单的赔率校验字段
+    sqlx::query(
+        r#"UPDATE orders 
+           SET order_type = $1, 
+               submitted_odds = $2, 
+               validated_odds = $3, 
+               odds_tick_id = $4, 
+               odds_tick_ts = $5,
+               limit_odds = $6
+           WHERE id = $7"#
+    )
+    .bind(order_type.as_str())
+    .bind(body.odds)
+    .bind(validation_result.validated_odds)
+    .bind(validation_result.odds_tick_id)
+    .bind(validation_result.odds_tick_ts)
+    .bind(body.limit_odds)
+    .bind(order.id)
+    .execute(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to update order validation fields: {}", e)))?;
 
     // 2. Construct Relayer Task
     let contract_addr = std::env::var("CONTRACT_ADDRESS").unwrap_or_else(|_| "0x0000000000000000000000000000000000000000".to_string());
@@ -275,166 +370,367 @@ pub async fn delete_order(state: web::Data<AppState>, path: web::Path<OrderPath>
 #[derive(Deserialize)]
 pub struct ClaimOrderBody { pub wallet_address: String }
 
+/// 异步化的订单奖励领取接口
+/// 不再同步等待链上确认，而是创建 payout_claim 记录并立即返回
+/// 由 payout_worker 后台处理实际的链上 mint 操作
 pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>, body: web::Json<ClaimOrderBody>) -> Result<HttpResponse> {
+    use crate::repository::payout_repo;
+    
     let id = path.id;
     let requested_wallet = body.wallet_address.trim().to_string();
-    if requested_wallet.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_ARGS", "wallet_address required"))); }
-    let row = sqlx::query(r#"SELECT o.id, o.status, o.close_price::DOUBLE PRECISION AS close_price, o.close_pnl::DOUBLE PRECISION AS close_pnl, o.is_claimed, o.payout_signature, o.confirmation_status, u.address AS user_address FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = $1"#)
-        .bind(id)
-        .fetch_optional(&state.db_pool)
-        .await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-    if row.is_none() { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("NOT_FOUND", "order not found"))); }
-    let r = row.unwrap();
-    let status: String = r.try_get("status").unwrap_or_else(|_| "placed".to_string());
-    let claimed: Option<bool> = r.try_get("is_claimed").ok();
-    let close_price: f64 = r.try_get("close_price").unwrap_or(0.0);
-    let close_pnl: f64 = r.try_get("close_pnl").unwrap_or(0.0);
-    let payout_sig: Option<String> = r.try_get::<Option<String>, _>("payout_signature").ok().flatten();
-    let confirmation: Option<String> = r.try_get::<Option<String>, _>("confirmation_status").ok().flatten();
-    let owner_wallet: String = r.try_get("user_address").unwrap_or_else(|_| String::new());
-    let is_offline = status.to_ascii_lowercase() != "settled";
     
-    // Check-Then-Act check (still useful for fast rejection)
-    if claimed.unwrap_or(false)
-        || payout_sig.as_ref().map(|s| !s.is_empty()).unwrap_or(false)
-        || matches!(confirmation.as_deref(), Some("claimed") | Some("offline") | Some("offline_claimed"))
-    {
-        return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({"id": id, "claimed": true }))));
+    if requested_wallet.is_empty() {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_ARGS", "wallet_address required")));
     }
-    if close_pnl <= 0.0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("NO_PROFIT", "no profit"))); }
-    if owner_wallet.is_empty() { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("OWNER_WALLET_MISSING", "order owner wallet missing"))); }
-    if owner_wallet.trim().to_ascii_lowercase() != requested_wallet.trim().to_ascii_lowercase() {
-        return Ok(HttpResponse::Unauthorized().json(ApiResponse::<()>::error("NOT_ORDER_OWNER", "wallet not match order owner")));
-    }
-
-    // --- Optimistic Locking Start ---
-    // Try to set status to 'claiming'. If rows_affected is 0, it means it's already locked or claimed.
-    // confirmation_status NOT IN ('claiming', 'claimed', 'offline_claimed') ensures we don't double-process.
-    // We execute this immediately against the pool to hold the state.
-    let lock_result = sqlx::query(
-        r#"UPDATE orders 
-           SET confirmation_status = 'claiming' 
-           WHERE id = $1 
-             AND is_claimed = FALSE 
-             AND (confirmation_status IS NULL OR confirmation_status NOT IN ('claiming', 'claimed', 'offline_claimed', 'offline'))"#
+    
+    // 1. 查询订单信息
+    let row = sqlx::query(
+        r#"SELECT o.id, o.status, o.close_pnl::DOUBLE PRECISION AS close_pnl, 
+                  o.is_claimed, u.address AS user_address 
+           FROM orders o 
+           JOIN users u ON u.id = o.user_id 
+           WHERE o.id = $1"#
     )
     .bind(id)
-    .execute(&state.db_pool)
+    .fetch_optional(&state.db_pool)
     .await
     .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-
-    if lock_result.rows_affected() == 0 {
-        // Locked by another request or already claimed
+    
+    if row.is_none() {
+        return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("NOT_FOUND", "order not found")));
+    }
+    
+    let r = row.unwrap();
+    let status: String = r.try_get("status").unwrap_or_else(|_| "placed".to_string());
+    let close_pnl: f64 = r.try_get("close_pnl").unwrap_or(0.0);
+    let claimed: Option<bool> = r.try_get("is_claimed").ok();
+    let owner_wallet: String = r.try_get("user_address").unwrap_or_else(|_| String::new());
+    
+    // 2. 验证：已领取
+    if claimed.unwrap_or(false) {
         return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
-            "id": id, 
-            "claimed": true, 
-            "message": "Order is being processed or already claimed" 
+            "id": id,
+            "claimed": true,
+            "message": "Already claimed"
         }))));
     }
-    // --- Optimistic Locking End ---
-
-    let token_addr_env = std::env::var("TOKEN_ADDRESS")
-        .or_else(|_| std::env::var("KMARK_TOKEN_ADDRESS"))
-        .or_else(|_| std::env::var("NEXT_PUBLIC_KMARK_ADDR"))
-        .or_else(|_| std::env::var("NEXT_PUBLIC_BSC_TOKEN_ADDRESS"))
-        .map_err(|e| {
-            // Revert lock logic if config error (though unlikely) - strictly we should revert here too but let's just fail
-            actix_web::error::ErrorInternalServerError("missing token address")
-        })?;
     
-    // We need to handle errors in minting by reverting the lock
-    let to_addr_res = parse_evm_address(&owner_wallet).ok_or_else(|| actix_web::error::ErrorBadRequest("bad wallet address"));
-    if let Err(e) = to_addr_res {
-        // Revert lock
-        let _ = sqlx::query("UPDATE orders SET confirmation_status = 'pending' WHERE id = $1")
-            .bind(id).execute(&state.db_pool).await;
-        return Err(e);
+    // 3. 验证：必须是已结算的订单
+    if status.to_ascii_lowercase() != "settled" {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_STATUS", "Order must be settled first")));
     }
-    let to_addr = to_addr_res.unwrap();
-
-    let cfg_res = EthConfig::from_env_for(&token_addr_env).map_err(|e| actix_web::error::ErrorInternalServerError(e));
-    if let Err(e) = cfg_res {
-         let _ = sqlx::query("UPDATE orders SET confirmation_status = 'pending' WHERE id = $1")
-            .bind(id).execute(&state.db_pool).await;
-        return Err(e);
-    }
-    let cfg = cfg_res.unwrap();
-
-    let svc_res = KmarkTokenService::new(cfg).await.map_err(|e| actix_web::error::ErrorInternalServerError(e));
-     if let Err(e) = svc_res {
-         let _ = sqlx::query("UPDATE orders SET confirmation_status = 'pending' WHERE id = $1")
-            .bind(id).execute(&state.db_pool).await;
-        return Err(e);
-    }
-    let svc = svc_res.unwrap();
-
-    let gas_limit = std::env::var("GAS_LIMIT").ok().and_then(|s| s.parse::<u64>().ok()).map(U256::from).unwrap_or(U256::from(200_000u64));
-    let gas_price = std::env::var("MAX_GAS_PRICE").ok().and_then(|s| s.parse::<u64>().ok()).map(U256::from).unwrap_or(U256::from(20_000_000_000u64));
-    let amount_wei = U256::from((close_pnl * 1e18f64) as u128);
     
-    // Act
-    let receipt = svc.mint_kmark(to_addr, amount_wei, gas_limit, gas_price).await;
+    // 4. 验证：必须有盈利
+    if close_pnl <= 0.0 {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("NO_PROFIT", "No profit to claim")));
+    }
     
-    match receipt {
-        Ok(rcpt) => {
-            let tx_hash = format!("0x{:x}", rcpt.transaction_hash);
-            let gas_used = rcpt.gas_used.map(|g| g.as_u64());
-            let block_number = rcpt.block_number.map(|b| b.as_u64());
-            let block_time = rcpt.block_number.map(|_| chrono::Utc::now());
-            let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-            let _ = sqlx::query(r#"UPDATE orders SET is_claimed = TRUE, payout_signature = $1 WHERE id = $2"#)
-                .bind(&tx_hash)
-                .bind(id)
-                .execute(&mut *tx)
-                .await;
-            if is_offline {
-                let _ = sqlx::query(r#"UPDATE orders SET confirmation_status = 'offline_claimed', gateway = COALESCE(gateway, 'offline_mint') WHERE id = $1"#)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await;
-            } else {
-                let _ = sqlx::query(r#"UPDATE orders SET confirmation_status = 'claimed' WHERE id = $1"#)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await;
-            }
-            let _ = sqlx::query("INSERT INTO audit_logs (action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4)")
-                .bind("orders.claim.onchain")
-                .bind("orders")
-                .bind(id)
-                .bind(serde_json::json!({ "wallet_address": owner_wallet, "requested_wallet": requested_wallet, "tx_hash": tx_hash, "mint_amount": close_pnl, "gas_used": gas_used, "block_number": block_number, "block_time": block_time }))
-                .execute(&mut *tx)
-                .await;
-             
-             // ... audit handling ...
-            if is_offline {
-                let _ = sqlx::query("INSERT INTO audit_logs (action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4)")
-                    .bind("orders.claim.offline")
-                    .bind("orders")
-                    .bind(id)
-                    .bind(serde_json::json!({ "wallet_address": owner_wallet, "requested_wallet": requested_wallet, "tx_hash": tx_hash, "mint_amount": close_pnl }))
-                    .execute(&mut *tx)
-                    .await;
-            }
-            tx.commit().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-            Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({ "id": id, "txHash": tx_hash }))))
+    // 5. 验证：钱包地址匹配
+    if owner_wallet.is_empty() {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("OWNER_WALLET_MISSING", "Order owner wallet missing")));
+    }
+    
+    if owner_wallet.trim().to_ascii_lowercase() != requested_wallet.trim().to_ascii_lowercase() {
+        return Ok(HttpResponse::Unauthorized().json(ApiResponse::<()>::error("NOT_ORDER_OWNER", "Wallet address does not match order owner")));
+    }
+    
+    // 6. 检查是否已存在 payout_claim
+    if let Ok(Some(existing_claim)) = payout_repo::get_claim_by_order_id(&state.db_pool, id).await {
+        return Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+            "claimId": existing_claim.id,
+            "status": existing_claim.status,
+            "txHash": existing_claim.tx_hash,
+            "message": "Claim request already exists"
+        }))));
+    }
+    
+    // 7. 创建 payout_claim 记录
+    let amount_wei = ((close_pnl * 1e18) as u128).to_string();
+    
+    let claim = payout_repo::create_claim(&state.db_pool, id, &requested_wallet, &amount_wei)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to create payout claim: {}", e)))?;
+    
+    tracing::info!(
+        "Created payout claim {} for order {} (amount: {} KMARK)",
+        claim.id,
+        id,
+        close_pnl
+    );
+    
+    // 8. 立即返回，后台处理
+    Ok(HttpResponse::Accepted().json(ApiResponse::success(serde_json::json!({
+        "claimId": claim.id,
+        "status": "pending",
+        "message": "Claim request submitted successfully. Processing in background.",
+        "estimatedTime": "30-60 seconds"
+    }))))
+}
+
+/// 查询订单的 payout claim 状态
+pub async fn get_claim_status(state: web::Data<AppState>, path: web::Path<OrderPath>) -> Result<HttpResponse> {
+    use crate::repository::payout_repo;
+    
+    let order_id = path.id;
+    
+    let claim = payout_repo::get_claim_by_order_id(&state.db_pool, order_id)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    match claim {
+        Some(c) => Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+            "claimId": c.id,
+            "orderId": c.order_id,
+            "status": c.status,
+            "txHash": c.tx_hash,
+            "error": c.error,
+            "createdAt": c.created_at,
+            "updatedAt": c.updated_at
+        })))),
+        None => Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("NOT_FOUND", "No claim found for this order")))
+    }
+}
+
+// ============================================
+// 新增：按地址创建订单（前端友好接口）
+// ============================================
+
+/// 获取下注签名消息模板
+/// GET /api/v1/orders/sign-message?market_id=1&amount=100&option=1&wallet_address=0x...
+pub async fn get_sign_message_template(
+    query: web::Query<SignMessageQuery>,
+) -> Result<HttpResponse> {
+    let wallet_address = query.wallet_address.trim().to_lowercase();
+    
+    // 验证地址格式
+    if wallet_address.len() != 42 || !wallet_address.starts_with("0x") {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+            ApiErrorCode::InvalidAddress.code(),
+            ApiErrorCode::InvalidAddress.message(),
+        )));
+    }
+    
+    // 验证金额
+    if query.amount <= 0.0 {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+            ApiErrorCode::InvalidAmount.code(),
+            ApiErrorCode::InvalidAmount.message(),
+        )));
+    }
+    
+    // 验证选项
+    if query.option != 1 && query.option != 2 {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+            ApiErrorCode::InvalidArgs.code(),
+            "option must be 1 (home) or 2 (away)",
+        )));
+    }
+    
+    let nonce = uuid::Uuid::new_v4().to_string();
+    let now = chrono::Utc::now();
+    let expires_at = now + chrono::Duration::minutes(5);
+    
+    // 构建标准化签名消息
+    let message = format!(
+        "KMarket Order Signature\n\nAction: Place Bet\nMarket ID: {}\nAmount: {} KMARK\nOption: {}\nWallet: {}\nNonce: {}\nExpires: {}",
+        query.market_id,
+        query.amount,
+        if query.option == 1 { "Home" } else { "Away" },
+        wallet_address,
+        nonce,
+        expires_at.to_rfc3339()
+    );
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(SignMessageResponse {
+        message,
+        nonce,
+        expires_at: expires_at.timestamp(),
+    })))
+}
+
+/// 按钱包地址创建订单
+/// POST /api/v1/orders/address
+pub async fn create_order_by_address(
+    state: web::Data<AppState>,
+    body: web::Json<CreateOrderByAddressBody>,
+) -> Result<HttpResponse> {
+    let wallet_address = body.wallet_address.trim().to_lowercase();
+    
+    tracing::info!("create_order_by_address: wallet={}", wallet_address);
+    
+    // 1. 验证地址格式
+    if wallet_address.len() != 42 || !wallet_address.starts_with("0x") {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+            ApiErrorCode::InvalidAddress.code(),
+            ApiErrorCode::InvalidAddress.message(),
+        )));
+    }
+    
+    // 2. 验证金额
+    if body.amount <= 0.0 {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+            ApiErrorCode::InvalidAmount.code(),
+            ApiErrorCode::InvalidAmount.message(),
+        )));
+    }
+    
+    // 3. 查找或创建用户
+    let user_row: Option<(i64,)> = sqlx::query_as(
+        "SELECT id FROM users WHERE LOWER(address) = LOWER($1)"
+    )
+    .bind(&wallet_address)
+    .fetch_optional(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(format!("DB error: {}", e)))?;
+    
+    let user_id = match user_row {
+        Some((id,)) => id,
+        None => {
+            // 自动创建用户
+            let new_user: (i64,) = sqlx::query_as(
+                "INSERT INTO users (address, status, version) VALUES ($1, 'active', 1) RETURNING id"
+            )
+            .bind(&wallet_address)
+            .fetch_one(&state.db_pool)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to create user: {}", e)))?;
+            new_user.0
         }
-        Err(e) => {
-            // Revert lock on failure so user can try again
-             let _ = sqlx::query(r#"UPDATE orders SET confirmation_status = 'pending' WHERE id = $1"#)
-                    .bind(id)
-                    .execute(&state.db_pool)
-                    .await;
-
-            let _ = sqlx::query("INSERT INTO audit_logs (action, resource, resource_id, payload_json) VALUES ($1,$2,$3,$4)")
-                .bind("orders.claim.failed")
-                .bind("orders")
-                .bind(id)
-                .bind(serde_json::json!({ "wallet_address": owner_wallet, "requested_wallet": requested_wallet, "mint_amount": close_pnl, "error": format!("{}", e) }))
-                .execute(&state.db_pool)
-                .await;
-            Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error("CLAIM_FAILED", "mint failed")))
-        }
+    };
+    
+    tracing::info!("create_order_by_address: user_id={}", user_id);
+    
+    // 4. 生成订单 ID（时间戳 + 随机数）
+    let order_id = chrono::Utc::now().timestamp_millis();
+    
+    // 5. 解析订单类型
+    let order_type_str = body.order_type.as_deref().unwrap_or("market");
+    let order_type = OrderType::from_str(order_type_str)
+        .map_err(|e| actix_web::error::ErrorBadRequest(format!("Invalid order type: {}", e)))?;
+    
+    // 6. 验证用户余额
+    let user_addr = ethers::types::Address::from_str(&wallet_address)
+        .map_err(|_| actix_web::error::ErrorBadRequest(ApiErrorCode::InvalidAddress.message()))?;
+    
+    let amount_wei = U256::from((body.amount * 1e18) as u64);
+    if let Err(e) = state.chain_service.verify_user_funds(user_addr, amount_wei).await {
+        tracing::warn!("Order rejected due to insufficient funds: {:?}", e);
+        return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+            ApiErrorCode::InsufficientFunds.code(),
+            &format!("{}: {}", ApiErrorCode::InsufficientFunds.message(), e),
+        )));
     }
+    
+    // 7. 赔率校验
+    let validator = OddsValidator::new(state.db_pool.clone());
+    let validation_req = OddsValidationRequest {
+        market_id: body.market_id,
+        option: body.option as u8,
+        submitted_odds: body.odds,
+        submitted_ts: body.odds_ts,
+        order_type: order_type.clone(),
+        limit_odds: body.limit_odds,
+    };
+    
+    let validation_result = validator.validate(&validation_req).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Odds validation error: {}", e)))?;
+    
+    if !validation_result.is_valid {
+        tracing::warn!(
+            "Order rejected due to odds validation failure: {:?}",
+            validation_result.rejection_reason
+        );
+        return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+            ApiErrorCode::OddsValidationFailed.code(),
+            &validation_result.rejection_reason.unwrap_or_else(|| ApiErrorCode::OddsValidationFailed.message().to_string()),
+        )));
+    }
+    
+    tracing::info!(
+        "Odds validation passed: submitted={}, validated={}, deviation={}bps",
+        body.odds, validation_result.validated_odds, validation_result.deviation_bps
+    );
+    
+    // 8. 创建订单
+    let repo = OrderRepository::new(state.db_pool.clone());
+    let order = repo.create_with_audit(CreateOrderRequest {
+        order_id,
+        user_id,
+        market_id: body.market_id,
+        amount: body.amount,
+        odds: validation_result.validated_odds,
+        option: body.option,
+        signature: body.signature.clone(),
+    }).await.map_err(|e| actix_web::error::ErrorBadRequest(format!("{}", e)))?;
+    
+    // 9. 更新订单的赔率校验字段
+    sqlx::query(
+        r#"UPDATE orders 
+           SET order_type = $1, 
+               submitted_odds = $2, 
+               validated_odds = $3, 
+               odds_tick_id = $4, 
+               odds_tick_ts = $5,
+               limit_odds = $6
+           WHERE id = $7"#
+    )
+    .bind(order_type.as_str())
+    .bind(body.odds)
+    .bind(validation_result.validated_odds)
+    .bind(validation_result.odds_tick_id)
+    .bind(validation_result.odds_tick_ts)
+    .bind(body.limit_odds)
+    .bind(order.id)
+    .execute(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to update order validation fields: {}", e)))?;
+    
+    // 10. 构建链上交易任务
+    let contract_addr = std::env::var("CONTRACT_ADDRESS")
+        .unwrap_or_else(|_| "0x0000000000000000000000000000000000000000".to_string());
+    
+    let signature_bytes = Bytes::from_str(&body.signature)
+        .map_err(|_| actix_web::error::ErrorBadRequest(ApiErrorCode::InvalidSignature.message()))?;
+    
+    let call = PredictionMarketCalls::PlaceOrder(crate::onchain::eth::PlaceOrderCall {
+        market_id: U256::from(body.market_id),
+        option: body.option as u8,
+        amount: U256::from((body.amount * 1e18) as u64),
+        odds: U256::from((body.odds * 100.0) as u64),
+        signature: signature_bytes,
+    });
+    
+    let data_vec = call.encode();
+    let data_hex = format!("0x{}", hex::encode(data_vec));
+    
+    let task = RelayerTask {
+        task_id: uuid::Uuid::new_v4().to_string(),
+        order_id: order.order_id.to_string(),
+        relayer_address: "".to_string(),
+        to: contract_addr,
+        data: data_hex,
+        value: "0x0".to_string(),
+        gas_limit: Some(500000),
+        nonce: None,
+        priority: 0,
+        retry_count: 0,
+        created_at: chrono::Utc::now().timestamp(),
+    };
+    
+    // 11. 推送到交易队列
+    if let Err(e) = state.tx_sender.send(task).await {
+        tracing::error!("Failed to send task to channel: {}", e);
+        return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error(
+            ApiErrorCode::InternalError.code(),
+            "Failed to submit order task",
+        )));
+    }
+    
+    // 12. 返回成功响应
+    Ok(HttpResponse::Accepted().json(ApiResponse::success(serde_json::json!({
+        "orderId": order.order_id,
+        "userId": user_id,
+        "status": "pending_submission",
+        "message": "Order accepted and queued for submission"
+    }))))
 }

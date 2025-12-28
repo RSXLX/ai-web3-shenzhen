@@ -23,3 +23,4 @@ pub mod rewards;
 pub mod session_exchange;
 pub mod wallet;
 pub mod agent;
+pub mod sse_events;

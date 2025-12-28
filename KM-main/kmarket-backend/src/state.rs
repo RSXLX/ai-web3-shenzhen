@@ -136,12 +136,28 @@ impl AppState {
 /// Append appropriate sslmode to DSN. Default: require for non-localhost, prefer for localhost.
 pub fn apply_sslmode_to_url(dsn: &str) -> String {
     let has_param = dsn.contains('?');
-    let has_ssl = dsn.contains("sslmode=");
-    if has_ssl { return dsn.to_string(); }
+    let mut new_dsn = dsn.to_string();
+    
+    // 强制设置 lc_messages 为 C 以避免非 UTF-8 错误
+    if !dsn.contains("lc_messages=") {
+        if has_param {
+            new_dsn.push_str("&options=-c%20lc_messages=C");
+        } else {
+            new_dsn.push_str("?options=-c%20lc_messages=C");
+        }
+    }
 
-    let is_local = dsn.contains("localhost") || dsn.contains("127.0.0.1");
+    let has_ssl = new_dsn.contains("sslmode=");
+    if has_ssl { return new_dsn; }
+
+    let is_local = new_dsn.contains("localhost") || new_dsn.contains("127.0.0.1");
     let ssl = if is_local { "sslmode=prefer" } else { "sslmode=require" };
-    if has_param { format!("{}&{}", dsn, ssl) } else { format!("{}?{}", dsn, ssl) }
+    
+    if new_dsn.contains('?') {
+        format!("{}&{}", new_dsn, ssl)
+    } else {
+        format!("{}?{}", new_dsn, ssl)
+    }
 }
 
 /// Compute exponential backoff delays (ms) for retrying connects.
