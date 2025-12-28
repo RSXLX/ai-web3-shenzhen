@@ -3,7 +3,7 @@ import time
 import json
 import math
 import logging
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 from scheduler import adaptive_stream
@@ -62,6 +62,68 @@ def map_status(s: str | None) -> str:
     if ('in progress' in v) or ('live' in v) or ('in' in v):
         return 'active'
     return 'pending'
+
+
+def try_scoreboard_enhanced(date: Optional[str] = None) -> List[Dict]:
+    """
+    增强版比分获取 - 支持多数据源
+    优先级: TheRundown > 配置源 > AWS S3 > NBA CDN > nba_api
+    """
+    # 1. Try TheRundown API (RapidAPI)
+    if THERUNDOWN_ENABLED:
+        try:
+            logger.info("Trying TheRundown API (RapidAPI)...")
+            from therundown_client import TheRundownClient, normalize_therundown_events
+            
+            client = TheRundownClient()
+            events = client.get_events(date)
+            
+            if events:
+                games = normalize_therundown_events(events)
+                logger.info(f"✅ TheRundown: {len(games)} games")
+                return games
+            else:
+                logger.warning("TheRundown returned no events")
+        except Exception as e:
+            logger.warning(f"TheRundown failed: {e}")
+
+    # 2. Fallback to configured source (if any)
+    configured_source = read_env('NBA_SCOREBOARD_SOURCE')
+    if configured_source:
+        try:
+            logger.info(f"Trying configured source: {configured_source[:80]}...")
+            r = requests.get(configured_source, timeout=10)
+            if r.ok:
+                logger.info("✅ Fetched from configured source")
+                return r.json().get('scoreboard', {}).get('games', [])
+        except Exception as e:
+            logger.warning(f"Configured source failed: {e}")
+
+    # 3. Fallback to AWS S3 (NBA CDN)
+    nba_cdn_url = "https://nba-prod-us-east-1-mediaops-stats.s3.amazonaws.com/NBA/liveData/scoreboard/todaysScoreboard_00.json"
+    try:
+        logger.info("Trying NBA CDN (AWS S3)...")
+        r = requests.get(nba_cdn_url, timeout=10)
+        if r.ok:
+            logger.info("✅ Fetched from NBA CDN")
+            return r.json().get('scoreboard', {}).get('games', [])
+    except Exception as e:
+        logger.warning(f"NBA CDN failed: {e}")
+
+    # 4. Fallback to nba_api
+    try:
+        from nba_api.live.nba.endpoints import scoreboard
+        logger.info("Trying nba_api...")
+        sb = scoreboard.ScoreBoard() if not date else scoreboard.ScoreBoard(gameDate=date)
+        data = sb.get_dict()
+        if data:
+            logger.info("✅ Fetched from nba_api")
+            return data.get('scoreboard', {}).get('games', [])
+    except Exception as e:
+        logger.warning(f"nba_api failed: {e}")
+
+    logger.error("❌ Failed to fetch scoreboard from all sources")
+    return []
 
 
 def fetch_scoreboard(source: str | None = None, date: str | None = None) -> Dict[str, Any]:
@@ -263,9 +325,13 @@ load_local_env()
 log_env_start()
 
 
-BASE = (read_env('NEXT_PUBLIC_API_BASE_URL') or read_env('BACKEND_BASE') or 'http://127.0.0.1:8080/api/v1').rstrip('/')
-ADMIN = read_env('ADMIN_BEARER_TOKEN') or ''
-SVC_TOKEN = read_env('CONTRACT_ADDRESS')
+BASE = os.environ.get('BACKEND_BASE', 'http://127.0.0.1:8080/api/v1')
+ADMIN = os.environ.get('ADMIN_BEARER_TOKEN', '')
+SVC_TOKEN = os.environ.get('SERVICE_TOKEN', '')
+
+# TheRundown API配置
+THERUNDOWN_ENABLED = os.environ.get('THERUNDOWN_ENABLED', 'true').lower() == 'true'
+THERUNDOWN_API_KEY = os.environ.get('THERUNDOWN_API_KEY')
 
 
 def get_json(u: str) -> Dict[str, Any]:

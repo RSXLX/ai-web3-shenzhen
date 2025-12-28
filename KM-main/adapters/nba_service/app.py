@@ -1041,14 +1041,127 @@ def nba_standings():
 
 @app.get('/nba/teams/<team_id>/games')
 def nba_team_games(team_id):
+    """获取球队相关比赛（使用 ScoreboardV2 获取今日比赛信息）"""
     try:
-        from nba_api.stats.endpoints import teamgamelog
-        endpoint = teamgamelog.TeamGameLog(team_id=team_id, season='2024-25')
-        data = endpoint.get_dict()
-        games = parse_utils_result_set(data['resultSets'][0]) if data.get('resultSets') else []
-        return jsonify({ 'success': True, 'data': games })
+        from nba_api.stats.endpoints import scoreboardv2
+        from datetime import datetime, timedelta
+        
+        games = []
+        # 获取最近7天的比赛
+        for day_offset in range(0, -7, -1):
+            try:
+                target_date = (datetime.now() + timedelta(days=day_offset)).strftime('%Y-%m-%d')
+                time.sleep(0.6)
+                sb = scoreboardv2.ScoreboardV2(game_date=target_date, day_offset=0)
+                data = sb.get_dict()
+                
+                # 解析 GameHeader 和 LineScore
+                result_sets = {rs.get('name'): parse_utils_result_set(rs) for rs in data.get('resultSets', []) if rs.get('name')}
+                game_headers = result_sets.get('GameHeader', [])
+                line_scores = result_sets.get('LineScore', [])
+                last_meetings = result_sets.get('LastMeeting', [])
+                
+                # 筛选包含指定球队的比赛
+                for game in game_headers:
+                    home_id = str(game.get('HOME_TEAM_ID', ''))
+                    away_id = str(game.get('VISITOR_TEAM_ID', ''))
+                    if str(team_id) in [home_id, away_id]:
+                        game_id = game.get('GAME_ID')
+                        
+                        # 获取比分
+                        home_score = 0
+                        away_score = 0
+                        for ls in line_scores:
+                            if ls.get('GAME_ID') == game_id:
+                                if str(ls.get('TEAM_ID')) == home_id:
+                                    home_score = ls.get('PTS', 0)
+                                elif str(ls.get('TEAM_ID')) == away_id:
+                                    away_score = ls.get('PTS', 0)
+                        
+                        games.append({
+                            'GAME_ID': game_id,
+                            'GAME_DATE': game.get('GAME_DATE_EST'),
+                            'GAME_STATUS': game.get('GAME_STATUS_TEXT'),
+                            'HOME_TEAM_ID': home_id,
+                            'VISITOR_TEAM_ID': away_id,
+                            'HOME_SCORE': home_score,
+                            'AWAY_SCORE': away_score,
+                            'MATCHUP': f"{game.get('GAMECODE', '')}"
+                        })
+                        
+                if len(games) >= 10:
+                    break
+            except Exception as e:
+                logger.warning(f"ScoreboardV2 error for day {day_offset}: {e}")
+                continue
+        
+        return jsonify({ 'success': True, 'data': games, 'count': len(games) })
     except Exception as e:
         logger.error(f"Error fetching team games: {e}")
+        return jsonify({ 'success': False, 'message': str(e) }), 500
+
+@app.get('/nba/scoreboard/full')
+def nba_scoreboard_full():
+    """获取完整的 ScoreboardV2 数据（包含 LastMeeting、TeamLeaders 等）"""
+    try:
+        from nba_api.stats.endpoints import scoreboardv2
+        
+        date = request.args.get('date')
+        if not date:
+            date = get_today_date_est()
+        
+        sb = scoreboardv2.ScoreboardV2(game_date=date, day_offset=0)
+        data = sb.get_dict()
+        
+        # 解析所有数据集
+        result = {}
+        for rs in data.get('resultSets', []):
+            name = rs.get('name')
+            if name:
+                result[name] = parse_utils_result_set(rs)
+        
+        return jsonify({
+            'success': True,
+            'date': date,
+            'data': result
+        })
+    except Exception as e:
+        logger.error(f"Error fetching full scoreboard: {e}")
+        return jsonify({ 'success': False, 'message': str(e) }), 500
+
+@app.get('/nba/game/<game_id>/details')
+def nba_game_details(game_id):
+    """获取单场比赛详情（通过 ScoreboardV2 获取）"""
+    try:
+        from nba_api.stats.endpoints import boxscoresummaryv2
+        
+        time.sleep(0.6)
+        bs = boxscoresummaryv2.BoxScoreSummaryV2(game_id=game_id)
+        data = bs.get_dict()
+        
+        # 解析所有数据集
+        result = {}
+        for rs in data.get('resultSets', []):
+            name = rs.get('name')
+            if name:
+                result[name] = parse_utils_result_set(rs)
+        
+        # 提取关键信息
+        game_summary = result.get('GameSummary', [{}])[0] if result.get('GameSummary') else {}
+        line_score = result.get('LineScore', [])
+        last_meeting = result.get('LastMeeting', [{}])[0] if result.get('LastMeeting') else {}
+        
+        return jsonify({
+            'success': True,
+            'data': {
+                'summary': game_summary,
+                'lineScore': line_score,
+                'lastMeeting': last_meeting,
+                'full': result
+            }
+        })
+    except Exception as e:
+        logger.error(f"Error fetching game details: {e}")
         return jsonify({ 'success': False, 'message': str(e) }), 500
 
 @app.get('/nba/teams/<team_id>')
