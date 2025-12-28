@@ -1,0 +1,17 @@
+{
+  "total_requests": 3,
+  "successful_requests": 2,
+  "failed_requests": 1,
+  "total_events_fetched": 8,
+  "last_successful_fetch": "2025-12-22T17:36:35.720710",
+  "response_times": [
+    829.4506072998047,
+    1480.3414344787598
+  ],
+  "errors": [
+    {
+      "timestamp": "2025-12-23T09:22:29.955570",
+      "error": "No events returned"
+    }
+  ]
+}

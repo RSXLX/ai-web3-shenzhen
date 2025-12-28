@@ -1,0 +1,611 @@
+[
+  {
+    "event_id": "a3b044a1dc9395c59de238edb53bb04d",
+    "event_date": "2025-12-22T00:00:00Z",
+    "home_team": "Washington",
+    "away_team": "San Antonio",
+    "odds_data": [
+      {
+        "affiliate": "Bodog",
+        "current": {
+          "home": 750,
+          "away": -1400,
+          "delta_home": 749.9999,
+          "delta_away": -1400.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Fanduel",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -749.9999,
+          "delta_away": 1200.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Matchbook",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -899.9999,
+          "delta_away": 1111.1101
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Draftkings",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -799.9999,
+          "delta_away": 1350.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Unibet",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -749.9999,
+          "delta_away": 1250.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Pinnacle",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -851.9999,
+          "delta_away": 1250.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "YouWager",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -824.9999,
+          "delta_away": 1200.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Intertops",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -724.9999,
+          "delta_away": 1300.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "BetMGM",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -749.9999,
+          "delta_away": 1200.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Bovada",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -749.9999,
+          "delta_away": 1400.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Lowvig",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -825.9999,
+          "delta_away": 1270.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Sportsbetting",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -794.9999,
+          "delta_away": 1300.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "BetOnline",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -794.9999,
+          "delta_away": 1300.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      }
+    ]
+  },
+  {
+    "event_id": "d3f7e1ee1d97a13a06adb9d58d9c3ceb",
+    "event_date": "2025-12-22T00:00:00Z",
+    "home_team": "Minnesota",
+    "away_team": "Milwaukee",
+    "odds_data": [
+      {
+        "affiliate": "Bovada",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 650.0001,
+          "delta_away": -449.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "BetOnline",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 660.0001,
+          "delta_away": -481.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Pinnacle",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 606.0001,
+          "delta_away": -473.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "YouWager",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 625.0001,
+          "delta_away": -474.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Intertops",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 620.0001,
+          "delta_away": -449.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "BetMGM",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 650.0001,
+          "delta_away": -474.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Draftkings",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 750.0001,
+          "delta_away": -469.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Lowvig",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 650.0001,
+          "delta_away": -492.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Sportsbetting",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 660.0001,
+          "delta_away": -481.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Unibet",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 670.0001,
+          "delta_away": -474.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Bodog",
+        "current": {
+          "home": -650,
+          "away": 450,
+          "delta_home": -650.0001,
+          "delta_away": 449.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Fanduel",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 620.0001,
+          "delta_away": -459.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Matchbook",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": 588.2401,
+          "delta_away": -479.9999
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      }
+    ]
+  },
+  {
+    "event_id": "2af2aeb18a84b0c6edc6565f7824ba65",
+    "event_date": "2025-12-22T03:00:00Z",
+    "home_team": "Sacramento",
+    "away_team": "Houston",
+    "odds_data": [
+      {
+        "affiliate": "Draftkings",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -454.9999,
+          "delta_away": 625.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Lowvig",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -464.9999,
+          "delta_away": 605.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Unibet",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -479.9999,
+          "delta_away": 670.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Bodog",
+        "current": {
+          "home": 430,
+          "away": -625,
+          "delta_home": 429.9999,
+          "delta_away": -625.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Fanduel",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -459.9999,
+          "delta_away": 620.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Pinnacle",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -452.9999,
+          "delta_away": 575.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Matchbook",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -489.9999,
+          "delta_away": 714.2901
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "YouWager",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -479.9999,
+          "delta_away": 630.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "BetMGM",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -474.9999,
+          "delta_away": 650.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Bovada",
+        "current": {
+          "home": 475,
+          "away": -700,
+          "delta_home": 474.9999,
+          "delta_away": -700.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Sportsbetting",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -454.9999,
+          "delta_away": 615.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "BetOnline",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -454.9999,
+          "delta_away": 615.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      },
+      {
+        "affiliate": "Intertops",
+        "current": {
+          "home": 0.0001,
+          "away": 0.0001,
+          "delta_home": -439.9999,
+          "delta_away": 600.0001
+        },
+        "opening": {
+          "home": null,
+          "away": null
+        },
+        "movement": "N/A",
+        "history_points": 0
+      }
+    ]
+  }
+]

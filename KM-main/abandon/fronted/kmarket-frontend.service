@@ -1,0 +1,38 @@
+[Unit]
+Description=KMarket Frontend Next.js Application
+Documentation=https://nextjs.org/docs
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/kmarket/KM-main/fronted
+Environment="NODE_ENV=production"
+Environment="PORT=3000"
+
+# 环境变量文件（可选）
+EnvironmentFile=-/var/www/kmarket/KM-main/fronted/.env.production
+
+# 启动命令
+ExecStart=/usr/bin/npm start
+
+# 重启策略
+Restart=on-failure
+RestartSec=10s
+
+# 资源限制
+LimitNOFILE=65536
+MemoryLimit=1G
+
+# 安全配置
+NoNewPrivileges=true
+PrivateTmp=true
+
+# 日志配置
+StandardOutput=append:/var/log/kmarket-frontend/access.log
+StandardError=append:/var/log/kmarket-frontend/error.log
+SyslogIdentifier=kmarket-frontend
+
+[Install]
+WantedBy=multi-user.target
