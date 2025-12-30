@@ -52,8 +52,10 @@
       <!-- <div v-if="match.gameStatusId === currentFilterTab || currentFilterTab === 0"> -->
       <div>
         <div class="match-header">
-          <span class="match-league">{{ match.gameStatusId }}</span>
-          <span class="match-time">{{ match.gameStatus }}</span>
+          <span class="match-league">NBA</span>
+          <span class="match-status" :class="getStatusClass(match.gameStatusId)">
+            {{ getStatusLabel(match.gameStatusId) }}
+          </span>
         </div>
         <div class="match-teams">
           <div class="team">
@@ -154,6 +156,26 @@ const handleFilterTabClick = (index: number) => {
   // Actually, the template uses :class="{ active: currentFilterTab === 0 }", so we just need to update the ref.
   // The original code also had manual class toggling and updateFilterUnderline call.
   updateFilterUnderline();
+};
+
+// 获取状态样式类
+const getStatusClass = (statusId: number) => {
+  switch (statusId) {
+    case 1: return 'status-upcoming';
+    case 2: return 'status-live';
+    case 3: return 'status-finished';
+    default: return '';
+  }
+};
+
+// 获取状态文本
+const getStatusLabel = (statusId: number) => {
+  switch (statusId) {
+    case 1: return t('sports.preGames');
+    case 2: return t('sports.live');
+    case 3: return t('sports.finished');
+    default: return '';
+  }
 };
 
 // 数据轮询定时器
@@ -395,6 +417,37 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.match-status {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.status-upcoming {
+  background-color: rgba(59, 130, 246, 0.2);
+  color: #3b82f6;
+}
+
+.status-live {
+  background-color: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+  animation: pulse 2s infinite;
+}
+
+.status-finished {
+  background-color: rgba(100, 116, 139, 0.2);
+  color: #64748b;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+.match-header {
   margin-bottom: 1.5rem;
   font-size: 0.9rem;
   color: #94a3b8;

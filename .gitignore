@@ -34,7 +34,7 @@ claudedocs/
 
 # 配置项
 server-config/
-.history/
+.history
  
 # admin-frontend dependencies
 KM-main/abandon/admin-frontend/node_modules/

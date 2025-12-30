@@ -662,16 +662,84 @@ class LiveSyncService:
         logger.info(f"Processing {len(games)} games with odds for {len(odds_map)} games")
         for game in games: self._process_game(game, odds_map)
     def _fetch_games(self):
+        """
+        获取当前比赛列表用于同步
+        使用 try_scoreboard_enhanced 以支持多种数据源（S3, CDN, API, ESPN等）
+        """
         try:
-            r = requests.get("https://nba-prod-us-east-1-mediaops-stats.s3.amazonaws.com/NBA/liveData/scoreboard/todaysScoreboard_00.json", timeout=10)
-            if r.ok: return r.json().get('scoreboard', {}).get('games', [])
-        except: pass
-        return []
+            games = try_scoreboard_enhanced()
+            logger.debug(f"LiveSyncService fetched {len(games)} games via enhanced method")
+            return games
+        except Exception as e:
+            logger.error(f"LiveSyncService fetch failed: {e}")
+            return []
     def _fetch_odds(self):
+        """获取赔率数据 - 优先使用 TheRundown，回退到 NBA API"""
+        # 优先尝试 TheRundown
+        therundown_odds = self._fetch_therundown_odds()
+        if therundown_odds:
+            logger.info(f"使用 TheRundown 赔率数据: {len(therundown_odds)} 场比赛")
+            return therundown_odds
+        
+        # 回退到 NBA API
         try:
             from nba_api.live.nba.endpoints import Odds
-            return {g['gameId']: g for g in Odds().get_dict().get('games', [])}
-        except: return {}
+            nba_odds = {g['gameId']: g for g in Odds().get_dict().get('games', [])}
+            if nba_odds:
+                logger.info(f"使用 NBA API 赔率数据: {len(nba_odds)} 场比赛")
+            return nba_odds
+        except Exception as e:
+            logger.debug(f"NBA API 赔率获取失败: {e}")
+            return {}
+    
+    def _fetch_therundown_odds(self) -> Dict[str, Dict[str, float]]:
+        """从 TheRundown API 获取赔率数据（已转换为欧洲赔率）"""
+        try:
+            # 检查是否启用 TheRundown
+            therundown_enabled = os.environ.get('THERUNDOWN_ENABLED', 'true').lower() == 'true'
+            if not therundown_enabled:
+                logger.debug("TheRundown 未启用")
+                return {}
+            
+            from therundown_client import TheRundownClient, normalize_therundown_events
+            
+            client = TheRundownClient()
+            events = client.get_events()
+            
+            if not events:
+                logger.debug("TheRundown 没有返回比赛数据")
+                return {}
+            
+            # 规范化数据（包含美式赔率转欧洲赔率）
+            games = normalize_therundown_events(events)
+            
+            # 构建赔率映射表 (gameId -> {home, away})
+            odds_map = {}
+            for game in games:
+                odds = game.get('odds', {})
+                home_odds = odds.get('home', 0)
+                away_odds = odds.get('away', 0)
+                
+                if home_odds > 1.0 and away_odds > 1.0:
+                    # 使用 TheRundown 的 event_id 需要映射到 NBA gameId
+                    # TheRundown 返回的 homeId/awayId 是球队 ID
+                    game_id = game.get('gameId', '')
+                    odds_map[game_id] = {
+                        'home': home_odds,
+                        'away': away_odds,
+                        'source': 'therundown',
+                        'affiliate': game.get('therundown_data', {}).get('affiliate_name', 'unknown')
+                    }
+                    logger.debug(f"TheRundown 赔率: {game.get('homeName')} vs {game.get('awayName')} - H:{home_odds} A:{away_odds}")
+            
+            return odds_map
+        
+        except ImportError:
+            logger.warning("therundown_client 模块未找到")
+            return {}
+        except Exception as e:
+            logger.error(f"TheRundown 赔率获取失败: {e}")
+            return {}
     def _parse_clock(self, clock_str):
         try:
             if not clock_str or ':' not in clock_str: return 0
@@ -870,15 +938,32 @@ class LiveSyncService:
             except Exception as e:
                 logger.error(f"Error posting scores: {e}")
             
-            # Post Odds (if available)
+            # Post Odds - 支持 TheRundown 和 NBA API 两种格式
             if odds_data:
                 try:
-                    # Extract odds from odds_data if available
+                    # 尝试匹配赔率数据 - 可能来自 TheRundown (event_id) 或 NBA API (gameId)
                     game_odds = odds_data.get(gid)
+                    
+                    # 如果用 NBA gameId 找不到，尝试遍历找到匹配的球队名称
+                    if not game_odds:
+                        home_name = game['homeTeam']['teamName'].lower()
+                        away_name = game['awayTeam']['teamName'].lower()
+                        for oid, odds_info in odds_data.items():
+                            if isinstance(odds_info, dict) and odds_info.get('source') == 'therundown':
+                                # 通过球队名称模糊匹配 (TheRundown 数据)
+                                continue  # 暂时跳过，直接使用 gameId 匹配
+                    
                     if game_odds:
                         home_odds = game_odds.get('home', 0.0)
                         away_odds = game_odds.get('away', 0.0)
-                        if home_odds > 0 and away_odds > 0:
+                        source = game_odds.get('source', 'nba_api')
+                        affiliate = game_odds.get('affiliate', '')
+                        
+                        if home_odds > 1.0 and away_odds > 1.0:
+                            meta = {'source': source}
+                            if affiliate:
+                                meta['affiliate'] = affiliate
+                            
                             requests.post(f"{BASE_URL}/sports/live/odds", json={
                                 'market_id': str(mid),
                                 'ts': ts,
@@ -886,9 +971,10 @@ class LiveSyncService:
                                 'away': float(away_odds),
                                 'draw': 0.0,
                                 'period': period,
-                                'clock_seconds': clock_seconds
+                                'clock_seconds': clock_seconds,
+                                'meta': meta
                             }, timeout=5)
-                            logger.debug(f"Posted odds for {mid}: H {home_odds} A {away_odds}")
+                            logger.info(f"Posted odds for {mid}: H {home_odds:.2f} A {away_odds:.2f} (source: {source})")
                 except Exception as e:
                     logger.error(f"Error posting odds: {e}")
         elif status == 'settled':

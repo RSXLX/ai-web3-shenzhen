@@ -19,14 +19,22 @@ pub struct EventBody { pub fixture_id: Option<String>, pub market_id: Option<Str
 fn sse_format(event: &str, data: &str) -> String { format!("event: {}\ndata: {}\n\n", event, data) }
 
 pub async fn post_scores(state: web::Data<AppState>, body: web::Json<ScoresBody>) -> HttpResponse {
-    let fid = body.market_id.clone().or(body.fixture_id.clone()).unwrap_or_default();
-    let id_row = sqlx::query("SELECT id FROM markets WHERE CAST(market_id AS TEXT) = $1 ORDER BY id DESC LIMIT 1")
+    let raw_fid = body.market_id.clone().or(body.fixture_id.clone()).unwrap_or_default();
+    // 规范化 fixture_id：解析为数字去除前导零，与 view 函数保持一致
+    let fid = if let Ok(num) = raw_fid.parse::<i64>() {
+        num.to_string()
+    } else {
+        raw_fid.clone()
+    };
+    tracing::info!(target: "sports_live_write", "post_scores raw_fid='{}' normalized_fid='{}'", raw_fid, fid);
+    let id_row = sqlx::query("SELECT id FROM markets WHERE CAST(market_id AS TEXT) = $1 OR CAST(api_match_id AS TEXT) = $1 ORDER BY id DESC LIMIT 1")
         .bind(&fid)
         .fetch_optional(&state.db_pool)
         .await
         .ok()
         .flatten();
     let target_id: i64 = id_row.and_then(|r| r.try_get::<i64, _>("id").ok()).unwrap_or(0);
+    tracing::info!(target: "sports_live_write", "post_scores target_id={}", target_id);
     if target_id > 0 {
         let up = sqlx::query(
             "UPDATE markets SET home_score = $2, away_score = $3, period = COALESCE($4, period), clock_seconds = COALESCE($5, clock_seconds), updated_at = NOW() WHERE id = $1"
@@ -60,8 +68,14 @@ pub async fn post_scores(state: web::Data<AppState>, body: web::Json<ScoresBody>
 
 pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) -> HttpResponse {
     // Persist live odds into markets for consistent view/stream consumption
-    let fid2 = body.market_id.clone().or(body.fixture_id.clone()).unwrap_or_default();
-    let id_row = sqlx::query("SELECT id FROM markets WHERE CAST(market_id AS TEXT) = $1 ORDER BY id DESC LIMIT 1")
+    let raw_fid2 = body.market_id.clone().or(body.fixture_id.clone()).unwrap_or_default();
+    // 规范化 fixture_id：解析为数字去除前导零，与 view 函数保持一致
+    let fid2 = if let Ok(num) = raw_fid2.parse::<i64>() {
+        num.to_string()
+    } else {
+        raw_fid2.clone()
+    };
+    let id_row = sqlx::query("SELECT id FROM markets WHERE CAST(market_id AS TEXT) = $1 OR CAST(api_match_id AS TEXT) = $1 ORDER BY id DESC LIMIT 1")
         .bind(&fid2)
         .fetch_optional(&state.db_pool)
         .await
@@ -517,225 +531,114 @@ pub async fn stream(state: web::Data<AppState>, query: web::Query<std::collectio
 }
 
 pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections::HashMap<String, String>>) -> HttpResponse {
-    // 📋 记录原始请求参数
-    tracing::info!(target: "sports_live_view", "📥 Incoming request - query_params: {:?}", query.0);
-
     let raw_fixture_id = query.get("market_id").cloned().or_else(|| query.get("fixture_id").cloned()).unwrap_or_default();
-    tracing::info!(target: "sports_live_view", "🔍 Raw fixture_id extracted: '{}'", raw_fixture_id);
-
-    let fixture_id = {
-        let s = raw_fixture_id.replace("%3F", "?");
-        let s2 = s.split('?').next().unwrap_or("");
-        let s3 = s2.split('&').next().unwrap_or("");
-        let cleaned = s3.to_string();
-        
-        // 尝试解析为数字以去除前导零，确保与数据库中的数值ID (BIGINT) 匹配
-        // 例如: "0022500432" -> "22500432"
-        let normalized = if let Ok(num) = cleaned.parse::<i64>() {
-            num.to_string()
-        } else {
-            cleaned.clone()
-        };
-        
-        tracing::info!(target: "sports_live_view", "🧹 Cleaned fixture_id: '{}' -> normalized: '{}' (original: '{}')", cleaned, normalized, raw_fixture_id);
-        normalized
+    
+    // 规范化 fixture_id：解析为数字去除前导零
+    let fixture_id = if let Ok(num) = raw_fixture_id.parse::<i64>() {
+        num.to_string()
+    } else {
+        raw_fixture_id.trim().to_string()
     };
 
-    let is_dev = std::env::var("APP_DEBUG").unwrap_or_else(|_| "false".to_string()) == "true";
-
     if fixture_id.is_empty() {
-        tracing::warn!(target: "sports_live_view", "❌ 400 Bad Request - fixture_id is empty. Query params: {:?}", query.0);
         return HttpResponse::BadRequest().json(serde_json::json!({
             "ok": false,
-            "error": "fixture_id_required",
-            "details": "Missing 'market_id' or 'fixture_id' parameter"
+            "error": "fixture_id_required"
         }));
     }
 
-    tracing::info!(target: "sports_live_view", "✅ Valid fixture_id: '{}', querying database...", fixture_id);
+    tracing::info!(target: "sports_live_view", "view request: raw='{}' normalized='{}'", raw_fixture_id, fixture_id);
+
+    // 简化查询：直接查询 markets 表，不做 JOIN
     let row = sqlx::query(
         "SELECT 
-            m.id, m.market_id, m.title, m.option_a, m.option_b, m.home_name, m.away_name, 
-            m.home_code, m.away_code, m.odds_home_bps, m.odds_away_bps, m.status, m.start_time, m.end_time,
-            COALESCE(m.home_score,0) AS home_score,
-            COALESCE(m.away_score,0) AS away_score,
-            COALESCE(NULLIF(m.live_odds_home_bps,0), m.odds_home_bps) AS live_odds_home_bps,
-            COALESCE(NULLIF(m.live_odds_away_bps,0), m.odds_away_bps) AS live_odds_away_bps,
-            m.sim_started_at, m.sim_ends_at,
-            -- 获取真实的NBA球队team_id
-            home_nba.team_id AS home_team_id,
-            away_nba.team_id AS away_team_id
-         FROM markets m
-         LEFT JOIN nba_teams home_nba ON (
-            LOWER(m.home_name) = LOWER(home_nba.full_name) OR
-            LOWER(m.home_name) = LOWER(home_nba.city) OR
-            UPPER(CAST(m.home_code AS TEXT)) = UPPER(home_nba.abbreviation) OR
-            LOWER(home_nba.full_name) LIKE '%' || LOWER(m.home_name) || '%' OR
-            LOWER(m.home_name) LIKE '%' || LOWER(home_nba.city) || '%'
-         )
-         LEFT JOIN nba_teams away_nba ON (
-            LOWER(m.away_name) = LOWER(away_nba.full_name) OR
-            LOWER(m.away_name) = LOWER(away_nba.city) OR
-            UPPER(CAST(m.away_code AS TEXT)) = UPPER(away_nba.abbreviation) OR
-            LOWER(away_nba.full_name) LIKE '%' || LOWER(m.away_name) || '%' OR
-            LOWER(m.away_name) LIKE '%' || LOWER(away_nba.city) || '%'
-         )
-         WHERE (CAST(m.market_id AS TEXT) = $1 OR CAST(m.api_match_id AS TEXT) = $1)
-         ORDER BY (m.sim_started_at IS NOT NULL AND NOW() BETWEEN m.sim_started_at AND m.sim_ends_at) DESC,
-                  m.sim_started_at DESC NULLS LAST,
-                  m.id DESC
+            id, market_id, api_match_id, title, option_a, option_b, 
+            home_name, away_name, home_code, away_code,
+            home_score, away_score,
+            odds_home_bps, odds_away_bps, 
+            live_odds_home_bps, live_odds_away_bps,
+            status, start_time, end_time,
+            sim_started_at, sim_ends_at
+         FROM markets 
+         WHERE market_id = $1 OR api_match_id = $1 OR CAST(market_id AS TEXT) = $2 OR CAST(api_match_id AS TEXT) = $2
+         ORDER BY id DESC
          LIMIT 1"
     )
+        .bind(fixture_id.parse::<i64>().unwrap_or(0))
         .bind(&fixture_id)
         .fetch_optional(&state.db_pool)
         .await;
 
-    tracing::info!(target: "sports_live_view", "🗄️ Database query executed for fixture_id: '{}'", fixture_id);
-
     match row {
         Ok(Some(r)) => {
-            tracing::info!(target: "sports_live_view", "✅ Found market record for fixture_id: '{}'", fixture_id);
-            let id_sel: i64 = r.try_get("id").unwrap_or(0);
-            let title: String = r.try_get("title").unwrap_or_else(|_| "Fixture".to_string());
-            let option_a: String = r.try_get("option_a").unwrap_or_else(|_| "Home".to_string());
-            let option_b: String = r.try_get("option_b").unwrap_or_else(|_| "Away".to_string());
-            let home_name: String = r.try_get::<Option<String>, _>("home_name").ok().flatten().unwrap_or(option_a.clone());
-            let away_name: String = r.try_get::<Option<String>, _>("away_name").ok().flatten().unwrap_or(option_b.clone());
+            let market_id: i64 = r.try_get("market_id").unwrap_or(0);
+            let home_score: i32 = r.try_get("home_score").unwrap_or(0);
+            let away_score: i32 = r.try_get("away_score").unwrap_or(0);
+            let home_name: String = r.try_get::<Option<String>, _>("home_name").ok().flatten().unwrap_or_else(|| r.try_get("option_a").unwrap_or_default());
+            let away_name: String = r.try_get::<Option<String>, _>("away_name").ok().flatten().unwrap_or_else(|| r.try_get("option_b").unwrap_or_default());
             let home_code: Option<i32> = r.try_get("home_code").ok();
             let away_code: Option<i32> = r.try_get("away_code").ok();
-            let home_team_id: Option<i64> = r.try_get("home_team_id").ok();
-            let away_team_id: Option<i64> = r.try_get("away_team_id").ok();
-            
-            // 添加调试日志查看team_id的值
-            tracing::info!(target: "sports_live_view", 
-                "🔍 Team IDs for fixture_id '{}': home_name='{}' away_name='{}' home_code={:?} away_code={:?} home_team_id={:?} away_team_id={:?}", 
-                fixture_id, home_name, away_name, home_code, away_code, home_team_id, away_team_id
-            );
-            
-            // 如果team_id为空，查询nba_teams表看看有什么数据
-            if home_team_id.is_none() || away_team_id.is_none() {
-                let debug_rows = sqlx::query("SELECT team_id, full_name, abbreviation, city FROM nba_teams WHERE full_name ILIKE '%warriors%' OR abbreviation ILIKE '%war%' OR city ILIKE '%golden%' LIMIT 5")
-                    .fetch_all(&state.db_pool)
-                    .await
-                    .unwrap_or_default();
-                
-                for row in debug_rows {
-                    let dbg_id: i64 = row.try_get("team_id").unwrap_or(0);
-                    let dbg_name: String = row.try_get("full_name").unwrap_or_default();
-                    let dbg_abbr: String = row.try_get("abbreviation").unwrap_or_default();
-                    let dbg_city: String = row.try_get("city").unwrap_or_default();
-                    tracing::info!(target: "sports_live_view", "📊 NBA Teams Debug: id={}, name='{}', abbr='{}', city='{}'", dbg_id, dbg_name, dbg_abbr, dbg_city);
-                }
-            }
-            let odds_home_bps: i64 = r.try_get("odds_home_bps").unwrap_or(0);
-            let odds_away_bps: i64 = r.try_get("odds_away_bps").unwrap_or(0);
+            let odds_home_bps: i64 = r.try_get("odds_home_bps").unwrap_or(19000);
+            let odds_away_bps: i64 = r.try_get("odds_away_bps").unwrap_or(19500);
             let live_odds_home_bps: i64 = r.try_get("live_odds_home_bps").unwrap_or(0);
             let live_odds_away_bps: i64 = r.try_get("live_odds_away_bps").unwrap_or(0);
-            let status_raw: String = r.try_get("status").unwrap_or_else(|_| "pre".to_string());
-            let kickoff_time: Option<chrono::DateTime<chrono::Utc>> = r.try_get("start_time").ok();
+            let status: String = r.try_get("status").unwrap_or_else(|_| "pending".to_string());
+            let start_time: Option<chrono::DateTime<chrono::Utc>> = r.try_get("start_time").ok();
             let end_time: Option<chrono::DateTime<chrono::Utc>> = r.try_get("end_time").ok();
-            let beijing_offset = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
-            let kickoff_time_local = kickoff_time.map(|dt| dt.with_timezone(&beijing_offset));
-            let end_time_local = end_time.map(|dt| dt.with_timezone(&beijing_offset));
-            let home_score: i64 = r.try_get("home_score").unwrap_or(0);
-            let away_score: i64 = r.try_get("away_score").unwrap_or(0);
-            let sim_started_at: Option<chrono::DateTime<chrono::Utc>> = r.try_get("sim_started_at").ok();
-            let sim_ends_at: Option<chrono::DateTime<chrono::Utc>> = r.try_get("sim_ends_at").ok();
-            if is_dev {
-                tracing::info!(target: "sports_live_view",
-                    "row fixture_id={} id={} status_raw={} home_score={} away_score={} odds_home_bps={} odds_away_bps={} live_home_bps={} live_away_bps={} kickoff_time={:?} end_time={:?} sim_started_at={:?} sim_ends_at={:?}",
-                    fixture_id, id_sel, status_raw, home_score, away_score, odds_home_bps, odds_away_bps, live_odds_home_bps, live_odds_away_bps, kickoff_time, end_time, sim_started_at, sim_ends_at
-                );
-            }
-            let mut home_odds = (odds_home_bps as f64) / 10000.0;
-            let mut away_odds = (odds_away_bps as f64) / 10000.0;
-            let mut live_home_odds = (live_odds_home_bps as f64) / 10000.0;
-            let mut live_away_odds = (live_odds_away_bps as f64) / 10000.0;
-            if home_odds <= 0.0 && away_odds <= 0.0 {
-                home_odds = 1.9;
-                away_odds = 1.95;
-            }
-            // 移除后端模拟逻辑：如果 live_odds 为 0，则保持为 0，等待前端处理或 SSE 更新
-            // if live_home_odds <= 0.0 || live_away_odds <= 0.0 {
-            //     let d = (home_score - away_score) as f64;
-            //     let k = 0.08f64;
-            //     let p_home = 1.0 / (1.0 + (-k * d).exp());
-            //     live_home_odds = (1.0 / p_home).clamp(1.5, 3.5);
-            //     live_away_odds = (1.0 / (1.0 - p_home)).clamp(1.5, 3.5);
-            // }
-            let mut out_status = match status_raw.as_str() { "active" => "live", "pending" => "pre", "settled" | "cancelled" | "closed" => "final", _ => status_raw.as_str() };
-            let now = Utc::now();
-            if out_status != "final" {
-                if let (Some(st), Some(et)) = (sim_started_at, sim_ends_at) {
-                    if now >= st && now <= et { out_status = "live"; }
-                } else if let (Some(st), Some(et)) = (kickoff_time, end_time) {
-                    if now >= st && now <= et { out_status = "live"; }
-                }
-            }
-            let finished_at = end_time.or(sim_ends_at);
-            let (result_code, winning_option) = if out_status == "final" {
-                if home_score > away_score { ("home", Some("home")) }
-                else if home_score < away_score { ("away", Some("away")) }
-                else { ("draw", Some("draw")) }
-            } else { ("", None) };
-            if is_dev {
-                tracing::info!(target: "sports_live_view",
-                    "resp fixture_id={} status={} home_odds={:.4} away_odds={:.4} live_home={:.4} live_away={:.4} home_score={} away_score={}",
-                    fixture_id, out_status, home_odds, away_odds, live_home_odds, live_away_odds, home_score, away_score
-                );
-            }
-            let resp = serde_json::json!({
+            let title: String = r.try_get("title").unwrap_or_else(|_| format!("{} vs {}", home_name, away_name));
+
+            // 计算赔率
+            let home_odds = if odds_home_bps > 0 { (odds_home_bps as f64) / 10000.0 } else { 1.9 };
+            let away_odds = if odds_away_bps > 0 { (odds_away_bps as f64) / 10000.0 } else { 1.95 };
+            let live_home_odds = (live_odds_home_bps as f64) / 10000.0;
+            let live_away_odds = (live_odds_away_bps as f64) / 10000.0;
+
+            // 状态映射
+            let out_status = match status.as_str() {
+                "active" => "live",
+                "pending" => "pre", 
+                "settled" | "cancelled" | "closed" => "final",
+                s => s
+            };
+
+            tracing::info!(target: "sports_live_view", "found market_id={} home_score={} away_score={} status={}", market_id, home_score, away_score, status);
+
+            HttpResponse::Ok().json(serde_json::json!({
                 "ok": true,
-                "fixture_id": fixture_id,
-                "market_id": fixture_id,
+                "fixture_id": market_id.to_string(),
+                "market_id": market_id.to_string(),
                 "title": title,
-                "teams": { "home": {"name": home_name}, "away": {"name": away_name} },
-                "homeCode": home_code,
-                "awayCode": away_code,
-                "odds": { "home": home_odds, "away": away_odds },
-                "status": out_status,
-                "kickoff_time": kickoff_time,
-                "kickoff_time_local": kickoff_time_local,
-                "end_time": end_time,
-                "end_time_local": end_time_local,
-                "id": fixture_id,
                 "homeTeam": home_name,
                 "awayTeam": away_name,
-                // 使用真实的NBA team_id，如果找不到则回退到home_code
-                "homeTeamId": home_team_id.or_else(|| home_code.map(|c| c as i64)),
-                "awayTeamId": away_team_id.or_else(|| away_code.map(|c| c as i64)),
-                "preOdds": { "home": home_odds, "away": away_odds },
-                "liveOdds": { "home": live_home_odds, "away": live_away_odds },
+                "homeCode": home_code,
+                "awayCode": away_code,
+                "homeTeamId": home_code,
+                "awayTeamId": away_code,
                 "homeScore": home_score,
                 "awayScore": away_score,
-                "simStartedAt": sim_started_at,
-                "simEndsAt": sim_ends_at,
-                "elapsedSecs": sim_started_at.and_then(|st| Some((Utc::now() - st).num_seconds())).unwrap_or(0),
-                // Post‑match extended fields for final view
-                "finishedAt": finished_at,
-                "settlementStatus": status_raw,
-                "resultCode": if result_code.is_empty() { serde_json::Value::Null } else { serde_json::Value::from(result_code) },
-                "winningOption": winning_option.map(|v| serde_json::Value::from(v)).unwrap_or(serde_json::Value::Null),
-                "highlights": serde_json::json!([]),
-                "stats": serde_json::Value::Null,
-            });
-            tracing::info!(target: "sports_live_view", "📤 200 OK - Returning view response for fixture_id: '{}'", fixture_id);
-            HttpResponse::Ok().json(resp)
+                "status": out_status,
+                "settlementStatus": status,
+                "odds": { "home": home_odds, "away": away_odds },
+                "preOdds": { "home": home_odds, "away": away_odds },
+                "liveOdds": { "home": live_home_odds, "away": live_away_odds },
+                "kickoff_time": start_time,
+                "end_time": end_time,
+                "teams": { "home": {"name": home_name}, "away": {"name": away_name} }
+            }))
         }
         Ok(None) => {
-            tracing::warn!(target: "sports_live_view", "❌ 404 Not Found - No market found for fixture_id: '{}'", fixture_id);
+            tracing::warn!(target: "sports_live_view", "not found: fixture_id='{}'", fixture_id);
             HttpResponse::NotFound().json(serde_json::json!({
                 "ok": false,
                 "error": "fixture_not_found",
-                "details": format!("No market found with market_id or api_match_id = '{}'", fixture_id)
+                "fixture_id": fixture_id
             }))
         }
         Err(e) => {
-            tracing::error!(target: "sports_live_view", "❌ 500 Database Error for fixture_id: '{}' - Error: {}", fixture_id, e);
+            tracing::error!(target: "sports_live_view", "db error: {}", e);
             HttpResponse::InternalServerError().json(serde_json::json!({
                 "ok": false,
-                "error": "database_error",
-                "details": e.to_string()
+                "error": e.to_string()
             }))
         }
     }

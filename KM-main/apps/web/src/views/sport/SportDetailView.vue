@@ -752,10 +752,31 @@ async function init(idFromPage: string) {
         matchData.value.awayTeam.short = teamInfo2.value.info.abbreviation || teamInfo2.value.info.name?.substring(0, 3).toUpperCase() || '';
       }
       
-      // 使用 NBA API 比分
-      if (gameteam.data.homeScore !== undefined) {
+      // 使用 NBA API 比分 (优先从 gameteam)
+      if (gameteam.data.homeScore !== undefined && gameteam.data.homeScore > 0) {
         matchData.value.score.home = gameteam.data.homeScore;
         matchData.value.score.away = gameteam.data.awayScore;
+      } else {
+        // 从 historicalMatch 数据中查找当前比赛的比分
+        const currentGameId = gameId.replace(/^0+/, ''); // 去除前导零
+        const allGames = [...(historicalMatch1.value?.data || []), ...(historicalMatch2.value?.data || [])];
+        const currentGame = allGames.find((g: any) => {
+          const gid = String(g.GAME_ID).replace(/^0+/, '');
+          return gid === currentGameId;
+        });
+        
+        if (currentGame && (currentGame.HOME_SCORE > 0 || currentGame.AWAY_SCORE > 0)) {
+          // 判断主客队
+          const isHomeTeam = String(currentGame.HOME_TEAM_ID) === String(gameteam.data.homeTeamId);
+          if (isHomeTeam) {
+            matchData.value.score.home = currentGame.HOME_SCORE || 0;
+            matchData.value.score.away = currentGame.AWAY_SCORE || 0;
+          } else {
+            matchData.value.score.home = currentGame.AWAY_SCORE || 0;
+            matchData.value.score.away = currentGame.HOME_SCORE || 0;
+          }
+          console.log('从 historicalMatch 获取到比分:', matchData.value.score);
+        }
       }
       
       // 使用 NBA API 状态
@@ -813,10 +834,18 @@ async function initLiveData(marketId: string) {
     matchData.value.homeTeam.short = liveView.homeTeam.substring(0, 3).toUpperCase();
     matchData.value.awayTeam.short = liveView.awayTeam.substring(0, 3).toUpperCase();
     
-    // 4. 更新比分
-    matchData.value.score.home = liveView.homeScore;
-    matchData.value.score.away = liveView.awayScore;
-    liveScore.value = { home: liveView.homeScore, away: liveView.awayScore };
+    // 4. 更新比分 (只有后端有有效比分时才更新，保护 NBA API 的比分)
+    const hasLiveScore = liveView.homeScore > 0 || liveView.awayScore > 0;
+    
+    // 只有当后端返回有效比分时才更新
+    if (hasLiveScore) {
+      matchData.value.score.home = liveView.homeScore;
+      matchData.value.score.away = liveView.awayScore;
+      liveScore.value = { home: liveView.homeScore, away: liveView.awayScore };
+    } else {
+      // 保持当前比分，只更新 liveScore 引用当前值
+      liveScore.value = { home: matchData.value.score.home, away: matchData.value.score.away };
+    }
     
     // 5. 更新状态和时间
     matchData.value.status = liveView.status;
@@ -896,10 +925,17 @@ async function initLiveData(marketId: string) {
           }, 2000);
           
         } else if (data.kind === 'scores' && typeof data.home === 'number') {
-          // 更新比分
-          liveScore.value = { home: data.home, away: data.away || 0 };
-          matchData.value.score.home = data.home;
-          matchData.value.score.away = data.away || 0;
+          // 更新比分 (防止 0:0 覆盖已有比分)
+          const newHome = data.home;
+          const newAway = data.away || 0;
+          const hasNewScore = newHome > 0 || newAway > 0;
+          const hasCurrentScore = matchData.value.score.home > 0 || matchData.value.score.away > 0;
+
+          if (hasNewScore || !hasCurrentScore) {
+            liveScore.value = { home: newHome, away: newAway };
+            matchData.value.score.home = newHome;
+            matchData.value.score.away = newAway;
+          }
         }
       },
       (error) => {

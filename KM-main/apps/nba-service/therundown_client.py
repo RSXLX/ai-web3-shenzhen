@@ -104,6 +104,25 @@ class TheRundownClient:
         return False
 
 
+def american_to_european_odds(american_odds: float) -> float:
+    """
+    美式赔率转换为欧洲赔率（小数赔率）
+    
+    美式赔率规则:
+    - 正数 (如 +150): 投注100能赢150，欧洲赔率 = (american / 100) + 1 = 2.50
+    - 负数 (如 -175): 需要投注175才能赢100，欧洲赔率 = (100 / abs(american)) + 1 = 1.57
+    """
+    if american_odds == 0 or american_odds == 0.0001:
+        return 0.0  # 无效赔率
+    
+    if american_odds >= 100:
+        return round((american_odds / 100) + 1, 2)
+    elif american_odds <= -100:
+        return round((100 / abs(american_odds)) + 1, 2)
+    else:
+        return 0.0  # 无效赔率范围
+
+
 def normalize_therundown_events(events: List[Dict]) -> List[Dict]:
     """
     将 TheRundown events 转换为系统统一格式
@@ -127,21 +146,32 @@ def normalize_therundown_events(events: List[Dict]) -> List[Dict]:
                 logger.warning(f"Event {event_id} missing home/away team")
                 continue
             
-            # 提取赔率 (优先Pinnacle ID=1, 次选FanDuel ID=3)
+            # 提取赔率 - 优化博彩公司选择顺序
+            # 优先级: Bodog(12), Bovada(2), Pinnacle(3), FanDuel(23), Draftkings(19)
             lines = event.get('lines', {})
             home_odds = 0.0
             away_odds = 0.0
             selected_affiliate = None
             
-            for aff_id in ['1', '3']:  # Pinnacle, FanDuel
+            for aff_id in ['12', '2', '3', '23', '19', '1']:  # 优化后的优先级
                 if aff_id in lines:
                     ml = lines[aff_id].get('moneyline', {})
-                    h = float(ml.get('moneyline_home', 0))
-                    a = float(ml.get('moneyline_away', 0))
+                    h_am = ml.get('moneyline_home', 0)
+                    a_am = ml.get('moneyline_away', 0)
+                    
+                    # 跳过已关闭的市场 (0.0001 表示市场已关闭)
+                    if h_am == 0.0001 or a_am == 0.0001:
+                        continue
+                    
+                    # 转换为欧洲赔率
+                    h = american_to_european_odds(float(h_am))
+                    a = american_to_european_odds(float(a_am))
+                    
                     if h > 1.0 and a > 1.0:
                         home_odds = h
                         away_odds = a
                         selected_affiliate = lines[aff_id].get('affiliate', {})
+                        logger.debug(f"Event {event_id}: 使用 {selected_affiliate.get('affiliate_name')} 赔率 - 主:{h_am}->{h}, 客:{a_am}->{a}")
                         break
             
             # 构建统一格式

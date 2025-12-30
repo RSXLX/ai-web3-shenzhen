@@ -53,15 +53,15 @@ async function fetchTeams() {
     }
 
 }
-const games = await fetchGames()
-const teams = await fetchTeams()
+const games = await fetchGames() || { games: [] }
+const teams = await fetchTeams() || { data: { teams: [] } }
 // console.log(teams.data.teams)
 // console.log(games.games)
 
 
 export const useSportStore = defineStore('sport', () => {
-    const matches1 = ref(games.games)
-    const team1 = ref(teams.data.teams)
+    const matches1 = ref(games?.games || [])
+    const team1 = ref(teams?.data?.teams || [])
 
     // 刷新比赛数据
     const refreshMatches = async () => {
