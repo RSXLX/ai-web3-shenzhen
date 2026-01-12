@@ -1,3 +1,4 @@
+#![allow(warnings)]
 use actix_web::{App, HttpServer, web, middleware};
 use actix_files::Files;
 use actix_cors::Cors;
@@ -71,7 +72,7 @@ async fn main() -> std::io::Result<()> {
                 .supports_credentials()
                 .max_age(3600)
         } else {
-            let dev_origin = std::env::var("DEV_FRONTEND_URL").unwrap_or_else(|_| "http://localhost:3000".to_string());
+            let dev_origin = std::env::var("DEV_FRONTEND_URL").unwrap_or_else(|_| "http://localhost:5173".to_string());
             tracing::info!("CORS configured for development frontend: {}", dev_origin);
             Cors::default()
                 .allowed_origin(&dev_origin)
@@ -101,6 +102,12 @@ async fn main() -> std::io::Result<()> {
                     .prefer_utf8(true)
                     .use_last_modified(true)
             )
+            // 头像静态目录
+            .service(
+                Files::new("/uploads/avatars", "./public/uploads/avatars")
+                    .prefer_utf8(true)
+                    .use_last_modified(true)
+            )
             .service(
                 web::scope("/api/v1")
                     .route("/markets", web::get().to(routes::markets::get_markets))
@@ -118,6 +125,8 @@ async fn main() -> std::io::Result<()> {
                     .route("/orders/{id}", web::delete().to(routes::orders::delete_order))
                     .route("/orders/{id}/claim", web::post().to(routes::orders::claim_order))
                     .route("/orders/{id}/claim-status", web::get().to(routes::orders::get_claim_status))
+                    .route("/orders/{id}/cash-out-quote", web::get().to(routes::orders::get_cash_out_quote))
+                    .route("/orders/{id}/cash-out", web::post().to(routes::orders::execute_cash_out))
                     .route("/users/{address}/orders", web::get().to(routes::orders::get_user_orders))
                     .route("/users/{address}/stats", web::get().to(routes::orders::get_user_stats))
                     .route("/users/stats", web::get().to(routes::orders::get_user_stats_by_query))
@@ -127,7 +136,13 @@ async fn main() -> std::io::Result<()> {
                     .route("/users/{id}", web::delete().to(routes::users::delete_user))
                             .route("/users/{address}/profile", web::get().to(routes::users::get_user_profile))
         .route("/users/{address}/profile", web::put().to(routes::users::update_user_profile))
+        .route("/users/{address}/avatar", web::post().to(routes::users::upload_avatar))
         .route("/users/{address}/social/twitter", web::delete().to(routes::users::disconnect_twitter))
+        .route("/users/{address}/profile", web::put().to(routes::users::update_user_profile))
+        .route("/users/{address}/social/twitter", web::delete().to(routes::users::disconnect_twitter))
+                    // 本地KMARK余额API
+                    .route("/users/{address}/balance", web::get().to(routes::users::get_user_balance))
+                    .route("/users/{address}/balance/reset", web::post().to(routes::users::reset_user_balance))
                     // Leaderboard
                     .route("/leaderboard", web::get().to(routes::leaderboard::list))
                     .route("/leaderboard/{address}", web::get().to(routes::leaderboard::get_one))
@@ -140,6 +155,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/sports/live/events", web::post().to(routes::sports_live::post_events))
                     .route("/sports/live/finish", web::post().to(routes::sports_live::post_finish))
                     .route("/sports/live/stream", web::get().to(routes::sports_live::stream))
+                    .route("/sports/live/ws", web::get().to(routes::sports_live::ws_stream))
                     .route("/sports/live/view", web::get().to(routes::sports_live::view))
                     .route("/sports/live/odds/random", web::get().to(routes::sports_live::get_random_odds))
                     .route("/sports/history/odds", web::get().to(routes::sports_live::get_history_odds))
@@ -174,6 +190,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/admin/markets", web::get().to(routes::admin_markets::list_markets))
                     .route("/admin/markets", web::post().to(routes::admin_markets::create_market))
                     .route("/admin/markets/create-nba", web::post().to(routes::admin_markets::create_nba_manual))
+                    .route("/admin/markets/{id}", web::get().to(routes::admin_markets::get_market_detail))
                     .route("/admin/markets/{id}", web::put().to(routes::admin_markets::update_market))
                     .route("/admin/markets/{id}/deactivate", web::post().to(routes::admin_markets::deactivate_market))
                     .route("/admin/markets/dedupe", web::post().to(|state: web::Data<state::AppState>, body: web::Json<routes::admin_maintenance::DedupeBody>, req: actix_web::HttpRequest| async move { routes::admin_maintenance::dedupe_markets(state, body, req).await }))
@@ -214,6 +231,12 @@ async fn main() -> std::io::Result<()> {
                     .route("/admin/users/{id}/blacklist", web::post().to(routes::admin_users::set_blacklist))
                     .route("/admin/users/{id}/whitelist", web::post().to(routes::admin_users::set_whitelist))
                     .route("/admin/users/{id}/stats", web::get().to(routes::admin_users::get_user_stats))
+                    // Admin dashboard
+                    .route("/admin/dashboard/stats", web::get().to(routes::admin_dashboard::get_stats))
+                    .route("/admin/dashboard/pending-orders", web::get().to(routes::admin_dashboard::get_pending_orders))
+                    .route("/admin/dashboard/pending-markets", web::get().to(routes::admin_dashboard::get_pending_markets))
+                    .route("/admin/dashboard/order-trends", web::get().to(routes::admin_dashboard::get_order_trends))
+                    .route("/admin/dashboard/market-distribution", web::get().to(routes::admin_dashboard::get_market_distribution))
                     // Admin audit
                     .route("/admin/audit", web::get().to(routes::admin_audit::list_audit))
                     // Admin carousel

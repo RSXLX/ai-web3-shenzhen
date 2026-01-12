@@ -118,7 +118,7 @@ pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) ->
         };
         let res = sqlx::query(
             r#"INSERT INTO public.odds_ticks (match_id, ts, home_odds, away_odds, draw_odds, source, period, clock_seconds, meta)
-                VALUES ($1, NOW(), $2, $3, $4, 'sse', $5, $6, $7)
+                VALUES ($1, date_trunc('second', NOW()), $2, $3, $4, 'sse', $5, $6, $7)
                 ON CONFLICT (match_id, ts)
                 DO UPDATE SET home_odds = EXCLUDED.home_odds,
                               away_odds = EXCLUDED.away_odds,
@@ -149,6 +149,17 @@ pub async fn post_odds(state: web::Data<AppState>, body: web::Json<OddsBody>) ->
     let fid = body.market_id.clone().or(body.fixture_id.clone()).unwrap_or_default();
     let msg = serde_json::json!({ "kind": "odds", "fixture_id": fid, "ts": body.ts, "home": body.home, "away": body.away, "draw": body.draw }).to_string();
     publish(&state, &fid, sse_format("update", &msg)).await;
+    
+    // 触发限价单即时撮合检查（异步，不阻塞响应）
+    if target_id > 0 {
+        let state_clone = state.clone();
+        let home_odds = body.home;
+        let away_odds = body.away;
+        tokio::spawn(async move {
+            match_limit_orders_for_market(&state_clone, target_id, home_odds, away_odds).await;
+        });
+    }
+    
     HttpResponse::Ok().json(serde_json::json!({"ok": true}))
 }
 
@@ -504,8 +515,16 @@ async fn publish(state: &AppState, key: &str, payload: String) {
 }
 
 pub async fn stream(state: web::Data<AppState>, query: web::Query<std::collections::HashMap<String, String>>, req: HttpRequest) -> HttpResponse {
-    let fixture_id = query.get("market_id").cloned().or_else(|| query.get("fixture_id").cloned()).unwrap_or_default();
-    tracing::info!(target: "sports_live_sse_stream", "subscribe fixture_id={}", fixture_id);
+    let raw_fixture_id = query.get("market_id").cloned().or_else(|| query.get("fixture_id").cloned()).unwrap_or_default();
+    
+    // Normalize ID: parse as i64 and convert back to string to remove leading zeros
+    let fixture_id = if let Ok(num) = raw_fixture_id.parse::<i64>() {
+        num.to_string()
+    } else {
+        raw_fixture_id.clone()
+    };
+
+    tracing::info!(target: "sports_live_sse_stream", "subscribe fixture_id={} raw={}", fixture_id, raw_fixture_id);
     let rx = {
         let mut map = state.live_channels.write().await;
         let tx = map.entry(fixture_id.clone()).or_insert_with(|| tokio::sync::broadcast::channel::<String>(1024).0.clone());
@@ -580,8 +599,8 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
             let away_code: Option<i32> = r.try_get("away_code").ok();
             let odds_home_bps: i64 = r.try_get("odds_home_bps").unwrap_or(19000);
             let odds_away_bps: i64 = r.try_get("odds_away_bps").unwrap_or(19500);
-            let live_odds_home_bps: i64 = r.try_get("live_odds_home_bps").unwrap_or(0);
-            let live_odds_away_bps: i64 = r.try_get("live_odds_away_bps").unwrap_or(0);
+            let live_odds_home_bps: i32 = r.try_get("live_odds_home_bps").unwrap_or(0);
+            let live_odds_away_bps: i32 = r.try_get("live_odds_away_bps").unwrap_or(0);
             let status: String = r.try_get("status").unwrap_or_else(|_| "pending".to_string());
             let start_time: Option<chrono::DateTime<chrono::Utc>> = r.try_get("start_time").ok();
             let end_time: Option<chrono::DateTime<chrono::Utc>> = r.try_get("end_time").ok();
@@ -846,6 +865,25 @@ pub async fn post_finish(state: web::Data<AppState>, body: web::Json<FinishBody>
                             let _ = sqlx::query(
                                 "UPDATE markets m SET end_time = COALESCE((SELECT MAX(ts) FROM public.odds_ticks t WHERE t.match_id = CAST(m.market_id AS TEXT)), m.live_odds_updated_at, m.end_time, NOW()) WHERE m.id = $1"
                             ).bind(internal_id).execute(&state.db_pool).await;
+                            
+                            // 推送比赛结束状态到 WebSocket
+                            let winner = if body.home > body.away { "home" } else { "away" };
+                            let final_msg = serde_json::json!({
+                                "kind": "status",
+                                "status": "final",
+                                "winner": winner,
+                                "home_score": body.home,
+                                "away_score": body.away,
+                                "settled_at": Utc::now().timestamp()
+                            });
+                            {
+                                let channels = state.live_channels.read().await;
+                                if let Some(tx) = channels.get(&fid) {
+                                    let _ = tx.send(final_msg.to_string());
+                                    tracing::info!(target: "sports_live_finish", "Sent final status to WebSocket for fixture {}", fid);
+                                }
+                            }
+                            
                             HttpResponse::Ok().json(serde_json::json!({"ok": true}))
                         } else {
                             let status = r2.status();
@@ -942,7 +980,7 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
     let step_min = body.step_min.unwrap_or(2).max(1);
     let step_max = body.step_max.unwrap_or(5).max(step_min);
     let started_at = Utc::now();
-    let ends_at = started_at + chrono::Duration::hours(2);
+    let ends_at = started_at + chrono::Duration::seconds(duration);
     // Ensure market exists for this fixture_id; if not, create a minimal record for simulation
     let exists = sqlx::query("SELECT 1 FROM markets WHERE CAST(market_id AS TEXT) = $1 LIMIT 1")
         .bind(&fid)
@@ -959,11 +997,12 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
         });
     let _ = sqlx::query(
         r#"INSERT INTO markets (market_id, title, option_a, option_b, start_time, end_time, status, home_name, away_name, sport, league)
-                VALUES ($1, $2, 'HOME', 'AWAY', NOW(), NOW() + INTERVAL '2 hour', 'active', 'Home', 'Away', 'nba', 'NBA') ON CONFLICT DO NOTHING"#
+                VALUES ($1, $2, 'HOME', 'AWAY', $3, $4, 'active', 'Home', 'Away', 'nba', 'NBA') ON CONFLICT DO NOTHING"#
         )
             .bind(parsed_id)
             .bind(format!("Fixture {}", fid))
-            .bind(duration)
+            .bind(started_at)
+            .bind(ends_at)
             .execute(&state.db_pool)
             .await;
     }
@@ -981,11 +1020,12 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
         });
         let _ = sqlx::query(
             r#"INSERT INTO markets (market_id, title, option_a, option_b, start_time, end_time, status, home_name, away_name, sport, league)
-                VALUES ($1, $2, 'HOME', 'AWAY', NOW(), NOW() + INTERVAL '2 hour', 'active', 'Home', 'Away', 'nba', 'NBA') ON CONFLICT DO NOTHING"#
+                VALUES ($1, $2, 'HOME', 'AWAY', $3, $4, 'active', 'Home', 'Away', 'nba', 'NBA') ON CONFLICT DO NOTHING"#
         )
             .bind(parsed_id)
             .bind(format!("Fixture {}", fid))
-            .bind(duration)
+            .bind(started_at)
+            .bind(ends_at)
             .execute(&state.db_pool)
             .await;
         let id2 = sqlx::query("SELECT id FROM markets WHERE CAST(market_id AS TEXT) = $1 ORDER BY id DESC LIMIT 1")
@@ -1001,10 +1041,13 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
         digits.parse::<i64>().unwrap_or(0)
     });
     let _ = sqlx::query(
-        "UPDATE markets SET status = 'active', home_score = 0, away_score = 0, start_time = NOW(), end_time = NOW() + INTERVAL '2 hour', sim_started_at = NOW(), sim_ends_at = NOW() + INTERVAL '2 hour' WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)"
+        "UPDATE markets SET status = 'active', home_score = 0, away_score = 0, start_time = $2, end_time = $3, sim_started_at = $4, sim_ends_at = $5 WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)"
     )
         .bind(fid_num_for_where)
-        .bind(duration)
+        .bind(started_at)
+        .bind(ends_at)
+        .bind(started_at)
+        .bind(ends_at)
         .execute(&state.db_pool)
         .await;
     if let Some(h) = state.sim_handles.write().await.remove(&fid) { h.abort(); }
@@ -1020,8 +1063,8 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
         {
             let jitter_home: f64 = rand::thread_rng().gen_range(-0.06..0.06);
             let jitter_away: f64 = rand::thread_rng().gen_range(-0.06..0.06);
-            let base_home = (1.5 + jitter_home).clamp(1.5, 3.5);
-            let base_away = (1.5 + jitter_away).clamp(1.5, 3.5);
+            let base_home = (1.9 + jitter_home).clamp(1.1, 10.0);
+            let base_away = (1.9 + jitter_away).clamp(1.1, 10.0);
             last_home = base_home;
             last_away = base_away;
             let msg_scores = serde_json::json!({"kind":"scores","fixture_id":fid_spawn,"ts":Utc::now(),"home":0,"away":0}).to_string();
@@ -1046,15 +1089,51 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
                 // 引入小幅随机扰动后再裁剪
                 let jitter_home: f64 = rand::thread_rng().gen_range(-0.06..0.06);
                 let jitter_away: f64 = rand::thread_rng().gen_range(-0.06..0.06);
-                o_home = (o_home + jitter_home).clamp(1.5, 3.5);
-                o_away = (o_away + jitter_away).clamp(1.5, 3.5);
+                o_home = (o_home + jitter_home).clamp(1.1, 10.0);
+                o_away = (o_away + jitter_away).clamp(1.1, 10.0);
                 last_home = o_home;
                 last_away = o_away;
             let msg_scores = serde_json::json!({"kind":"scores","fixture_id":fid_spawn,"ts":Utc::now(),"home":hs,"away":as_}).to_string();
             let msg_odds = serde_json::json!({"kind":"odds","fixture_id":fid_spawn,"ts":Utc::now(),"home":o_home,"away":o_away}).to_string();
             publish(&state_cloned, &fid_spawn, sse_format("update", &msg_scores)).await;
             publish(&state_cloned, &fid_spawn, sse_format("update", &msg_odds)).await;
+
+            // Persist to DB: odds_ticks
+            let _ = sqlx::query(
+                "INSERT INTO odds_ticks (match_id, ts, home_odds, away_odds, source) VALUES ($1, $2, $3, $4, 'sim') ON CONFLICT DO NOTHING"
+            )
+            .bind(&fid_spawn)
+            .bind(Utc::now())
+            .bind(o_home)
+            .bind(o_away)
+            .execute(&state_cloned.db_pool)
+            .await;
+
+            // Update markets table
+            let _ = sqlx::query(
+                "UPDATE markets SET home_score = $2, away_score = $3, live_odds_home_bps = $4, live_odds_away_bps = $5, live_odds_updated_at = NOW(), updated_at = NOW() WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)"
+            )
+            .bind(fid_spawn_num)
+            .bind(hs)
+            .bind(as_)
+            .bind((o_home * 10000.0) as i32)
+            .bind((o_away * 10000.0) as i32)
+            .execute(&state_cloned.db_pool)
+            .await;
+
+            // Match limit orders
+            let target_id_row = sqlx::query("SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1")
+                .bind(fid_spawn_num)
+                .fetch_optional(&state_cloned.db_pool)
+                .await
+                .unwrap_or(None);
+            if let Some(r) = target_id_row {
+                 let tid: i64 = r.try_get("id").unwrap_or(0);
+                 match_limit_orders_for_market(&state_cloned, tid, o_home, o_away).await;
+            }
+
             sleep(Duration::from_millis(tick_ms as u64)).await;
+
         }
         let _ = sqlx::query("UPDATE markets SET status = 'closed', end_time = NOW() WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)")
             .bind(fid_spawn_num)
@@ -1086,9 +1165,261 @@ pub async fn sim_stop(state: web::Data<AppState>, body: web::Json<SimStopBody>) 
         let digits: String = fid.chars().filter(|c| c.is_ascii_digit()).collect();
         digits.parse::<i64>().unwrap_or(0)
     });
+    // 更新市场状态为 closed
     let _ = sqlx::query("UPDATE markets SET status = 'closed', sim_ends_at = NOW(), end_time = NOW() WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)")
         .bind(fid_num)
         .execute(&state.db_pool)
         .await;
+
+    // 结算该市场的所有订单
+    let db_market_id = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1"
+    )
+    .bind(fid_num)
+    .fetch_optional(&state.db_pool)
+    .await
+    .ok()
+    .flatten();
+    
+    if let Some(market_id) = db_market_id {
+        // 获取最终比分确定胜方
+        let scores = sqlx::query("SELECT home_score, away_score FROM markets WHERE id = $1")
+            .bind(market_id)
+            .fetch_optional(&state.db_pool)
+            .await;
+        
+        if let Ok(Some(row)) = scores {
+            let home: i32 = row.try_get("home_score").unwrap_or(0);
+            let away: i32 = row.try_get("away_score").unwrap_or(0);
+            
+            // 确定胜方: 0=Home胜, 1=Away胜, -1=平局
+            let winning_option: i16 = if home > away { 0 } else if away > home { 1 } else { -1 };
+            
+            // 调用结算方法
+            let order_repo = crate::repository::order_repo::OrderRepository::new(state.db_pool.clone());
+            let _ = order_repo.settle_orders_by_market(market_id, winning_option).await;
+            
+            tracing::info!("Market {} settled, winning_option={}", market_id, winning_option);
+        }
+    }
     HttpResponse::Ok().json(serde_json::json!({"ok": true}))
+}
+
+/// 针对特定市场即时撮合限价单
+/// 当赔率更新时调用，比定时扫描更快响应
+async fn match_limit_orders_for_market(
+    state: &AppState,
+    market_id: i64,
+    home_odds: f64,
+    away_odds: f64,
+) {
+    // 查询该市场所有待成交的限价单
+    let limit_orders = match sqlx::query(
+        r#"
+        SELECT o.id, o.order_id, o.user_id, o.market_id, 
+               o.amount::TEXT as amount, o.odds::TEXT as odds, 
+               o.option, o.signature, o.limit_odds
+        FROM orders o
+        WHERE o.market_id = $1
+          AND o.order_type = 'limit'
+          AND o.filled_at IS NULL
+          AND (o.limit_expires_at IS NULL OR o.limit_expires_at > NOW())
+        "#
+    )
+    .bind(market_id)
+    .fetch_all(&state.db_pool)
+    .await {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::error!("match_limit_orders_for_market: fetch failed: {}", e);
+            return;
+        }
+    };
+    
+    if limit_orders.is_empty() {
+        return;
+    }
+    
+    tracing::info!(
+        "match_limit_orders_for_market: checking {} orders for market {} (odds: {:.2}/{:.2})",
+        limit_orders.len(), market_id, home_odds, away_odds
+    );
+    
+    for row in limit_orders {
+        let id: i64 = row.try_get("id").unwrap_or(0);
+        let order_id: i64 = row.try_get("order_id").unwrap_or(0);
+        let option: i16 = row.try_get("option").unwrap_or(0);
+        let limit_odds: Option<f64> = row.try_get("limit_odds").ok();
+        
+        let Some(target_odds) = limit_odds else {
+            continue;
+        };
+        
+        // 获取对应选项的当前赔率
+        // option: 0 或 1 = 主队, 2 = 客队
+        let current_odds = if option == 0 || option == 1 { home_odds } else { away_odds };
+        
+        // 判断是否达到目标赔率
+        // 对于博彩：赔率上涨意味着该方获胜概率降低，用户期望赔率上涨后下注更有利
+        if current_odds >= target_odds {
+            tracing::info!(
+                "Limit order {} matched: current {:.2} >= target {:.2}",
+                order_id, current_odds, target_odds
+            );
+            
+            // 更新订单状态
+            let update_result = sqlx::query(
+                r#"UPDATE orders 
+                   SET validated_odds = $1,
+                       filled_at = NOW(),
+                       updated_at = NOW()
+                   WHERE id = $2 AND filled_at IS NULL"#
+            )
+            .bind(current_odds)
+            .bind(id)
+            .execute(&state.db_pool)
+            .await;
+            
+            match update_result {
+                Ok(result) if result.rows_affected() > 0 => {
+                    tracing::info!("Limit order {} status updated to filled", order_id);
+                    // 注意：实际上链操作由 limit_order_daemon 处理
+                    // 这里只是快速更新状态，避免重复撮合
+                }
+                Ok(_) => {
+                    tracing::debug!("Order {} already matched by another process", order_id);
+                }
+                Err(e) => {
+                    tracing::error!("Failed to update order {} status: {}", order_id, e);
+                }
+            }
+        }
+    }
+}
+
+// ============================================
+// WebSocket 实时推送端点
+// ============================================
+
+/// WebSocket实时推送端点
+/// 替代SSE，提供更可靠的实时数据推送
+pub async fn ws_stream(
+    req: HttpRequest,
+    body: web::Payload,
+    state: web::Data<AppState>,
+    query: web::Query<std::collections::HashMap<String, String>>,
+) -> Result<HttpResponse, actix_web::Error> {
+    let raw_market_id = query.get("market_id").cloned().unwrap_or_default();
+    
+    // 规范化market_id
+    let market_id = if let Ok(num) = raw_market_id.parse::<i64>() {
+        num.to_string()
+    } else {
+        raw_market_id.clone()
+    };
+    
+    tracing::info!(target: "ws_stream", "WebSocket connection request for market_id={}", market_id);
+    
+    // 升级到WebSocket
+    let (response, mut session, mut msg_stream) = actix_ws::handle(&req, body)?;
+    
+    // 订阅广播频道
+    let rx = {
+        let mut map = state.live_channels.write().await;
+        let tx = map.entry(market_id.clone()).or_insert_with(|| {
+            tokio::sync::broadcast::channel::<String>(1024).0.clone()
+        });
+        tx.subscribe()
+    };
+    
+    let market_id_clone = market_id.clone();
+    
+    // Spawn WebSocket handler task
+    actix_web::rt::spawn(async move {
+        let mut rx = rx;
+        
+        // 发送连接成功消息
+        let connected_msg = serde_json::json!({
+            "kind": "status",
+            "status": "connected",
+            "market_id": market_id_clone
+        }).to_string();
+        
+        if let Err(e) = session.text(connected_msg).await {
+            tracing::error!(target: "ws_stream", "Failed to send connected message: {}", e);
+            return;
+        }
+        
+        tracing::info!(target: "ws_stream", "WebSocket connected for market_id={}", market_id_clone);
+        
+        loop {
+            tokio::select! {
+                // 从广播频道接收消息并发送给客户端
+                result = rx.recv() => {
+                    match result {
+                        Ok(payload) => {
+                            // SSE格式消息需要解析出实际数据
+                            // payload格式: "event: update\ndata: {...}\n\n"
+                            let data = if payload.contains("data: ") {
+                                payload.lines()
+                                    .find(|l| l.starts_with("data: "))
+                                    .map(|l| l.trim_start_matches("data: "))
+                                    .unwrap_or(&payload)
+                            } else {
+                                &payload
+                            };
+                            
+                            if let Err(e) = session.text(data.to_string()).await {
+                                tracing::error!(target: "ws_stream", "Failed to send message: {}", e);
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                            tracing::warn!(target: "ws_stream", "Lagged {} messages", n);
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                            tracing::info!(target: "ws_stream", "Broadcast channel closed");
+                            break;
+                        }
+                    }
+                }
+                // 处理来自客户端的消息（如心跳）
+                msg = msg_stream.recv() => {
+                    match msg {
+                        Some(Ok(actix_ws::Message::Ping(bytes))) => {
+                            if let Err(e) = session.pong(&bytes).await {
+                                tracing::error!(target: "ws_stream", "Failed to send pong: {}", e);
+                                break;
+                            }
+                        }
+                        Some(Ok(actix_ws::Message::Pong(_))) => {
+                            // 心跳响应，忽略
+                        }
+                        Some(Ok(actix_ws::Message::Text(text))) => {
+                            // 处理客户端消息（如果需要）
+                            tracing::debug!(target: "ws_stream", "Received text: {}", text);
+                        }
+                        Some(Ok(actix_ws::Message::Close(_))) => {
+                            tracing::info!(target: "ws_stream", "Client closed connection");
+                            break;
+                        }
+                        Some(Err(e)) => {
+                            tracing::error!(target: "ws_stream", "WebSocket error: {}", e);
+                            break;
+                        }
+                        None => {
+                            tracing::info!(target: "ws_stream", "Message stream ended");
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        
+        tracing::info!(target: "ws_stream", "WebSocket disconnected for market_id={}", market_id_clone);
+        let _ = session.close(None).await;
+    });
+    
+    Ok(response)
 }
