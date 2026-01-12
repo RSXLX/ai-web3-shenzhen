@@ -13,13 +13,15 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 export interface CreateOrderRequest {
   walletAddress: string;         // 用户钱包地址
   marketId: number;               // 市场 ID
-  amount: number;                 // 下注金额
+  amount: number;                 // 实际下注金额 (名义价值 = margin × leverage)
   odds: number;                   // 赔率
   oddsTs?: number;                // 赔率时间戳（毫秒）
-  option: 1 | 2;                  // 1=主队, 2=客队
+  option: 0 | 1;                  // 0=主队(Home), 1=客队(Away)
   signature: string;              // 钱包签名
   orderType?: 'market' | 'limit'; // 订单类型，默认 'market'
   limitOdds?: number;             // 限价单目标赔率
+  leverage?: number;              // 杠杆倍数 (1-10)
+  margin?: number;                // 保证金（用户实际投入的本金）
 }
 
 /** 创建订单响应 */
@@ -137,10 +139,21 @@ export async function createOrder(
       signature: data.signature,
       order_type: data.orderType || 'market',
       limit_odds: data.limitOdds,
+      leverage: Number(data.leverage) || 1,
+      margin: data.margin ? Number(data.margin) : undefined,
     }),
   });
 
-  const result: ApiResponse<CreateOrderResponse> = await response.json();
+  // 增强的JSON解析：先获取text再解析JSON
+  let result: ApiResponse<CreateOrderResponse>;
+  const responseText = await response.text();
+  
+  try {
+    result = JSON.parse(responseText);
+  } catch (parseError) {
+    console.error('API响应解析失败:', responseText);
+    throw new Error(`下注失败: ${responseText.substring(0, 200) || 'Unknown error'}`);
+  }
 
   if (!result.success || !result.data) {
     throw new Error(result.error?.message || '下注失败');
@@ -206,6 +219,155 @@ export async function getClaimStatus(orderId: number): Promise<ClaimStatusRespon
   return result.data;
 }
 
+/** 取消订单响应 */
+export interface CancelOrderResponse {
+  id: number;
+  order_id: number;
+  status: string;
+  close_price?: string;
+  close_pnl?: string;
+  closed_at?: string;
+}
+
+/**
+ * 取消订单（平仓）
+ * @param orderId 订单 ID
+ * @param walletAddress 钱包地址
+ * @param token JWT token（可选）
+ */
+export async function cancelOrder(
+  orderId: number,
+  walletAddress: string,
+  token?: string
+): Promise<CancelOrderResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE}/compat/positions/close`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      position_id: orderId,
+      wallet_address: walletAddress,
+    }),
+  });
+
+  const result: ApiResponse<CancelOrderResponse> = await response.json();
+
+  if (!result.success || !result.data) {
+    throw new Error(result.error?.message || '取消订单失败');
+  }
+
+  return result.data;
+}
+
+// ============================================
+// Cash-Out 平仓 API
+// ============================================
+
+/** Cash-Out 报价响应 */
+export interface CashOutQuote {
+  order_id: number;
+  entry_odds: number;
+  current_odds: number;
+  amount: number;
+  margin: number;
+  leverage: number;
+  cash_out_value: number;
+  profit: number;
+  profit_rate: number;
+  fee_rate: number;
+  fee_amount: number;
+  valid_until: string;
+}
+
+/**
+ * 获取 Cash-Out 平仓报价
+ * @param orderId 订单 ID
+ * @param walletAddress 钱包地址（可选，用于所有权验证）
+ */
+export async function getCashOutQuote(
+  orderId: number,
+  walletAddress?: string
+): Promise<CashOutQuote> {
+  const params = walletAddress
+    ? `?wallet_address=${encodeURIComponent(walletAddress)}`
+    : '';
+
+  const response = await fetch(`${API_BASE}/orders/${orderId}/cash-out-quote${params}`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
+
+  const result: ApiResponse<CashOutQuote> = await response.json();
+
+  if (!result.success || !result.data) {
+    throw new Error(result.error?.message || '获取平仓报价失败');
+  }
+
+  return result.data;
+}
+
+/** Cash-Out 执行响应 */
+export interface CashOutResponse {
+  order_id: number;
+  status: string;
+  cash_out_value: number;
+  entry_odds: number;
+  exit_odds: number;
+  profit: number;
+  fee: number;
+  slippage: number;
+}
+
+/**
+ * 执行 Cash-Out 平仓
+ * @param orderId 订单 ID
+ * @param walletAddress 钱包地址
+ * @param expectedValue 预期平仓价值
+ * @param slippageBps 滑点容忍度（基点，100 = 1%）
+ * @param token JWT token（可选）
+ */
+export async function executeCashOut(
+  orderId: number,
+  walletAddress: string,
+  expectedValue: number,
+  slippageBps: number = 100, // 默认1%
+  token?: string
+): Promise<CashOutResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE}/orders/${orderId}/cash-out`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      wallet_address: walletAddress,
+      expected_value: expectedValue,
+      slippage_bps: slippageBps,
+    }),
+  });
+
+  const result: ApiResponse<CashOutResponse> = await response.json();
+
+  if (!result.success || !result.data) {
+    throw new Error(result.error?.message || '平仓失败');
+  }
+
+  return result.data;
+}
 // ============================================
 // 错误码常量（与后端保持一致）
 // ============================================
