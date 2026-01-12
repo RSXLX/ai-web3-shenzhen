@@ -5,10 +5,10 @@
     <el-card class="search-card">
       <el-form :inline="true" :model="searchForm">
         <el-form-item label="操作者ID">
-          <el-input v-model="searchForm.actor" placeholder="操作者ID" clearable />
+          <el-input v-model="searchForm.actor" placeholder="数字ID" clearable @keyup.enter="handleSearch" />
         </el-form-item>
         <el-form-item label="资源类型">
-          <el-select v-model="searchForm.resource" placeholder="全部" clearable>
+          <el-select v-model="searchForm.resource" placeholder="全部" clearable style="width: 140px">
             <el-option label="用户" value="users" />
             <el-option label="订单" value="orders" />
             <el-option label="市场" value="markets" />
@@ -16,7 +16,8 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="handleSearch">搜索</el-button>
+          <el-button type="primary" :loading="loading" @click="handleSearch">搜索</el-button>
+          <el-button @click="resetSearch">重置</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -81,6 +82,7 @@ const loadLogs = async () => {
 }
 
 const handleSearch = () => { pagination.page = 1; loadLogs() }
+const resetSearch = () => { searchForm.actor = ''; searchForm.resource = ''; handleSearch() }
 const showPayload = (log: AuditLog) => { selectedPayload.value = log.payload; dialogVisible.value = true }
 
 onMounted(loadLogs)

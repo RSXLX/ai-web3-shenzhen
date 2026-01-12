@@ -125,7 +125,17 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
+import {
+  getDashboardStats,
+  getPendingOrders,
+  getPendingMarkets,
+  getOrderTrends,
+  getMarketDistribution,
+  type PendingOrder,
+  type PendingMarket,
+} from '@/api/dashboard'
 
 const router = useRouter()
 
@@ -135,25 +145,20 @@ let lineChart: echarts.ECharts | null = null
 let pieChart: echarts.ECharts | null = null
 
 const chartRange = ref('7')
+const loading = ref(false)
 
 const stats = reactive({
-  totalUsers: 1234,
-  totalOrders: 5678,
-  activeMarkets: 42,
-  totalVolume: 1234567.89,
+  totalUsers: 0,
+  totalOrders: 0,
+  activeMarkets: 0,
+  totalVolume: 0,
 })
 
-const pendingOrders = ref([
-  { id: 1001, user_id: 'user_001', amount: 100 },
-  { id: 1002, user_id: 'user_002', amount: 250 },
-])
-
-const pendingMarkets = ref([
-  { id: 1, home_team: 'Lakers', away_team: 'Celtics' },
-  { id: 2, home_team: 'Warriors', away_team: 'Heat' },
-])
+const pendingOrders = ref<PendingOrder[]>([])
+const pendingMarkets = ref<PendingMarket[]>([])
 
 const formatNumber = (num: number) => {
+  if (isNaN(num)) return '0.00'
   return new Intl.NumberFormat('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -168,6 +173,83 @@ const goToMarket = (id: number) => {
   router.push(`/markets/${id}`)
 }
 
+// 加载统计数据
+const loadStats = async () => {
+  try {
+    const res = await getDashboardStats()
+    if (res.data) {
+      stats.totalUsers = res.data.total_users || 0
+      stats.totalOrders = res.data.total_orders || 0
+      stats.activeMarkets = res.data.active_markets || 0
+      stats.totalVolume = Number(res.data.total_volume || 0)
+    }
+  } catch (e) {
+    ElMessage.error('加载统计数据失败')
+  }
+}
+
+// 加载待处理订单
+const loadPendingOrders = async () => {
+  try {
+    const res = await getPendingOrders()
+    if (res.data) {
+      pendingOrders.value = res.data
+    }
+  } catch (e) {
+    console.error('加载待处理订单失败', e)
+  }
+}
+
+// 加载待结算市场
+const loadPendingMarkets = async () => {
+  try {
+    const res = await getPendingMarkets()
+    if (res.data) {
+      pendingMarkets.value = res.data
+    }
+  } catch (e) {
+    console.error('加载待结算市场失败', e)
+  }
+}
+
+// 加载订单趋势并更新图表
+const loadOrderTrends = async () => {
+  try {
+    const days = parseInt(chartRange.value)
+    const res = await getOrderTrends(days)
+    if (res.data && lineChart) {
+      const dates = res.data.map((item: any) => item.date)
+      const counts = res.data.map((item: any) => item.count)
+      
+      lineChart.setOption({
+        xAxis: { data: dates },
+        series: [{ data: counts }],
+      })
+    }
+  } catch (e) {
+    console.error('加载订单趋势失败', e)
+  }
+}
+
+// 加载市场分布并更新图表
+const loadMarketDistribution = async () => {
+  try {
+    const res = await getMarketDistribution()
+    if (res.data && pieChart) {
+      const data = res.data.map((item: any) => ({
+        name: item.sport.toUpperCase(),
+        value: item.count,
+      }))
+      
+      pieChart.setOption({
+        series: [{ data }],
+      })
+    }
+  } catch (e) {
+    console.error('加载市场分布失败', e)
+  }
+}
+
 const initCharts = () => {
   if (lineChartRef.value) {
     lineChart = echarts.init(lineChartRef.value)
@@ -175,7 +257,7 @@ const initCharts = () => {
       tooltip: { trigger: 'axis' },
       xAxis: {
         type: 'category',
-        data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        data: [],
       },
       yAxis: { type: 'value' },
       series: [
@@ -183,7 +265,7 @@ const initCharts = () => {
           name: '订单数',
           type: 'line',
           smooth: true,
-          data: [120, 132, 101, 134, 90, 230, 210],
+          data: [],
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
               { offset: 0, color: 'rgba(64, 158, 255, 0.5)' },
@@ -207,12 +289,7 @@ const initCharts = () => {
           radius: ['40%', '70%'],
           avoidLabelOverlap: false,
           label: { show: false },
-          data: [
-            { value: 35, name: 'NBA' },
-            { value: 25, name: 'NFL' },
-            { value: 20, name: 'Soccer' },
-            { value: 20, name: 'Others' },
-          ],
+          data: [],
         },
       ],
     })
@@ -224,12 +301,29 @@ const handleResize = () => {
   pieChart?.resize()
 }
 
+// 加载所有数据
+const loadAllData = async () => {
+  loading.value = true
+  try {
+    await Promise.all([
+      loadStats(),
+      loadPendingOrders(),
+      loadPendingMarkets(),
+      loadOrderTrends(),
+      loadMarketDistribution(),
+    ])
+  } finally {
+    loading.value = false
+  }
+}
+
 watch(chartRange, () => {
-  // 重新加载数据
+  loadOrderTrends()
 })
 
 onMounted(() => {
   initCharts()
+  loadAllData()
   window.addEventListener('resize', handleResize)
 })
 

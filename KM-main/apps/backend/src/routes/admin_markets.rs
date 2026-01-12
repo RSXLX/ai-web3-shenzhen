@@ -1,3 +1,4 @@
+#![allow(warnings)]
 use actix_web::{web, HttpResponse, Result, HttpRequest};
 use serde::Deserialize;
 use sqlx::Row;
@@ -13,6 +14,7 @@ pub struct AdminMarketsQuery {
     pub page: Option<i64>,
     pub limit: Option<i64>,
     pub status: Option<String>,
+    pub league: Option<String>,
     pub q: Option<String>,
 }
 
@@ -31,6 +33,11 @@ pub async fn list_markets(req: HttpRequest, state: web::Data<AppState>, query: w
         count_sql.push_str(&format!("status = ${}", idx));
         idx += 1;
     }
+    if let Some(league) = &query.league {
+        if !has_where { count_sql.push_str(" WHERE "); has_where = true; } else { count_sql.push_str(" AND "); }
+        count_sql.push_str(&format!("league = ${}", idx));
+        idx += 1;
+    }
     if let Some(_q) = &query.q {
         if !has_where { count_sql.push_str(" WHERE "); has_where = true; } else { count_sql.push_str(" AND "); }
         count_sql.push_str(&format!("(title ILIKE ${} OR option_a ILIKE ${} OR option_b ILIKE ${})", idx, idx + 1, idx + 2));
@@ -38,18 +45,24 @@ pub async fn list_markets(req: HttpRequest, state: web::Data<AppState>, query: w
     }
     let mut qc = sqlx::query(&count_sql);
     if let Some(status) = &query.status { qc = qc.bind(status); }
+    if let Some(league) = &query.league { qc = qc.bind(league); }
     if let Some(q) = &query.q { let pat = format!("%{}%", q); qc = qc.bind(pat.clone()).bind(pat.clone()).bind(pat); }
     let row = qc.fetch_one(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let total: i64 = row.try_get("total").unwrap_or(0);
 
     let mut data_sql = String::from(
-        "SELECT id, market_id, title, description, option_a, option_b, start_time, end_time, status, winning_option, odds_home_bps, odds_away_bps, total_bets, total_volume FROM markets"
+        "SELECT id, market_id, title, description, option_a, option_b, home_name, away_name, league, start_time, end_time, status, winning_option, odds_home_bps, odds_away_bps, total_bets, total_volume, market_address FROM markets"
     );
     let mut idx2 = 1;
     let mut has_where2 = false;
     if let Some(status) = &query.status {
         if !has_where2 { data_sql.push_str(" WHERE "); has_where2 = true; } else { data_sql.push_str(" AND "); }
         data_sql.push_str(&format!("status = ${}", idx2));
+        idx2 += 1;
+    }
+    if let Some(league) = &query.league {
+        if !has_where2 { data_sql.push_str(" WHERE "); has_where2 = true; } else { data_sql.push_str(" AND "); }
+        data_sql.push_str(&format!("league = ${}", idx2));
         idx2 += 1;
     }
     if let Some(_q) = &query.q {
@@ -60,6 +73,7 @@ pub async fn list_markets(req: HttpRequest, state: web::Data<AppState>, query: w
     data_sql.push_str(&format!(" ORDER BY start_time DESC LIMIT ${} OFFSET ${}", idx2, idx2 + 1));
     let mut qd = sqlx::query(&data_sql);
     if let Some(status) = &query.status { qd = qd.bind(status); }
+    if let Some(league) = &query.league { qd = qd.bind(league); }
     if let Some(q) = &query.q { let pat = format!("%{}%", q); qd = qd.bind(pat.clone()).bind(pat.clone()).bind(pat); }
     qd = qd.bind(limit).bind(offset);
     let rows = qd.fetch_all(&state.db_pool).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
@@ -72,12 +86,17 @@ pub async fn list_markets(req: HttpRequest, state: web::Data<AppState>, query: w
             "description": row.try_get::<Option<String>, _>("description").ok().flatten(),
             "option_a": row.try_get::<String, _>("option_a").unwrap_or_default(),
             "option_b": row.try_get::<String, _>("option_b").unwrap_or_default(),
+            "home_name": row.try_get::<String, _>("home_name").unwrap_or_default(),
+            "away_name": row.try_get::<String, _>("away_name").unwrap_or_default(),
+            "league": row.try_get::<Option<String>, _>("league").ok().flatten(),
             "start_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("start_time").ok(),
             "end_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("end_time").ok(),
             "status": row.try_get::<String, _>("status").unwrap_or_default(),
             "winning_option": row.try_get::<Option<i16>, _>("winning_option").ok().flatten(),
             "odds_home_bps": row.try_get::<Option<i32>, _>("odds_home_bps").ok().flatten(),
             "odds_away_bps": row.try_get::<Option<i32>, _>("odds_away_bps").ok().flatten(),
+            "onchain_market_id": row.try_get::<i64, _>("market_id").ok().map(|v| v.to_string()),
+            "market_address": row.try_get::<Option<String>, _>("market_address").ok().flatten(),
             "total_bets": row.try_get::<Option<i32>, _>("total_bets").ok().flatten(),
             "total_volume": row.try_get::<Option<bigdecimal::BigDecimal>, _>("total_volume").ok().flatten(),
         })
@@ -106,7 +125,7 @@ pub struct CreateAdminMarket {
     pub away_code: Option<i32>,
     pub home_name: Option<String>,
     pub away_name: Option<String>,
-    pub api_match_id: Option<String>,
+    pub api_match_id: Option<i64>,
 }
 
 pub async fn create_market(req: HttpRequest, state: web::Data<AppState>, payload: web::Json<CreateAdminMarket>) -> Result<HttpResponse> {
@@ -1075,4 +1094,62 @@ pub async fn create_nba_manual(req: HttpRequest, state: web::Data<AppState>, pay
         "market_id": market_id,
         "onchain": onchain_info,
     }))))
+}
+
+pub async fn get_market_detail(req: HttpRequest, state: web::Data<AppState>, path: web::Path<i64>) -> Result<HttpResponse> {
+    let _actor = crate::utils::auth::admin_actor_id(&req, &state.db_pool).await?;
+    let id = path.into_inner();
+
+    let row_res = sqlx::query(
+        "SELECT id, market_id, title, description, option_a, option_b, home_name, away_name, league, start_time, end_time, status, winning_option, odds_home_bps, odds_away_bps, total_bets, total_volume, market_address, home_score, away_score FROM markets WHERE id = $1"
+    )
+    .bind(id)
+    .fetch_optional(&state.db_pool)
+    .await;
+
+    let row = match row_res {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!("Failed to fetch market detail with scores, retrying without scores: {:?}", e);
+            sqlx::query(
+                "SELECT id, market_id, title, description, option_a, option_b, home_name, away_name, league, start_time, end_time, status, winning_option, odds_home_bps, odds_away_bps, total_bets, total_volume, market_address FROM markets WHERE id = $1"
+            )
+            .bind(id)
+            .fetch_optional(&state.db_pool)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?
+        }
+    };
+
+    if let Some(row) = row {
+        let market_id: i64 = row.try_get("market_id").unwrap_or_default();
+        let league: Option<String> = row.try_get::<Option<String>, _>("league").ok().flatten();
+        let item = serde_json::json!({
+            "id": row.try_get::<i64, _>("id").unwrap_or_default(),
+            "market_id": market_id,
+            "title": row.try_get::<String, _>("title").unwrap_or_default(),
+            "description": row.try_get::<Option<String>, _>("description").ok().flatten(),
+            "option_a": row.try_get::<String, _>("option_a").unwrap_or_default(),
+            "option_b": row.try_get::<String, _>("option_b").unwrap_or_default(),
+            "home_name": row.try_get::<String, _>("home_name").unwrap_or_default(),
+            "away_name": row.try_get::<String, _>("away_name").unwrap_or_default(),
+            "league": league,
+            "sport": league, // Map league to sport for frontend
+            "start_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("start_time").ok(),
+            "end_time": row.try_get::<chrono::DateTime<chrono::Utc>, _>("end_time").ok(),
+            "status": row.try_get::<String, _>("status").unwrap_or_default(),
+            "winning_option": row.try_get::<Option<i16>, _>("winning_option").ok().flatten(),
+            "odds_home_bps": row.try_get::<Option<i32>, _>("odds_home_bps").ok().flatten(),
+            "odds_away_bps": row.try_get::<Option<i32>, _>("odds_away_bps").ok().flatten(),
+            "onchain_market_id": Some(market_id.to_string()),
+            "market_address": row.try_get::<Option<String>, _>("market_address").ok().flatten(),
+            "total_bets": row.try_get::<Option<i32>, _>("total_bets").ok().flatten(),
+            "total_volume": row.try_get::<Option<bigdecimal::BigDecimal>, _>("total_volume").ok().flatten().map(|v| v.to_string()),
+            "home_score": row.try_get::<Option<i32>, _>("home_score").ok().flatten().unwrap_or(0),
+            "away_score": row.try_get::<Option<i32>, _>("away_score").ok().flatten().unwrap_or(0),
+        });
+        Ok(HttpResponse::Ok().json(ApiResponse::success(item)))
+    } else {
+        Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("not_found", "market not found")))
+    }
 }

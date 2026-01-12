@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { connectMetaMask, signMessage, getChainId, formatAddress, onAccountsChanged } from '../utils/wallet';
 import { getNonce, verify, logout as apiLogout } from '../api/auth';
-import { getProfile, getStats, getOrders, type UserProfile, type UserStats, type UserOrder } from '../api/user';
+import { getProfile, getStats, getOrders, uploadAvatar, type UserProfile, type UserStats, type UserOrder } from '../api/user';
 
 export const useUserStore = defineStore('user', () => {
   // 状态
@@ -11,6 +11,9 @@ export const useUserStore = defineStore('user', () => {
   const userProfile = ref<UserProfile | null>(null);
   const userStats = ref<UserStats | null>(null);
   const userOrders = ref<UserOrder[]>([]);
+  const ordersTotal = ref(0);
+  const ordersPage = ref(1);
+  const ordersPageSize = ref(20);
   const isLoading = ref(false);
   const error = ref<string>('');
 
@@ -154,13 +157,34 @@ export const useUserStore = defineStore('user', () => {
   }
 
   // 获取用户订单
-  async function fetchOrders() {
+  // 获取用户订单
+  async function fetchOrders(page: number = 1, pageSize: number = 20, status?: string) {
     if (!walletAddress.value) return;
 
     try {
-      userOrders.value = await getOrders(walletAddress.value, token.value);
+      const response = await getOrders(walletAddress.value, { page, page_size: pageSize, status }, token.value);
+      userOrders.value = response.orders;
+      ordersTotal.value = response.total;
+      ordersPage.value = response.page;
+      ordersPageSize.value = response.page_size;
     } catch (e: any) {
       console.error('获取用户订单失败:', e);
+    }
+  }
+
+  // 上传头像
+  async function uploadUserAvatar(file: File) {
+    if (!walletAddress.value) return;
+    try {
+      isLoading.value = true;
+      const updatedProfile = await uploadAvatar(walletAddress.value, file, token.value);
+      userProfile.value = updatedProfile;
+      return updatedProfile;
+    } catch (e: any) {
+      error.value = e.message || '上传头像失败';
+      throw e;
+    } finally {
+      isLoading.value = false;
     }
   }
 
@@ -193,6 +217,9 @@ export const useUserStore = defineStore('user', () => {
     userProfile,
     userStats,
     userOrders,
+    ordersTotal,
+    ordersPage,
+    ordersPageSize,
     isLoading,
     error,
     
@@ -209,6 +236,7 @@ export const useUserStore = defineStore('user', () => {
     fetchProfile,
     fetchStats,
     fetchOrders,
+    uploadUserAvatar,
     logout,
     disconnect,
   };

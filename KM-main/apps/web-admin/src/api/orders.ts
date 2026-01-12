@@ -13,7 +13,12 @@ interface OrdersQuery {
 }
 
 export function getOrders(query: OrdersQuery = {}) {
-  return get<PaginatedData<Order>>('/admin/orders', { params: query })
+  const params: any = { ...query }
+  // Backend might expect ISO datetime for date_begin/date_end
+  if (params.date_begin && !params.date_begin.includes('T')) params.date_begin = `${params.date_begin}T00:00:00Z`
+  if (params.date_end && !params.date_end.includes('T')) params.date_end = `${params.date_end}T23:59:59Z`
+  
+  return get<PaginatedData<Order>>('/admin/orders', { params })
 }
 
 export function getOrderDetail(id: number) {

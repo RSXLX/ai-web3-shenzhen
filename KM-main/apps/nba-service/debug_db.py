@@ -12,7 +12,7 @@ if not DB_URL:
 try:
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()
-    cur.execute("SELECT * FROM nba_teams LIMIT 5")
+    cur.execute("SELECT * FROM odds_ticks ORDER BY ts DESC LIMIT 10")
     rows = cur.fetchall()
     colnames = [desc[0] for desc in cur.description]
     print(f"Columns: {colnames}")

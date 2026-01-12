@@ -16,4 +16,8 @@ pub struct User {
     pub updated_at: DateTime<Utc>,
     pub twitter_username: Option<String>,
     pub social_connections: Option<Value>,
+    /// 本地KMARK测试余额（Wei单位字符串，避免溢出）
+    #[sqlx(default)]
+    pub kmark_balance: Option<String>,
+    pub avatar_url: Option<String>,
 }

@@ -15,7 +15,7 @@ impl UserRepository {
             r#"
             INSERT INTO users (address, username, email, password_hash, salt, status, twitter_username, social_connections)
             VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'active'), $7, $8)
-            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
+            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections, avatar_url
             "#
         )
         .bind(normalize_address(&req.address))
@@ -36,7 +36,7 @@ impl UserRepository {
         if address.trim().is_empty() { return Err(DataAccessError::InvalidArgument("address".into())); }
         let rec = sqlx::query_as::<_, User>(
             r#"
-            SELECT id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
+            SELECT id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections, kmark_balance, avatar_url
             FROM users WHERE address = $1
             "#
         )
@@ -53,7 +53,7 @@ impl UserRepository {
             r#"
             UPDATE users SET email = $1, version = version + 1
             WHERE id = $2 AND version = $3
-            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
+            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections, avatar_url
             "#
         )
         .bind(new_email)
@@ -83,7 +83,7 @@ impl UserRepository {
                 twitter_username = COALESCE($3, twitter_username),
                 version = version + 1
             WHERE address = $4 AND version = $5
-            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
+            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections, avatar_url
             "#
         )
         .bind(new_username)
@@ -110,6 +110,22 @@ impl UserRepository {
         if rows_affected == 0 { return Err(DataAccessError::Database("user not found".into())); }
         Ok(())
     }
+    pub async fn update_avatar(&self, address: &str, avatar_url: &str) -> Result<User, DataAccessError> {
+        let rec = sqlx::query_as::<_, User>(
+            r#"
+            UPDATE users SET avatar_url = $1, version = version + 1
+            WHERE LOWER(address) = LOWER($2)
+            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections, kmark_balance, avatar_url
+            "#
+        )
+        .bind(avatar_url)
+        .bind(address)
+        .fetch_optional(&self.db_pool)
+        .await
+        .map_err(translate_sqlx_error)?
+        .ok_or(DataAccessError::Database("user not found".into()))?;
+        Ok(rec)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -133,7 +149,7 @@ impl UserRepository {
             INSERT INTO users (address, status)
             VALUES ($1, 'active')
             ON CONFLICT (address) DO UPDATE SET updated_at = NOW()
-            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections
+            RETURNING id, address, username, email, password_hash, salt, status, version, created_at, updated_at, twitter_username, social_connections, avatar_url
             "#
         )
         .bind(addr)
@@ -145,6 +161,123 @@ impl UserRepository {
 }
 
 fn normalize_address(addr: &str) -> String { addr.trim().to_ascii_lowercase() }
+
+// ============================================
+// 本地KMARK余额操作函数
+// ============================================
+
+/// 默认测试余额：100,000 KMARK (Wei单位)
+pub const DEFAULT_KMARK_BALANCE: &str = "100000000000000000000000";
+
+/// 获取用户KMARK余额
+pub async fn get_kmark_balance(pool: &PgPool, address: &str) -> Result<String> {
+    let addr = normalize_address(address);
+    let row: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT kmark_balance::TEXT FROM users WHERE LOWER(address) = LOWER($1)"
+    )
+    .bind(&addr)
+    .fetch_optional(pool)
+    .await?;
+    
+    match row {
+        Some((Some(balance),)) => Ok(balance),
+        Some((None,)) => Ok(DEFAULT_KMARK_BALANCE.to_string()),
+        None => Ok(DEFAULT_KMARK_BALANCE.to_string()),
+    }
+}
+
+/// 扣减用户KMARK余额（原子操作）
+/// 返回扣减后的余额
+pub async fn deduct_kmark_balance(pool: &PgPool, address: &str, amount: &str) -> Result<String> {
+    let addr = normalize_address(address);
+    
+    // 使用 CTE 确保原子性并检查余额充足
+    let row: Option<(String,)> = sqlx::query_as(
+        r#"
+        WITH updated AS (
+            UPDATE users 
+            SET kmark_balance = COALESCE(kmark_balance, $3::NUMERIC) - $2::NUMERIC,
+                updated_at = NOW()
+            WHERE LOWER(address) = LOWER($1) 
+              AND COALESCE(kmark_balance, $3::NUMERIC) >= $2::NUMERIC
+            RETURNING kmark_balance::TEXT
+        )
+        SELECT * FROM updated
+        "#
+    )
+    .bind(&addr)
+    .bind(amount)
+    .bind(DEFAULT_KMARK_BALANCE)
+    .fetch_optional(pool)
+    .await?;
+    
+    row.map(|(b,)| b).ok_or_else(|| anyhow::anyhow!("Insufficient balance or user not found"))
+}
+
+/// 增加用户KMARK余额（结算时使用）
+pub async fn add_kmark_balance(pool: &PgPool, address: &str, amount: &str) -> Result<String> {
+    let addr = normalize_address(address);
+    
+    let row: (String,) = sqlx::query_as(
+        r#"
+        UPDATE users 
+        SET kmark_balance = COALESCE(kmark_balance, 0) + $2::NUMERIC,
+            updated_at = NOW()
+        WHERE LOWER(address) = LOWER($1)
+        RETURNING kmark_balance::TEXT
+        "#
+    )
+    .bind(&addr)
+    .bind(amount)
+    .fetch_one(pool)
+    .await?;
+    
+    Ok(row.0)
+}
+
+/// 重置用户KMARK余额（测试用）
+pub async fn reset_kmark_balance(pool: &PgPool, address: &str, amount: Option<&str>) -> Result<String> {
+    let addr = normalize_address(address);
+    let new_balance = amount.unwrap_or(DEFAULT_KMARK_BALANCE);
+    
+    let row: (String,) = sqlx::query_as(
+        r#"
+        UPDATE users 
+        SET kmark_balance = $2::NUMERIC,
+            updated_at = NOW()
+        WHERE LOWER(address) = LOWER($1)
+        RETURNING kmark_balance::TEXT
+        "#
+    )
+    .bind(&addr)
+    .bind(new_balance)
+    .fetch_one(pool)
+    .await?;
+    
+    Ok(row.0)
+}
+
+/// 检查余额是否充足
+pub async fn check_balance_sufficient(pool: &PgPool, address: &str, required_amount: &str) -> Result<bool> {
+    let balance = get_kmark_balance(pool, address).await?;
+    
+    // 使用字符串比较（需要补齐长度）或转换为 BigInt
+    // 简化处理：直接用数据库比较
+    let row: Option<(bool,)> = sqlx::query_as(
+        r#"
+        SELECT COALESCE(kmark_balance, $3::NUMERIC) >= $2::NUMERIC as sufficient
+        FROM users 
+        WHERE LOWER(address) = LOWER($1)
+        "#
+    )
+    .bind(address)
+    .bind(required_amount)
+    .bind(DEFAULT_KMARK_BALANCE)
+    .fetch_optional(pool)
+    .await?;
+    
+    Ok(row.map(|(s,)| s).unwrap_or(true)) // 新用户默认有余额
+}
 
 #[cfg(test)]
 mod tests {

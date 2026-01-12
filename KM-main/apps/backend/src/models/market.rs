@@ -28,6 +28,18 @@ pub struct Market {
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub home_name: Option<String>,
+    pub away_name: Option<String>,
+    pub home_code: Option<i32>,
+    pub away_code: Option<i32>,
+    pub home_score: Option<i32>,
+    pub away_score: Option<i32>,
+    pub odds_home_bps: Option<i32>,
+    pub odds_away_bps: Option<i32>,
+    pub live_odds_home_bps: Option<i32>,
+    pub live_odds_away_bps: Option<i32>,
+    pub sim_started_at: Option<DateTime<Utc>>,
+    pub sim_ends_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

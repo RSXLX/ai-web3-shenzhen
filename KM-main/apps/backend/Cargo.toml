@@ -38,6 +38,7 @@ ethers = { version = "2.0", features = ["abigen","ws", "rustls"] }
 async-trait = "0.1"
 url = "2.5"
 actix-ws = "0.3.0"
+actix-multipart = "0.6"
 
 [dev-dependencies]
 actix-rt = "2.9"

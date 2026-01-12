@@ -6,12 +6,12 @@ export interface UserProfile {
   username: string | null;
   email: string | null;
   twitter_username: string | null;
+  avatar_url: string | null;
   status: string;
   version: number;
   created_at: string;
   updated_at: string;
 }
-
 export interface UserStats {
   placed: number;
   cancelled: number;
@@ -100,16 +100,59 @@ export async function updateProfile(
   return result.data;
 }
 
+
+
 /**
- * 获取用户订单列表
+ * 上传用户头像
  */
-export async function getOrders(address: string, token?: string): Promise<UserOrder[]> {
+export async function uploadAvatar(
+  address: string,
+  file: File,
+  token?: string
+): Promise<UserProfile> {
+  const formData = new FormData();
+  formData.append('avatar', file);
+
   const headers: Record<string, string> = {};
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE}/users/${address}/orders`, {
+  const response = await fetch(`${API_BASE}/users/${address}/avatar`, {
+    method: 'POST',
+    headers,
+    body: formData,
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.message || '上传头像失败');
+  }
+
+  const result = await response.json();
+  return result.data;
+}
+
+/**
+ * 获取用户订单列表
+ */
+export async function getOrders(
+  address: string, 
+  params: { page?: number; page_size?: number; status?: string } = {},
+  token?: string
+): Promise<UserOrdersResponse> {
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const queryParams = new URLSearchParams();
+  if (params.page) queryParams.append('page', params.page.toString());
+  if (params.page_size) queryParams.append('page_size', params.page_size.toString());
+  if (params.status) queryParams.append('status', params.status);
+
+  const response = await fetch(`${API_BASE}/users/${address}/orders?${queryParams.toString()}`, {
     headers,
     credentials: 'include',
   });
@@ -120,7 +163,16 @@ export async function getOrders(address: string, token?: string): Promise<UserOr
   }
 
   const result = await response.json();
-  return result.data || [];
+  // 兼容旧接口返回数组的情况
+  if (Array.isArray(result.data)) {
+    return {
+      orders: result.data,
+      total: result.data.length,
+      page: 1,
+      page_size: result.data.length
+    };
+  }
+  return result.data;
 }
 
 /**

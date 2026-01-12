@@ -49,15 +49,16 @@ export interface LiveViewResponse {
 
 /** SSE 更新消息 */
 export interface SSEUpdateMessage {
-  kind: 'odds' | 'scores' | 'event';
-  fixture_id: string;
-  ts: number;
+  kind: 'odds' | 'scores' | 'event' | 'status';
+  fixture_id?: string;
+  ts?: number;
   home?: number;
   away?: number;
   draw?: number;
   period?: number;
   clock?: number;
   type?: string;
+  status?: 'connecting' | 'connected' | 'disconnected' | 'reconnecting';
 }
 
 // ============================================
@@ -98,33 +99,177 @@ export function createLiveStream(
   onError?: (error: Event) => void
 ): () => void {
   const url = `${API_BASE}/sports/live/stream?market_id=${marketId}`;
-  const eventSource = new EventSource(url, { withCredentials: true });
-
-  // 监听 update 事件
-  eventSource.addEventListener('update', (event) => {
-    try {
-      const data: SSEUpdateMessage = JSON.parse(event.data);
-      onMessage(data);
-    } catch (e) {
-      console.error('SSE 解析错误:', e);
-    }
-  });
-
-  // 错误处理
-  eventSource.onerror = (event) => {
-    console.error('SSE 连接错误:', event);
-    onError?.(event);
+  
+  let eventSource: EventSource | null = null;
+  let reconnectAttempts = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let isManualClose = false;
+  const maxReconnectDelay = 30000; // 最大重连间隔 30s
+  
+  // 连接状态
+  type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'reconnecting';
+  let currentStatus: ConnectionStatus = 'connecting';
+  
+  const connect = () => {
+    if (isManualClose) return;
+    
+    eventSource = new EventSource(url, { withCredentials: true });
+    
+    // 监听 update 事件
+    eventSource.addEventListener('update', (event) => {
+      try {
+        const data: SSEUpdateMessage = JSON.parse(event.data);
+        onMessage(data);
+      } catch (e) {
+        console.error('SSE 解析错误:', e);
+      }
+    });
+    
+    // 连接打开
+    eventSource.onopen = () => {
+      console.log('SSE 连接已建立:', marketId);
+      currentStatus = 'connected';
+      reconnectAttempts = 0; // 重置重连计数
+      // 可选：通知组件连接已恢复
+      onMessage({ kind: 'status', status: 'connected' } as any);
+    };
+    
+    // 错误处理 - 添加自动重连
+    eventSource.onerror = (event) => {
+      console.error('SSE 连接错误:', event);
+      currentStatus = 'disconnected';
+      eventSource?.close();
+      
+      // 通知组件断开
+      onMessage({ kind: 'status', status: 'disconnected' } as any);
+      onError?.(event);
+      
+      // 指数退避重连
+      if (!isManualClose) {
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), maxReconnectDelay);
+        reconnectAttempts++;
+        currentStatus = 'reconnecting';
+        console.log(`SSE 将在 ${delay}ms 后重连 (尝试 #${reconnectAttempts})`);
+        
+        reconnectTimer = setTimeout(() => {
+          console.log('SSE 尝试重连...');
+          connect();
+        }, delay);
+      }
+    };
   };
-
-  // 连接打开
-  eventSource.onopen = () => {
-    console.log('SSE 连接已建立:', marketId);
-  };
+  
+  // 初始连接
+  connect();
 
   // 返回关闭函数
   return () => {
     console.log('SSE 连接关闭:', marketId);
-    eventSource.close();
+    isManualClose = true;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+    }
+    eventSource?.close();
+  };
+}
+
+/**
+ * 创建 WebSocket 实时连接（推荐）
+ * @param marketId 市场 ID
+ * @param onMessage 消息回调
+ * @param onError 错误回调（可选）
+ * @returns 关闭连接的函数
+ */
+export function createLiveWebSocket(
+  marketId: string,
+  onMessage: (data: SSEUpdateMessage) => void,
+  onError?: (error: Event) => void
+): () => void {
+  // 构建 WebSocket URL
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const host = import.meta.env.VITE_WS_HOST || window.location.host;
+  const wsUrl = `${protocol}//${host}/api/v1/sports/live/ws?market_id=${marketId}`;
+  
+  let ws: WebSocket | null = null;
+  let reconnectAttempts = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let isManualClose = false;
+  const maxReconnectDelay = 30000;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  
+  const connect = () => {
+    if (isManualClose) return;
+    
+    console.log('WebSocket 正在连接:', wsUrl);
+    ws = new WebSocket(wsUrl);
+    
+    ws.onopen = () => {
+      console.log('WebSocket 连接已建立:', marketId);
+      reconnectAttempts = 0;
+      onMessage({ kind: 'status', status: 'connected' });
+      
+      // 启动心跳
+      heartbeatTimer = setInterval(() => {
+        if (ws?.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'ping' }));
+        }
+      }, 30000);
+    };
+    
+    ws.onmessage = (event) => {
+      try {
+        const data: SSEUpdateMessage = JSON.parse(event.data);
+        onMessage(data);
+      } catch (e) {
+        console.error('WebSocket 解析错误:', e, event.data);
+      }
+    };
+    
+    ws.onerror = (event) => {
+      console.error('WebSocket 连接错误:', event);
+      onError?.(event);
+    };
+    
+    ws.onclose = (event) => {
+      console.log('WebSocket 连接关闭:', event.code, event.reason);
+      
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+      
+      onMessage({ kind: 'status', status: 'disconnected' });
+      
+      // 自动重连
+      if (!isManualClose) {
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), maxReconnectDelay);
+        reconnectAttempts++;
+        console.log(`WebSocket 将在 ${delay}ms 后重连 (尝试 #${reconnectAttempts})`);
+        
+        onMessage({ kind: 'status', status: 'reconnecting' });
+        
+        reconnectTimer = setTimeout(() => {
+          console.log('WebSocket 尝试重连...');
+          connect();
+        }, delay);
+      }
+    };
+  };
+  
+  // 初始连接
+  connect();
+  
+  // 返回关闭函数
+  return () => {
+    console.log('WebSocket 连接关闭:', marketId);
+    isManualClose = true;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+    }
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+    }
+    ws?.close();
   };
 }
 
@@ -148,7 +293,7 @@ export async function getHistoryOdds(
   }>;
 }> {
   const response = await fetch(
-    `${API_BASE}/sports/live/history/odds?market_id=${marketId}&limit=${limit}`,
+    `${API_BASE}/sports/history/odds?market_id=${marketId}&limit=${limit}`,
     {
       method: 'GET',
       headers: {

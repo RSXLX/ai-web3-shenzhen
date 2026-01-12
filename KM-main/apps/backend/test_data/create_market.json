@@ -1,0 +1,14 @@
+{
+  "market_id": 9002,
+  "title": "NBA: Lakers vs Celtics Test",
+  "description": "End-to-end test market",
+  "option_a": "Lakers Win",
+  "option_b": "Celtics Win",
+  "start_time": "2026-01-08T21:00:00Z",
+  "end_time": "2026-01-09T00:00:00Z",
+  "status": "pending",
+  "odds_home_bps": 185,
+  "odds_away_bps": 195,
+  "home_name": "Lakers",
+  "away_name": "Celtics"
+}

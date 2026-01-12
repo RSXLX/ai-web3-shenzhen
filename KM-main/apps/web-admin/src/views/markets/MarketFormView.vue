@@ -7,28 +7,29 @@
 
     <el-card>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
-        <el-form-item label="运动类型" prop="sport">
-          <el-select v-model="form.sport" placeholder="请选择">
-            <el-option label="NBA" value="nba" />
-            <el-option label="NFL" value="nfl" />
-            <el-option label="Soccer" value="soccer" />
+        <el-form-item label="联赛" prop="league">
+          <el-select v-model="form.league" placeholder="请选择">
+            <el-option label="NBA" value="NBA" />
+            <el-option label="NFL" value="NFL" />
+            <el-option label="Soccer" value="Soccer" />
           </el-select>
         </el-form-item>
-        <el-form-item label="主队" prop="home_team">
-          <el-input v-model="form.home_team" placeholder="主队名称" />
+        <el-form-item label="主队" prop="home_name">
+          <el-input v-model="form.home_name" placeholder="主队名称" />
         </el-form-item>
-        <el-form-item label="客队" prop="away_team">
-          <el-input v-model="form.away_team" placeholder="客队名称" />
+        <el-form-item label="客队" prop="away_name">
+          <el-input v-model="form.away_name" placeholder="客队名称" />
         </el-form-item>
         <el-form-item label="比赛时间" prop="game_time">
           <el-date-picker v-model="form.game_time" type="datetime" placeholder="选择时间" />
         </el-form-item>
-        <el-form-item label="主队赔率" prop="odds_home_bps">
-          <el-input-number v-model="form.odds_home_bps" :min="100" :max="10000" />
-          <span class="hint">（基点，200 = 2.00 倍）</span>
+        <el-form-item label="主队赔率" prop="odds_home_decimal">
+          <el-input-number v-model="form.odds_home_decimal" :min="1.01" :max="100.00" :precision="2" :step="0.01" />
+          <span class="hint">（例如：1.90）</span>
         </el-form-item>
-        <el-form-item label="客队赔率" prop="odds_away_bps">
-          <el-input-number v-model="form.odds_away_bps" :min="100" :max="10000" />
+        <el-form-item label="客队赔率" prop="odds_away_decimal">
+          <el-input-number v-model="form.odds_away_decimal" :min="1.01" :max="100.00" :precision="2" :step="0.01" />
+          <span class="hint">（例如：1.90）</span>
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="loading" @click="handleSubmit">
@@ -54,18 +55,18 @@ const loading = ref(false)
 const formRef = ref<FormInstance>()
 
 const form = reactive({
-  sport: 'nba',
-  home_team: '',
-  away_team: '',
+  league: 'NBA',
+  home_name: '',
+  away_name: '',
   game_time: '',
-  odds_home_bps: 200,
-  odds_away_bps: 200,
+  odds_home_decimal: 1.90,
+  odds_away_decimal: 1.90,
 })
 
 const rules: FormRules = {
-  sport: [{ required: true, message: '请选择运动类型' }],
-  home_team: [{ required: true, message: '请输入主队名称' }],
-  away_team: [{ required: true, message: '请输入客队名称' }],
+  league: [{ required: true, message: '请选择联赛' }],
+  home_name: [{ required: true, message: '请输入主队名称' }],
+  away_name: [{ required: true, message: '请输入客队名称' }],
   game_time: [{ required: true, message: '请选择比赛时间' }],
 }
 
@@ -74,12 +75,12 @@ const loadMarket = async () => {
   const res = await getMarketDetail(Number(route.params.id))
   if (res.data) {
     Object.assign(form, {
-      sport: res.data.sport,
-      home_team: res.data.home_team,
-      away_team: res.data.away_team,
-      game_time: res.data.game_time,
-      odds_home_bps: res.data.odds_home_bps,
-      odds_away_bps: res.data.odds_away_bps,
+      league: res.data.league || 'NBA',
+      home_name: res.data.home_name || res.data.option_a,
+      away_name: res.data.away_name || res.data.option_b,
+      game_time: res.data.start_time,
+      odds_home_decimal: res.data.odds_home_bps ? res.data.odds_home_bps / 10000 : 1.90,
+      odds_away_decimal: res.data.odds_away_bps ? res.data.odds_away_bps / 10000 : 1.90,
     })
   }
 }
@@ -90,12 +91,28 @@ const handleSubmit = async () => {
 
   loading.value = true
   try {
-    const payload = { ...form, game_time: new Date(form.game_time).toISOString() }
+    const commonPayload = {
+      league: form.league,
+      home_name: form.home_name,
+      away_name: form.away_name,
+      option_a: form.home_name,
+      option_b: form.away_name,
+      title: `${form.home_name} vs ${form.away_name}`,
+      start_time: new Date(form.game_time).toISOString(),
+      end_time: new Date(new Date(form.game_time).getTime() + 3 * 60 * 60 * 1000).toISOString(),
+      odds_home_bps: Math.round(form.odds_home_decimal * 10000),
+      odds_away_bps: Math.round(form.odds_away_decimal * 10000),
+      status: 'pending',
+    }
+
     if (isEdit.value) {
-      await updateMarket(Number(route.params.id), payload)
+      await updateMarket(Number(route.params.id), commonPayload)
       ElMessage.success('保存成功')
     } else {
-      await createMarket(payload)
+      await createMarket({
+        ...commonPayload,
+        market_id: Date.now(),
+      })
       ElMessage.success('创建成功')
     }
     router.push('/markets')

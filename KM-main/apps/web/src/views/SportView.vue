@@ -96,6 +96,19 @@
             </div>
           </div>
         </div>
+        
+        <!-- èµ”çŽ‡æ˜¾ç¤ºåŒºåŸŸ -->
+        <div class="match-odds" v-if="match.odds && (match.odds.home > 0 || match.odds.away > 0)">
+          <div class="odd-btn" @click.stop="quickBet(match, 'home')">
+            <span>ä¸»èƒœ</span>
+            <span class="odd-value">{{ match.odds.home.toFixed(2) }}</span>
+          </div>
+          <div class="odd-btn" @click.stop="quickBet(match, 'away')">
+            <span>å®¢èƒœ</span>
+            <span class="odd-value">{{ match.odds.away.toFixed(2) }}</span>
+          </div>
+        </div>
+
       </div>
       <!-- </div> -->
     </div>
@@ -598,3 +611,41 @@ onUnmounted(() => {
   /* Remove underline */
 }
 </style>
+/* ÅâÂÊÇøÓòÑùÊ½ */
+.match-odds {
+  display: flex;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #1e293b;
+}
+
+.odd-btn {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: #1e293b;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: #94a3b8;
+  border: 1px solid transparent;
+}
+
+.odd-btn:hover {
+  background-color: #334155;
+  color: #e2e8f0;
+  border-color: #475569;
+}
+
+.odd-value {
+  color: #f97316;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.odd-btn:hover .odd-value {
+  color: #ff9248;
+}

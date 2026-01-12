@@ -17,10 +17,32 @@
 
     <!-- 设置内容 -->
     <div class="settings-content">
-      <!-- 个人资料设置 -->
-      <div class="settings-section">
-        <h2 class="section-title">{{ t('settings.personalInformation') }}</h2>
-        <div class="settings-form">
+      <!-- Profile Section -->
+    <div class="settings-section">
+      <h2 class="section-title">{{ t('settings.personalInformation') }}</h2>
+      
+      <!-- Avatar Upload -->
+      <div class="avatar-upload-section">
+        <div class="avatar-preview">
+          <img :src="avatarPreview || userStore.userProfile?.avatar_url || '/images/default-avatar.png'" alt="Avatar" class="avatar-img" />
+          <div class="avatar-overlay" @click="triggerFileInput">
+            <span class="upload-icon">📷</span>
+          </div>
+        </div>
+        <input 
+          type="file" 
+          ref="fileInput" 
+          accept="image/*" 
+          class="hidden-input" 
+          @change="handleFileChange"
+        />
+        <div class="avatar-info">
+          <p class="avatar-help">Click to upload new avatar</p>
+          <p class="avatar-format">JPG, PNG, GIF max 2MB</p>
+        </div>
+      </div>
+
+      <div class="settings-form">
           <div class="form-group">
             <label for="fullName">{{ t('settings.fullName') }}</label>
             <input type="text" id="fullName" placeholder="Enter your full name" value="John Doe">
@@ -33,19 +55,37 @@
             <label for="username">{{ t('settings.username') }}</label>
             <input type="text" id="username" placeholder="Enter your username" value="johndoe123">
           </div>
-          <div class="form-group">
-            <label for="avatar">{{ t('settings.profilePicture') }}</label>
-            <div class="avatar-upload">
-              <div class="avatar-preview">
-                <span class="avatar-icon">👤</span>
-              </div>
-              <button class="btn-secondary">{{ t('settings.changeAvatar') }}</button>
-            </div>
-          </div>
         </div>
       </div>
 
-      <!-- 账户设置 -->
+      <!-- Account Settings -->
+    <div class="settings-section">
+      <h2 class="section-title">{{ t('settings.accountSettings') }}</h2>
+      <div class="settings-form">
+        <div class="form-group">
+          <label>{{ t('settings.language') }}</label>
+          <select v-model="preferences.language" class="form-select" @change="savePreferences">
+            <option value="en">English</option>
+            <option value="zh">中文</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>{{ t('settings.oddsFormat') }}</label>
+          <select v-model="preferences.oddsFormat" class="form-select" @change="savePreferences">
+            <option value="decimal">Decimal (2.50)</option>
+            <option value="american">American (+150)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>{{ t('settings.timezone') }}</label>
+          <select v-model="preferences.timezone" class="form-select" @change="savePreferences">
+            <option value="UTC">UTC</option>
+            <option value="Asia/Shanghai">Asia/Shanghai</option>
+            <option value="America/New_York">America/New_York</option>
+          </select>
+        </div>
+      </div>
+    </div>
       <div class="settings-section">
         <h2 class="section-title">{{ t('settings.accountSettings') }}</h2>
         <div class="settings-form">
@@ -166,9 +206,66 @@
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useUserStore } from '../stores/user';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const userStore = useUserStore();
+
+const fileInput = ref<HTMLInputElement | null>(null);
+const avatarPreview = ref<string | null>(null);
+
+const preferences = ref({
+  language: localStorage.getItem('kmarket_language') || 'en',
+  oddsFormat: localStorage.getItem('kmarket_odds_format') || 'decimal',
+  timezone: localStorage.getItem('kmarket_timezone') || 'UTC'
+});
+
+function triggerFileInput() {
+  fileInput.value?.click();
+}
+
+async function handleFileChange(event: Event) {
+  const target = event.target as HTMLInputElement;
+  const file = target.files?.[0];
+  
+  if (!file) return;
+  
+  // Validate size (2MB)
+  if (file.size > 2 * 1024 * 1024) {
+    alert('File size too large (max 2MB)');
+    return;
+  }
+
+  // Preview
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    avatarPreview.value = e.target?.result as string;
+  };
+  reader.readAsDataURL(file);
+
+  // Upload
+  try {
+    await userStore.uploadUserAvatar(file);
+    // Refresh profile to get new URL
+    await userStore.fetchProfile();
+  } catch (e) {
+    console.error('Avatar upload failed', e);
+    alert('Avatar upload failed');
+  }
+}
+
+function savePreferences() {
+  localStorage.setItem('kmarket_language', preferences.value.language);
+  localStorage.setItem('kmarket_odds_format', preferences.value.oddsFormat);
+  localStorage.setItem('kmarket_timezone', preferences.value.timezone);
+  
+  // Apply changes
+  if (preferences.value.language !== locale.value) {
+    locale.value = preferences.value.language;
+  }
+}
 </script>
 
 <style scoped>
@@ -407,5 +504,75 @@ const { t } = useI18n();
   gap: 1rem;
   justify-content: flex-end;
   margin-top: 1rem;
+}
+.avatar-upload-section {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 24px;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+}
+
+.avatar-preview {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: pointer;
+  border: 2px solid #334155;
+  background-color: #000;
+}
+
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.avatar-preview:hover .avatar-overlay {
+  opacity: 1;
+}
+
+.upload-icon {
+  font-size: 24px;
+}
+
+.hidden-input {
+  display: none;
+}
+
+.avatar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.avatar-help {
+  font-weight: 500;
+  color: #e2e8f0;
+  margin: 0;
+}
+
+.avatar-format {
+  font-size: 12px;
+  color: #94a3b8;
+  margin: 0;
 }
 </style>

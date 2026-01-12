@@ -19,7 +19,7 @@
                 {{ user.status === 'active' ? '正常' : '禁用' }}
               </el-tag>
             </el-descriptions-item>
-            <el-descriptions-item label="余额">${{ user.balance?.toFixed(2) }}</el-descriptions-item>
+            <el-descriptions-item label="余额">${{ Number(user.balance || 0).toFixed(2) }}</el-descriptions-item>
             <el-descriptions-item label="黑名单">
               <el-tag v-if="user.is_blacklisted" type="danger">是</el-tag>
               <span v-else>否</span>

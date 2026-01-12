@@ -31,13 +31,13 @@ export function simulateMarket(params: {
   game_time?: string
   count?: number
 }) {
-  return post<{ markets: unknown[] }>('/admin/nba/simulate', params)
+  return post<{ markets: unknown[] }>('/admin/nba/simulate-market', params)
 }
 
 export function resolveTeams(query: string) {
-  return get<{ teams: unknown[] }>('/admin/nba/resolve-teams', { params: { q: query } })
+  return get<{ teams: unknown[] }>('/admin/nba/teams/resolve', { params: { q: query } })
 }
 
 export function importStats() {
-  return post<{ imported: number }>('/admin/nba/stats/import')
+  return get<{ imported: number }>('/admin/nba/import/stats')
 }

@@ -212,6 +212,20 @@
           </div>
         </div>
       </div>
+      
+      <!-- 分页控件 -->
+      <div class="pagination-container" v-if="userStore.ordersTotal > 0">
+        <el-pagination
+          v-model:current-page="userStore.ordersPage"
+          v-model:page-size="userStore.ordersPageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          :background="true"
+          layout="total, sizes, prev, pager, next, jumper"
+          :total="userStore.ordersTotal"
+          @size-change="handleSizeChange"
+          @current-change="handleCurrentChange"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -297,9 +311,9 @@ const allOrdersData = computed(() => {
   });
 });
 
-// 计算属性
-const openOrders = computed(() => allOrdersData.value.filter(order => order.status === 'active' || order.status === 'placed'));
-const closedOrders = computed(() => allOrdersData.value.filter(order => order.status === 'settled' || order.status === 'cancelled'));
+// 列表数据：不再本地过滤，直接使用 formatted 数据 (因为后端已过滤)
+const openOrders = computed(() => allOrdersData.value);
+const closedOrders = computed(() => allOrdersData.value);
 const allOrders = computed(() => allOrdersData.value);
 
 // 加载数据
@@ -310,12 +324,28 @@ async function loadData() {
   try {
     await Promise.all([
       userStore.fetchStats(),
-      userStore.fetchOrders()
+      userStore.fetchOrders(userStore.ordersPage, userStore.ordersPageSize, currentTab.value)
     ]);
   } finally {
     isLoading.value = false;
   }
 }
+
+// 分页处理
+const handleSizeChange = (val: number) => {
+  userStore.ordersPageSize = val;
+  loadData();
+};
+const handleCurrentChange = (val: number) => {
+  userStore.ordersPage = val;
+  loadData();
+};
+
+// 监听标签切换
+watch(currentTab, () => {
+  userStore.ordersPage = 1; // 重置页码
+  loadData();
+});
 
 // 导入领取订单 API
 import { claimOrder } from '../../api/orders';
@@ -778,5 +808,39 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
   font-weight: 600;
   font-size: 0.9rem;
   margin-top: 0.5rem;
+}
+
+.pagination-container {
+  display: flex;
+  justify-content: center;
+  margin-top: 2rem;
+  padding: 1rem;
+}
+
+/* 覆盖 Element Plus 分页样式以适应深色主题 */
+:deep(.el-pagination.is-background .el-pager li:not(.is-disabled)) {
+  background-color: #1e293b;
+  color: #94a3b8;
+}
+
+:deep(.el-pagination.is-background .el-pager li:not(.is-disabled).is-active) {
+  background-color: #f97316;
+  color: white;
+}
+
+:deep(.el-pagination.is-background .btn-prev),
+:deep(.el-pagination.is-background .btn-next) {
+  background-color: #1e293b;
+  color: #94a3b8;
+}
+
+:deep(.el-pagination .el-input__wrapper) {
+  background-color: #1e293b;
+  box-shadow: none;
+  border: 1px solid #334155;
+}
+
+:deep(.el-pagination .el-input__inner) {
+  color: #e2e8f0;
 }
 </style>

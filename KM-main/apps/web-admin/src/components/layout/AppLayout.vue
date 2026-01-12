@@ -81,7 +81,11 @@ const currentRoute = computed(() => route)
 
 const menuRoutes = computed(() => {
   const layoutRoute = router.options.routes.find(r => r.path === '/')
-  return layoutRoute?.children?.filter(r => !r.meta?.hidden) || []
+  const children = layoutRoute?.children?.filter(r => !r.meta?.hidden) || []
+  return children.map(r => ({
+    ...r,
+    path: r.path.startsWith('/') ? r.path : `/${r.path}`
+  }))
 })
 
 const handleCommand = (command: string) => {

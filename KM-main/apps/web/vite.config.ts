@@ -30,6 +30,8 @@ export default defineConfig({
         target: 'http://localhost:8080',
         // 必须设置，允许代理 host 成为目标 host
         changeOrigin: true,
+        // 🎯 启用 WebSocket 代理
+        ws: true,
         // (可选) 重写路径：将 /api/v1/sports/... 转发为 /v1/sports/...
         // rewrite: (path) => path.replace(/^\/api/, ''), 
       },

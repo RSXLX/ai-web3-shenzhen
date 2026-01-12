@@ -185,6 +185,9 @@ def normalize_therundown_events(events: List[Dict]) -> List[Dict]:
                 'clock_seconds': score.get('game_clock', 0),
                 'homeName': home_team.get('name', 'Home'),
                 'awayName': away_team.get('name', 'Away'),
+                # 添加 mascot 用于精确匹配（区分 LA Lakers / LA Clippers）
+                'homeMascot': home_team.get('mascot', ''),
+                'awayMascot': away_team.get('mascot', ''),
                 'homeId': home_team.get('team_id'),
                 'awayId': away_team.get('team_id'),
                 'homeScore': score.get('score_home', 0),

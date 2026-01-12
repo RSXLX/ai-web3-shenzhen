@@ -3,6 +3,10 @@ use serde::Deserialize;
 use crate::state::AppState;
 use crate::repository::user_repo::{UserRepository, CreateUserRequest};
 use crate::utils::response::ApiResponse;
+use actix_multipart::Multipart;
+use futures_util::TryStreamExt;
+use std::io::Write;
+use std::path::Path;
 
 #[derive(Deserialize)]
 pub struct CreateUserBody {
@@ -107,4 +111,128 @@ pub async fn disconnect_twitter(state: web::Data<AppState>, path: web::Path<Addr
     } else {
         return Ok(HttpResponse::NotFound().json(ApiResponse::<()> ::error("NOT_FOUND", "user not found")));
     }
+}
+
+// ============================================
+// 本地KMARK余额API
+// ============================================
+
+use crate::repository::user_repo::{get_kmark_balance, reset_kmark_balance, DEFAULT_KMARK_BALANCE};
+
+/// 获取用户KMARK余额
+/// GET /users/{address}/balance
+pub async fn get_user_balance(state: web::Data<AppState>, path: web::Path<AddressPath>) -> Result<HttpResponse> {
+    let balance = get_kmark_balance(&state.db_pool, &path.address).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to get balance: {}", e)))?;
+    
+    // 转换为可读格式 (按 1e18 缩放)
+    let balance_num: f64 = balance.parse::<f64>().unwrap_or(0.0);
+    let balance_kmark = balance_num / 1e18;
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "address": path.address,
+        "balance": balance,
+        "balance_kmark": balance_kmark,
+        "currency": "KMARK"
+    }))))
+}
+
+#[derive(Deserialize)]
+pub struct ResetBalanceBody {
+    pub amount: Option<String>,  // Wei单位，不填则使用默认值
+}
+
+/// 重置用户KMARK余额（管理员/测试用）
+/// POST /users/{address}/balance/reset
+pub async fn reset_user_balance(
+    state: web::Data<AppState>, 
+    path: web::Path<AddressPath>,
+    body: web::Json<ResetBalanceBody>
+) -> Result<HttpResponse> {
+    // 先确保用户存在
+    let repo = UserRepository::new(state.db_pool.clone());
+    let _ = repo.get_or_create_by_address(&path.address).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to get/create user: {}", e)))?;
+    
+    let new_balance = reset_kmark_balance(
+        &state.db_pool, 
+        &path.address, 
+        body.amount.as_deref()
+    ).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to reset balance: {}", e)))?;
+    
+    let balance_num: f64 = new_balance.parse::<f64>().unwrap_or(0.0);
+    let balance_kmark = balance_num / 1e18;
+    
+    tracing::info!("Reset balance for {}: {} KMARK", path.address, balance_kmark);
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "address": path.address,
+        "balance": new_balance,
+        "balance_kmark": balance_kmark,
+        "currency": "KMARK",
+        "message": "Balance reset successfully"
+    }))))
+}
+
+/// 上传用户头像
+/// POST /users/{address}/avatar
+pub async fn upload_avatar(
+    state: web::Data<AppState>, 
+    path: web::Path<AddressPath>,
+    mut payload: Multipart,
+) -> Result<HttpResponse> {
+    let address = path.address.clone();
+    let repo = UserRepository::new(state.db_pool.clone());
+    
+    // 1. 验证用户存在
+    match repo.find_by_address(&address).await {
+        Ok(Some(_)) => {},
+        Ok(None) => return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("USER_NOT_FOUND", "User not found"))),
+        Err(e) => return Err(actix_web::error::ErrorInternalServerError(e)),
+    };
+    
+    // 2. 处理文件上传
+    let mut file_url = String::new();
+    
+    while let Ok(Some(mut field)) = payload.try_next().await {
+        let content_disposition = field.content_disposition();
+        let filename = content_disposition.get_filename().map(|f| f.to_string());
+        
+        if let Some(filename) = filename {
+            let extension = Path::new(&filename)
+                .extension()
+                .and_then(std::ffi::OsStr::to_str)
+                .unwrap_or("jpg");
+            
+            // Generate unique filename: address_timestamp.ext
+            let new_filename = format!("{}_{}.{}", address, chrono::Utc::now().timestamp(), extension);
+            let filepath = format!("./public/uploads/avatars/{}", new_filename);
+            
+            // Create directory if not exists
+            if let Some(parent) = Path::new(&filepath).parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            
+            let mut f = web::block(move || std::fs::File::create(filepath)).await??;
+            
+            while let Ok(Some(chunk)) = field.try_next().await {
+                f = web::block(move || f.write_all(&chunk).map(|_| f)).await??;
+            }
+            
+            file_url = format!("/uploads/avatars/{}", new_filename);
+            break; // Only process first file
+        }
+    }
+    
+    if file_url.is_empty() {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_FILE", "No file uploaded")));
+    }
+    
+    // 3. 更新数据库
+    let updated_user = repo.update_avatar(&address, &file_url)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        
+    Ok(HttpResponse::Ok().json(ApiResponse::success(updated_user)))
 }

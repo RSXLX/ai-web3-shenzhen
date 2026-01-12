@@ -13,6 +13,7 @@ pub mod admin_users;
 pub mod admin_carousel;
 pub mod admin_audit;
 pub mod admin_onchain;
+pub mod admin_dashboard;
 pub mod wallet_ledger;
 pub mod payments_x402;
 pub mod wallet_balance;
@@ -24,3 +25,4 @@ pub mod session_exchange;
 pub mod wallet;
 pub mod agent;
 pub mod sse_events;
+

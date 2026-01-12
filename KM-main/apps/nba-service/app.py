@@ -5,19 +5,29 @@ import logging
 import threading
 import requests
 import random
+import psycopg2
 from urllib.parse import quote
 from typing import Any, Dict, List, Tuple, Optional
 from datetime import datetime, timezone, timedelta
+try:
+    import zoneinfo
+except ImportError:
+    from backports import zoneinfo # Fallback for older python
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 # ==========================================
 # Configuration & Setup
 # ==========================================
 
 # Configure logging
+# Configure logging
 logging.basicConfig(
-    level=logging.INFO,
+    level=logging.DEBUG,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     handlers=[
         logging.StreamHandler()
@@ -627,12 +637,172 @@ class ScheduleIngester:
                 logger.info(f"Ingested {len(games_data)} schedule items")
         except Exception as e: logger.error(f"Schedule ingestion failed: {e}")
 
+def get_nba_fetch_dates() -> List[str]:
+    """
+    Calculate fetch dates based on US/Eastern time zone (NBA time).
+    Identifies system time zone and targets US/Eastern.
+    Returns: [today_str, tomorrow_str] in YYYY-MM-DD
+    """
+    try:
+        # Target Zone: US/Eastern (NBA Standard)
+        target_tz = zoneinfo.ZoneInfo("US/Eastern")
+        
+        # Current System Time
+        now_system = datetime.now().astimezone()
+        
+        # Convert to Target Zone
+        now_target = now_system.astimezone(target_tz)
+        
+        logger.info(f"Time Zone ID: System={now_system.tzinfo} -> Target={target_tz}")
+        logger.debug(f"Time Check: System={now_system} -> Target={now_target}")
+        
+        # Calculate dates
+        dates = []
+        dates.append(now_target.strftime('%Y-%m-%d'))
+        dates.append((now_target + timedelta(days=1)).strftime('%Y-%m-%d'))
+        
+        return dates
+    except Exception as e:
+        logger.error(f"Time zone calculation failed: {e}")
+        # Fallback to simple UTC-5 if zoneinfo fails
+        est = timezone(timedelta(hours=-5))
+        now = datetime.now(est)
+        return [now.strftime('%Y-%m-%d'), (now + timedelta(days=1)).strftime('%Y-%m-%d')]
+
 # ==========================================
-# Live Sync Logic
+# 硬编码的 30 支 NBA 球队映射表 (城市名/队名 -> Team ID)
+# 作为数据库映射失败时的兜底方案
 # ==========================================
+NBA_TEAM_MAPPING = {
+    # Eastern Conference - Atlantic Division
+    'boston': '1610612738', 'celtics': '1610612738', 'bos': '1610612738',
+    'brooklyn': '1610612751', 'nets': '1610612751', 'bkn': '1610612751',
+    'new york': '1610612752', 'knicks': '1610612752', 'nyk': '1610612752',
+    'philadelphia': '1610612755', '76ers': '1610612755', 'phi': '1610612755', 'sixers': '1610612755',
+    'toronto': '1610612761', 'raptors': '1610612761', 'tor': '1610612761',
+    
+    # Eastern Conference - Central Division
+    'chicago': '1610612741', 'bulls': '1610612741', 'chi': '1610612741',
+    'cleveland': '1610612739', 'cavaliers': '1610612739', 'cle': '1610612739', 'cavs': '1610612739',
+    'detroit': '1610612765', 'pistons': '1610612765', 'det': '1610612765',
+    'indiana': '1610612754', 'pacers': '1610612754', 'ind': '1610612754',
+    'milwaukee': '1610612749', 'bucks': '1610612749', 'mil': '1610612749',
+    
+    # Eastern Conference - Southeast Division
+    'atlanta': '1610612737', 'hawks': '1610612737', 'atl': '1610612737',
+    'charlotte': '1610612766', 'hornets': '1610612766', 'cha': '1610612766',
+    'miami': '1610612748', 'heat': '1610612748', 'mia': '1610612748',
+    'orlando': '1610612753', 'magic': '1610612753', 'orl': '1610612753',
+    'washington': '1610612764', 'wizards': '1610612764', 'was': '1610612764',
+    
+    # Western Conference - Northwest Division
+    'denver': '1610612743', 'nuggets': '1610612743', 'den': '1610612743',
+    'minnesota': '1610612750', 'timberwolves': '1610612750', 'min': '1610612750', 'wolves': '1610612750',
+    'oklahoma city': '1610612760', 'thunder': '1610612760', 'okc': '1610612760',
+    'portland': '1610612757', 'trail blazers': '1610612757', 'por': '1610612757', 'blazers': '1610612757',
+    'utah': '1610612762', 'jazz': '1610612762', 'uta': '1610612762',
+    
+    # Western Conference - Pacific Division
+    'golden state': '1610612744', 'warriors': '1610612744', 'gsw': '1610612744',
+    'los angeles clippers': '1610612746', 'clippers': '1610612746', 'lac': '1610612746', 'la clippers': '1610612746',
+    'los angeles lakers': '1610612747', 'lakers': '1610612747', 'lal': '1610612747', 'la lakers': '1610612747',
+    'phoenix': '1610612756', 'suns': '1610612756', 'phx': '1610612756',
+    'sacramento': '1610612758', 'kings': '1610612758', 'sac': '1610612758',
+    
+    # Western Conference - Southwest Division
+    'dallas': '1610612742', 'mavericks': '1610612742', 'dal': '1610612742', 'mavs': '1610612742',
+    'houston': '1610612745', 'rockets': '1610612745', 'hou': '1610612745',
+    'memphis': '1610612763', 'grizzlies': '1610612763', 'mem': '1610612763',
+    'new orleans': '1610612740', 'pelicans': '1610612740', 'nop': '1610612740',
+    'san antonio': '1610612759', 'spurs': '1610612759', 'sas': '1610612759',
+}
 
 class LiveSyncService:
-    def __init__(self): self.running = False; self.thread = None
+
+    def __init__(self): 
+        self.running = False
+        self.thread = None
+        self.team_name_map = {}
+        self._load_team_mapping()
+
+    def _load_team_mapping(self):
+        """Load team mapping - 硬编码优先，数据库补充"""
+        # 先加载硬编码的映射作为基础（兜底）
+        self.team_name_map = NBA_TEAM_MAPPING.copy()
+        logger.info(f"Loaded hardcoded NBA team mapping ({len(self.team_name_map)} keys)")
+        
+        # 再尝试从数据库加载以覆盖/补充
+        try:
+            db_url = os.environ.get('DATABASE_URL')
+            if not db_url:
+                logger.warning("DATABASE_URL not set, using hardcoded mapping only")
+                return
+
+            conn = psycopg2.connect(db_url)
+            cur = conn.cursor()
+            cur.execute("SELECT team_id, full_name, abbreviation, city FROM nba_teams")
+            rows = cur.fetchall()
+            
+            count = 0
+            for r in rows:
+                tid = str(r[0])
+                full = (r[1] or '').lower().strip()
+                abbr = (r[2] or '').lower().strip()
+                city = (r[3] or '').lower().strip()
+                
+                if full: self.team_name_map[full] = tid
+                if abbr: self.team_name_map[abbr] = tid
+                if city: self.team_name_map[city] = tid
+                if full and city and full.startswith(city):
+                    name_only = full[len(city):].strip()
+                    if name_only: self.team_name_map[name_only] = tid
+                count += 1
+            
+            logger.info(f"Extended with DB data: {count} teams ({len(self.team_name_map)} total keys)")
+            conn.close()
+        except Exception as e:
+            logger.error(f"Failed to load team mapping from DB: {e}, using hardcoded mapping")
+
+    def _resolve_team_id(self, tr_name, mascot_hint=None):
+        """解析球队名称到 Team ID
+        
+        Args:
+            tr_name: 球队名称（城市名或队名）
+            mascot_hint: 可选的吉祥物名称，用于区分同城球队
+        
+        Returns:
+            Team ID 字符串，或 None
+        """
+        if not tr_name: return None
+        tr_name = tr_name.lower().strip()
+        
+        # 1. 精确匹配
+        if tr_name in self.team_name_map: 
+            return self.team_name_map[tr_name]
+        
+        # 2. 特殊处理 'LA' - 需要根据吉祥物判断是 Lakers 还是 Clippers
+        if tr_name == 'la':
+            if mascot_hint:
+                mascot = mascot_hint.lower().strip()
+                if 'laker' in mascot:
+                    logger.debug(f"Resolved 'LA' to Lakers via mascot hint")
+                    return self.team_name_map.get('lakers', '1610612747')
+                elif 'clipper' in mascot:
+                    logger.debug(f"Resolved 'LA' to Clippers via mascot hint")
+                    return self.team_name_map.get('clippers', '1610612746')
+            # 无法区分时默认返回 Lakers（更常见）
+            logger.debug(f"Ambiguous 'LA' - defaulting to Lakers")
+            return self.team_name_map.get('lakers', '1610612747')
+        
+        # 3. 模糊匹配 - 只对长度 >= 5 的词进行，避免短词误匹配
+        if len(tr_name) >= 5:
+            for key, tid in self.team_name_map.items():
+                if len(key) >= 5 and (tr_name in key or key in tr_name):
+                    logger.debug(f"Fuzzy resolved '{tr_name}' to '{key}' ({tid})")
+                    return tid
+        
+        return None
+
     def start(self): 
         if not self.running: self.running = True; self.thread = threading.Thread(target=self._run_adaptive_loop, daemon=True); self.thread.start(); logger.info("Live Sync Service started with adaptive scheduling")
     def _run_adaptive_loop(self):
@@ -704,7 +874,17 @@ class LiveSyncService:
             from therundown_client import TheRundownClient, normalize_therundown_events
             
             client = TheRundownClient()
-            events = client.get_events()
+            
+            # Use robust timezone-aware date calculation
+            target_dates = get_nba_fetch_dates()
+            logger.info(f"Fetching odds for dates: {target_dates}")
+            
+            events = []
+            for d_str in target_dates:
+                 evs = client.get_events(date=d_str) or []
+                 events.extend(evs)
+            
+            logger.info(f"TheRundown total fetched: {len(events)} events")
             
             if not events:
                 logger.debug("TheRundown 没有返回比赛数据")
@@ -728,7 +908,12 @@ class LiveSyncService:
                         'home': home_odds,
                         'away': away_odds,
                         'source': 'therundown',
-                        'affiliate': game.get('therundown_data', {}).get('affiliate_name', 'unknown')
+                        'affiliate': game.get('therundown_data', {}).get('affiliate_name', 'unknown'),
+                        'homeName': game.get('homeName'),
+                        'awayName': game.get('awayName'),
+                        # 添加 mascot 用于精确匹配同城球队
+                        'homeMascot': game.get('homeMascot', ''),
+                        'awayMascot': game.get('awayMascot', '')
                     }
                     logger.debug(f"TheRundown 赔率: {game.get('homeName')} vs {game.get('awayName')} - H:{home_odds} A:{away_odds}")
             
@@ -749,18 +934,19 @@ class LiveSyncService:
 
     def _process_game(self, game, odds_map):
         try:
-            gid = game['gameId']; status_text = game['gameStatusText'].strip()
+            gid = game['gameId']
+            # Normalized games use 'gameStatus', not 'gameStatusText'
+            status_text = (game.get('gameStatus') or '').strip()
+            
             status = 'pending'
             if 'Final' in status_text: status = 'settled'
             elif 'Game' in status_text or 'Q' in status_text or ':' in status_text: status = 'active'
             
-            period = int(game.get('livePeriod', 0))
+            period = int(game.get('livePeriod', 0) or game.get('period', 0))
             clock_str = game.get('livePCTime', '')
             clock_seconds = self._parse_clock(clock_str)
             
-            game_odds = odds_map.get(gid)
-            
-            self._sync_market(game, status, int(game['homeTeam']['score']), int(game['awayTeam']['score']), gid, period, clock_seconds, game_odds)
+            self._sync_market(game, status, int(game['homeTeam']['score']), int(game['awayTeam']['score']), gid, period, clock_seconds, odds_map)
         except Exception as e: logger.debug(f"Game process error: {e}")
 
     def admin_bind_onchain(self, internal_id: int, onchain_market_id: int, contract_address: str | None = None) -> Dict[str, Any]:
@@ -827,8 +1013,17 @@ class LiveSyncService:
         
         home = game['homeTeam']['teamName']
         away = game['awayTeam']['teamName']
-        start = game['gameTimeUTC']
-        end = (datetime.fromisoformat(game['gameTimeUTC'].replace('Z','+00:00')) + timedelta(hours=3)).isoformat()
+        
+        # Handle normalized field differences: 'gameTimeUTC' vs 'gameDate'
+        raw_start = game.get('gameTimeUTC') or game.get('gameDate')
+        start = raw_start
+        
+        # Calculate end time (3 hours after start)
+        try:
+             start_dt = datetime.fromisoformat(raw_start.replace('Z','+00:00'))
+             end = (start_dt + timedelta(hours=3)).isoformat()
+        except:
+             end = None
         
         # 1. Update Market Metadata (Period/Clock/Scores)
         # 1. Check if market already exists
@@ -938,46 +1133,93 @@ class LiveSyncService:
             except Exception as e:
                 logger.error(f"Error posting scores: {e}")
             
-            # Post Odds - 支持 TheRundown 和 NBA API 两种格式
-            if odds_data:
-                try:
-                    # 尝试匹配赔率数据 - 可能来自 TheRundown (event_id) 或 NBA API (gameId)
-                    game_odds = odds_data.get(gid)
+        # Post Odds - For both active and pending games
+        if odds_data and (status == 'active' or status == 'pending'):
+            try:
+                # 尝试匹配赔率数据 - 可能来自 TheRundown (event_id) 或 NBA API (gameId)
+                game_odds = odds_data.get(gid)
+                
+                # 如果用 NBA gameId 找不到，尝试遍历找到匹配的球队名称
+                if not game_odds:
+                    home_name = game['homeTeam']['teamName'].lower()
+                    away_name = game['awayTeam']['teamName'].lower()
+                    home_city = (game['homeTeam'].get('teamCity') or '').lower()
+                    away_city = (game['awayTeam'].get('teamCity') or '').lower()
+                    nba_home_id = str(game['homeTeam']['teamId'])
+                    nba_away_id = str(game['awayTeam']['teamId'])
                     
-                    # 如果用 NBA gameId 找不到，尝试遍历找到匹配的球队名称
-                    if not game_odds:
-                        home_name = game['homeTeam']['teamName'].lower()
-                        away_name = game['awayTeam']['teamName'].lower()
-                        for oid, odds_info in odds_data.items():
-                            if isinstance(odds_info, dict) and odds_info.get('source') == 'therundown':
-                                # 通过球队名称模糊匹配 (TheRundown 数据)
-                                continue  # 暂时跳过，直接使用 gameId 匹配
-                    
-                    if game_odds:
-                        home_odds = game_odds.get('home', 0.0)
-                        away_odds = game_odds.get('away', 0.0)
-                        source = game_odds.get('source', 'nba_api')
-                        affiliate = game_odds.get('affiliate', '')
-                        
-                        if home_odds > 1.0 and away_odds > 1.0:
-                            meta = {'source': source}
-                            if affiliate:
-                                meta['affiliate'] = affiliate
+                    logger.debug(f"Looking for odds for {home_city} {home_name} vs {away_city} {away_name} (ID: {gid})")
+
+                    for oid, odds_info in odds_data.items():
+                        if isinstance(odds_info, dict) and odds_info.get('source') == 'therundown':
+                            # Get names and mascots from TheRundown
+                            tr_home = odds_info.get('homeName', '').lower().strip()
+                            tr_away = odds_info.get('awayName', '').lower().strip()
+                            tr_home_mascot = odds_info.get('homeMascot', '')
+                            tr_away_mascot = odds_info.get('awayMascot', '')
                             
-                            requests.post(f"{BASE_URL}/sports/live/odds", json={
-                                'market_id': str(mid),
-                                'ts': ts,
-                                'home': float(home_odds),
-                                'away': float(away_odds),
-                                'draw': 0.0,
-                                'period': period,
-                                'clock_seconds': clock_seconds,
-                                'meta': meta
-                            }, timeout=5)
-                            logger.info(f"Posted odds for {mid}: H {home_odds:.2f} A {away_odds:.2f} (source: {source})")
-                except Exception as e:
-                    logger.error(f"Error posting odds: {e}")
-        elif status == 'settled':
+                            # 策略1: 使用 mascot 精确匹配（最可靠，如 "Pacers" vs "Heat"）
+                            if tr_home_mascot and tr_away_mascot:
+                                if home_name == tr_home_mascot.lower() and away_name == tr_away_mascot.lower():
+                                    game_odds = odds_info
+                                    logger.info(f"Matched odds by mascot: {tr_home_mascot} vs {tr_away_mascot}")
+                                    break
+                            
+                            # 策略2: Resolve to Team IDs using DB map (传递 mascot 作为提示)
+                            tr_home_id = self._resolve_team_id(tr_home, mascot_hint=tr_home_mascot)
+                            tr_away_id = self._resolve_team_id(tr_away, mascot_hint=tr_away_mascot)
+                            
+                            # ID 匹配
+                            if tr_home_id and tr_away_id:
+                                if tr_home_id == nba_home_id and tr_away_id == nba_away_id:
+                                    game_odds = odds_info
+                                    logger.info(f"Matched odds by DB ID: {tr_home}({tr_home_id}) vs {tr_away}({tr_away_id})")
+                                    break
+                            
+                            # 策略3: Fallback to string fuzzy matching (排除短词)
+                            if len(tr_home) >= 5 and len(tr_away) >= 5:
+                                home_match = (home_name in tr_home) or (tr_home in home_name) or \
+                                             (home_city and ((home_city in tr_home) or (tr_home in home_city)))
+                                away_match = (away_name in tr_away) or (tr_away in away_name) or \
+                                             (away_city and ((away_city in tr_away) or (tr_away in away_city)))
+                                
+                                if home_match and away_match:
+                                    game_odds = odds_info
+                                    logger.info(f"Matched odds by string fuzzy: {tr_home} vs {tr_away}")
+                                    break
+
+
+                if game_odds:
+                    home_odds = game_odds.get('home', 0.0)
+                    away_odds = game_odds.get('away', 0.0)
+                    source = game_odds.get('source', 'nba_api')
+                    affiliate = game_odds.get('affiliate', '')
+                    
+                    if home_odds > 1.0 and away_odds > 1.0:
+                        meta = {'source': source}
+                        if affiliate:
+                            meta['affiliate'] = affiliate
+                        
+                        payload = {
+                            'market_id': str(mid),
+                            'ts': ts,
+                            'home': float(home_odds),
+                            'away': float(away_odds),
+                            'draw': 0.0,
+                            'period': period,
+                            'clock_seconds': clock_seconds,
+                            'meta': meta
+                        }
+                        resp = requests.post(f"{BASE_URL}/sports/live/odds", json=payload, timeout=5)
+                        
+                        if resp.ok:
+                            logger.info(f"Posted odds SUCCESS for {mid}: H {home_odds:.2f} A {away_odds:.2f} (source: {source}) Status={resp.status_code}")
+                        else:
+                            logger.error(f"Posted odds FAILED for {mid}: Status={resp.status_code} Body={resp.text} Payload={payload}")
+            except Exception as e:
+                logger.error(f"Error posting odds: {e}")
+
+        if status == 'settled':
             try:
                 requests.post(f"{BASE_URL}/sports/live/finish", json={
                     'market_id': str(mid), 

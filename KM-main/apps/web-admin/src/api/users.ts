@@ -1,4 +1,4 @@
-import { get, put } from './index'
+import { get, put, post } from './index'
 import type { PaginatedData } from './index'
 import type { User } from '@/types/user'
 
@@ -10,7 +10,13 @@ interface UsersQuery {
 }
 
 export function getUsers(query: UsersQuery = {}) {
-  return get<PaginatedData<User>>('/admin/users', { params: query })
+  // Backend expects 'q' for search query
+  const params: any = { ...query }
+  if (query.search) {
+    params.q = query.search
+    delete params.search
+  }
+  return get<PaginatedData<User>>('/admin/users', { params })
 }
 
 export function getUserDetail(id: number) {
@@ -22,11 +28,11 @@ export function updateUserStatus(id: number, status: string) {
 }
 
 export function setBlacklist(id: number, flag: boolean) {
-  return put<void>(`/admin/users/${id}/blacklist`, { flag })
+  return post<void>(`/admin/users/${id}/blacklist`, { value: flag })
 }
 
 export function setWhitelist(id: number, flag: boolean) {
-  return put<void>(`/admin/users/${id}/whitelist`, { flag })
+  return post<void>(`/admin/users/${id}/whitelist`, { value: flag })
 }
 
 export function getUserStats(id: number) {

@@ -52,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -97,6 +97,14 @@ const handleLogin = async () => {
     loading.value = false
   }
 }
+
+onMounted(() => {
+  if (authStore.token) {
+    ElMessage.success('检测到已登录，自动跳转')
+    const redirect = route.query.redirect as string
+    router.push(redirect || '/dashboard')
+  }
+})
 </script>
 
 <style scoped>

@@ -1,10 +1,10 @@
 export interface User {
   id: number
   address: string
-  status: string
+  status: 'active' | 'disabled'
   is_blacklisted: boolean
   is_whitelisted: boolean
-  balance: number
+  balance: number | string
   created_at: string
   updated_at: string
 }

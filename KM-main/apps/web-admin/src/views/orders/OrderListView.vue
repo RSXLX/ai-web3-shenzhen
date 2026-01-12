@@ -17,6 +17,18 @@
         <el-form-item label="市场ID">
           <el-input v-model="searchForm.market_id" placeholder="市场ID" clearable />
         </el-form-item>
+        <el-form-item label="日期范围">
+          <el-date-picker
+            v-model="dateRange"
+            type="daterange"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            format="YYYY-MM-DD"
+            value-format="YYYY-MM-DD"
+            clearable
+          />
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleSearch">搜索</el-button>
           <el-button @click="handleReset">重置</el-button>
@@ -37,10 +49,10 @@
           </template>
         </el-table-column>
         <el-table-column prop="amount" label="金额" width="100">
-          <template #default="{ row }">${{ row.amount?.toFixed(2) }}</template>
+          <template #default="{ row }">${{ Number(row.amount || 0).toFixed(2) }}</template>
         </el-table-column>
         <el-table-column prop="odds" label="赔率" width="80">
-          <template #default="{ row }">{{ (row.odds / 100).toFixed(2) }}</template>
+          <template #default="{ row }">{{ (Number(row.odds || 0) / 100).toFixed(2) }}</template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
@@ -89,6 +101,7 @@ import type { Order } from '@/types/order'
 const router = useRouter()
 const loading = ref(false)
 const orders = ref<Order[]>([])
+const dateRange = ref<[string, string] | null>(null)
 
 const searchForm = reactive({
   status: '',
@@ -109,18 +122,22 @@ const loadOrders = async () => {
       limit: pagination.limit,
       status: searchForm.status || undefined,
       market_id: searchForm.market_id ? Number(searchForm.market_id) : undefined,
+      date_begin: dateRange.value?.[0] || undefined,
+      date_end: dateRange.value?.[1] || undefined,
     })
     if (res.data) {
       orders.value = res.data.items
       pagination.total = res.data.pagination.total
     }
+  } catch (e) {
+    ElMessage.error('加载订单列表失败')
   } finally {
     loading.value = false
   }
 }
 
 const handleSearch = () => { pagination.page = 1; loadOrders() }
-const handleReset = () => { searchForm.status = ''; searchForm.market_id = ''; handleSearch() }
+const handleReset = () => { searchForm.status = ''; searchForm.market_id = ''; dateRange.value = null; handleSearch() }
 const viewDetail = (id: number) => router.push(`/orders/${id}`)
 
 const handleCancel = async (order: Order) => {

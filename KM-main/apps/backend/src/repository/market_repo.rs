@@ -18,9 +18,11 @@ impl MarketRepository {
             r#"
             SELECT id, market_id, title, description, option_a, option_b,
                    api_match_id, start_time, end_time, status::TEXT AS status_text, winning_option, version,
-                   created_at, updated_at
+                   created_at, updated_at,
+                   home_name, away_name, home_code, away_code,
+                   home_score, away_score, odds_home_bps, odds_away_bps,
+                   live_odds_home_bps, live_odds_away_bps, sim_started_at, sim_ends_at
             FROM markets
-            WHERE status = 'active' AND end_time > NOW()
             ORDER BY created_at DESC
             LIMIT $1 OFFSET $2
             "#
@@ -49,6 +51,18 @@ impl MarketRepository {
                 version: row.try_get("version").unwrap_or_default(),
                 created_at: row.try_get("created_at").unwrap(),
                 updated_at: row.try_get("updated_at").unwrap(),
+                home_name: row.try_get("home_name").ok(),
+                away_name: row.try_get("away_name").ok(),
+                home_code: row.try_get("home_code").ok(),
+                away_code: row.try_get("away_code").ok(),
+                home_score: row.try_get("home_score").ok(),
+                away_score: row.try_get("away_score").ok(),
+                odds_home_bps: row.try_get("odds_home_bps").ok(),
+                odds_away_bps: row.try_get("odds_away_bps").ok(),
+                live_odds_home_bps: row.try_get("live_odds_home_bps").ok(),
+                live_odds_away_bps: row.try_get("live_odds_away_bps").ok(),
+                sim_started_at: row.try_get("sim_started_at").ok(),
+                sim_ends_at: row.try_get("sim_ends_at").ok(),
             }
         }).collect();
 
@@ -61,7 +75,10 @@ impl MarketRepository {
             r#"
             SELECT id, market_id, title, description, option_a, option_b,
                    api_match_id, start_time, end_time, status::TEXT AS status_text, winning_option, version,
-                   created_at, updated_at
+                   created_at, updated_at,
+                   home_name, away_name, home_code, away_code,
+                   home_score, away_score, odds_home_bps, odds_away_bps,
+                   live_odds_home_bps, live_odds_away_bps, sim_started_at, sim_ends_at
             FROM markets
             WHERE market_id = $1
             "#
@@ -88,6 +105,18 @@ impl MarketRepository {
                 version: row.try_get("version").unwrap_or_default(),
                 created_at: row.try_get("created_at").unwrap(),
                 updated_at: row.try_get("updated_at").unwrap(),
+                home_name: row.try_get("home_name").ok(),
+                away_name: row.try_get("away_name").ok(),
+                home_code: row.try_get("home_code").ok(),
+                away_code: row.try_get("away_code").ok(),
+                home_score: row.try_get("home_score").ok(),
+                away_score: row.try_get("away_score").ok(),
+                odds_home_bps: row.try_get("odds_home_bps").ok(),
+                odds_away_bps: row.try_get("odds_away_bps").ok(),
+                live_odds_home_bps: row.try_get("live_odds_home_bps").ok(),
+                live_odds_away_bps: row.try_get("live_odds_away_bps").ok(),
+                sim_started_at: row.try_get("sim_started_at").ok(),
+                sim_ends_at: row.try_get("sim_ends_at").ok(),
             }
         });
         Ok(out)
@@ -128,7 +157,10 @@ impl MarketRepository {
             VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9, $10, $11, $12, $13)
             RETURNING id, market_id, title, description, option_a, option_b,
                       api_match_id, start_time, end_time, status::TEXT AS status_text, winning_option, version,
-                      created_at, updated_at
+                      created_at, updated_at,
+                      home_name, away_name, home_code, away_code,
+                      home_score, away_score, odds_home_bps, odds_away_bps,
+                      live_odds_home_bps, live_odds_away_bps, sim_started_at, sim_ends_at
             "#
         )
         .bind(m.market_id)
@@ -165,6 +197,18 @@ impl MarketRepository {
             version: rec.try_get("version").unwrap_or_default(),
             created_at: rec.try_get("created_at").unwrap(),
             updated_at: rec.try_get("updated_at").unwrap(),
+            home_name: rec.try_get("home_name").ok(),
+            away_name: rec.try_get("away_name").ok(),
+            home_code: rec.try_get("home_code").ok(),
+            away_code: rec.try_get("away_code").ok(),
+            home_score: rec.try_get("home_score").ok(),
+            away_score: rec.try_get("away_score").ok(),
+            odds_home_bps: rec.try_get("odds_home_bps").ok(),
+            odds_away_bps: rec.try_get("odds_away_bps").ok(),
+            live_odds_home_bps: rec.try_get("live_odds_home_bps").ok(),
+            live_odds_away_bps: rec.try_get("live_odds_away_bps").ok(),
+            sim_started_at: rec.try_get("sim_started_at").ok(),
+            sim_ends_at: rec.try_get("sim_ends_at").ok(),
         })
     }
 
@@ -188,7 +232,10 @@ impl MarketRepository {
             WHERE id = $2 AND version = $3
             RETURNING id, market_id, title, description, option_a, option_b,
                       api_match_id, start_time, end_time, status::TEXT AS status_text, winning_option, version,
-                      created_at, updated_at
+                      created_at, updated_at,
+                      home_name, away_name, home_code, away_code,
+                      home_score, away_score, odds_home_bps, odds_away_bps,
+                      live_odds_home_bps, live_odds_away_bps, sim_started_at, sim_ends_at
             "#
         )
         .bind(status_str)
@@ -225,6 +272,18 @@ impl MarketRepository {
             version: rec.try_get("version").unwrap_or_default(),
             created_at: rec.try_get("created_at").unwrap(),
             updated_at: rec.try_get("updated_at").unwrap(),
+            home_name: rec.try_get("home_name").ok(),
+            away_name: rec.try_get("away_name").ok(),
+            home_code: rec.try_get("home_code").ok(),
+            away_code: rec.try_get("away_code").ok(),
+            home_score: rec.try_get("home_score").ok(),
+            away_score: rec.try_get("away_score").ok(),
+            odds_home_bps: rec.try_get("odds_home_bps").ok(),
+            odds_away_bps: rec.try_get("odds_away_bps").ok(),
+            live_odds_home_bps: rec.try_get("live_odds_home_bps").ok(),
+            live_odds_away_bps: rec.try_get("live_odds_away_bps").ok(),
+            sim_started_at: rec.try_get("sim_started_at").ok(),
+            sim_ends_at: rec.try_get("sim_ends_at").ok(),
         })
     }
 

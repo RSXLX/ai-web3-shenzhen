@@ -1,7 +1,7 @@
 import { post, put } from './index'
 
 export function createMarketOnchain(marketId: number, params: { bet_amount?: string }) {
-  return post<{ tx_hash: string }>('/admin/onchain/markets', { market_id: marketId, ...params })
+  return post<{ tx_hash: string }>('/admin/onchain/markets/create', { market_id: marketId, ...params })
 }
 
 export function updateMarketStatusOnchain(marketId: number, status: string) {
@@ -28,8 +28,15 @@ export function createNbaMarketAndBind(params: {
   odds_home_bps: number
   odds_away_bps: number
 }) {
+  // Map frontend params to backend CreateNbaMarketAndBindPayload
+  const payload = {
+    home_name: params.home_team,
+    away_name: params.away_team,
+    // Backend ignores odds and time currently, but we send what we can map if needed.
+    // Backend expects home_name/away_name. 
+  }
   return post<{ market_id: number; onchain_market_id: string; tx_hash: string }>(
-    '/admin/onchain/nba/create-bind',
-    params
+    '/admin/onchain/markets/create-market',
+    payload
   )
 }

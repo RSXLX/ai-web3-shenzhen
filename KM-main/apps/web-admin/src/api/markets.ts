@@ -6,7 +6,8 @@ interface MarketsQuery {
   page?: number
   limit?: number
   status?: string
-  sport?: string
+  league?: string
+  q?: string
 }
 
 export function getMarkets(query: MarketsQuery = {}) {
@@ -42,7 +43,7 @@ export function retryOnchainSettle(id: number) {
 }
 
 export function bindOnchain(id: number, onchainMarketId: string) {
-  return post<void>(`/admin/markets/${id}/bind-onchain`, { onchain_market_id: onchainMarketId })
+  return post<void>(`/admin/markets/${id}/bind_onchain`, { onchain_market_id: onchainMarketId })
 }
 
 export function getBindingSuggestions(query?: { sport?: string }) {

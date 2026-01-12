@@ -8,7 +8,7 @@
     <el-card class="search-card">
       <el-form :inline="true" :model="searchForm">
         <el-form-item label="搜索">
-          <el-input v-model="searchForm.search" placeholder="用户ID/地址" clearable />
+          <el-input v-model="searchForm.search" placeholder="用户ID/地址 (回车搜索)" clearable @keyup.enter="handleSearch" />
         </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="searchForm.status" placeholder="全部状态" clearable>
@@ -34,7 +34,7 @@
         </el-table-column>
         <el-table-column prop="balance" label="余额" width="120">
           <template #default="{ row }">
-            {{ row.balance?.toFixed(2) || '0.00' }}
+            {{ Number(row.balance || 0).toFixed(2) }}
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
