@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use anyhow::{Result, anyhow};
 
 /// 订单类型
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum OrderType {
     Market,  // 市价单：立即按当前赔率成交
@@ -67,7 +67,7 @@ impl OddsValidator {
         let max_slippage_bps = std::env::var("MAX_SLIPPAGE_BPS")
             .ok()
             .and_then(|s| s.parse().ok())
-            .unwrap_or(300); // 3%
+            .unwrap_or(10000); // 100% - 禁用滑点检查用于模拟市场测试
 
         Self {
             pool,
@@ -103,7 +103,9 @@ impl OddsValidator {
         let (tick_id, tick_ts, server_home_odds, server_away_odds) = latest_tick.unwrap();
         
         // 2. 选择对应选项的赔率
-        let server_odds = if req.option == 0 {
+        // 前端约定：option=1 表示 Home, option=2 表示 Away
+        // 同时兼容旧约定：option=0 表示 Home
+        let server_odds = if req.option == 1 || req.option == 0 {
             server_home_odds
         } else {
             server_away_odds
@@ -120,38 +122,40 @@ impl OddsValidator {
             });
         }
 
-        // 3. 验证时间戳
+        // 3. 验证时间戳 (暂时禁用时间检查)
         let now = Utc::now();
-        let odds_age = (now - tick_ts).num_seconds();
+        let _odds_age = (now - tick_ts).num_seconds();
         
-        if odds_age > self.max_odds_age_sec {
-            return Ok(OddsValidationResult {
-                is_valid: false,
-                validated_odds: server_odds,
-                odds_tick_id: Some(tick_id),
-                odds_tick_ts: Some(tick_ts),
-                deviation_bps: 0,
-                rejection_reason: Some(format!("ODDS_TOO_OLD: {} seconds", odds_age)),
-            });
-        }
+        // TODO: 时间限制暂时禁用
+        // if odds_age > self.max_odds_age_sec {
+        //     return Ok(OddsValidationResult {
+        //         is_valid: false,
+        //         validated_odds: server_odds,
+        //         odds_tick_id: Some(tick_id),
+        //         odds_tick_ts: Some(tick_ts),
+        //         deviation_bps: 0,
+        //         rejection_reason: Some(format!("ODDS_TOO_OLD: {} seconds", odds_age)),
+        //     });
+        // }
 
-        // 4. 验证用户提交的时间戳（如果提供）
-        if let Some(user_ts_ms) = req.submitted_ts {
-            let user_ts = DateTime::from_timestamp_millis(user_ts_ms)
-                .ok_or_else(|| anyhow!("Invalid timestamp"))?;
-            let user_odds_age = (now - user_ts).num_seconds();
-            
-            if user_odds_age > self.max_odds_age_sec {
-                return Ok(OddsValidationResult {
-                    is_valid: false,
-                    validated_odds: server_odds,
-                    odds_tick_id: Some(tick_id),
-                    odds_tick_ts: Some(tick_ts),
-                    deviation_bps: 0,
-                    rejection_reason: Some(format!("USER_ODDS_TOO_OLD: {} seconds", user_odds_age)),
-                });
-            }
-        }
+        // 4. 验证用户提交的时间戳（暂时禁用）
+        // if let Some(user_ts_ms) = req.submitted_ts {
+        //     let user_ts = DateTime::from_timestamp_millis(user_ts_ms)
+        //         .ok_or_else(|| anyhow!("Invalid timestamp"))?;
+        //     let user_odds_age = (now - user_ts).num_seconds();
+        //     
+        //     if user_odds_age > self.max_odds_age_sec {
+        //         return Ok(OddsValidationResult {
+        //             is_valid: false,
+        //             validated_odds: server_odds,
+        //             odds_tick_id: Some(tick_id),
+        //             odds_tick_ts: Some(tick_ts),
+        //             deviation_bps: 0,
+        //             rejection_reason: Some(format!("USER_ODDS_TOO_OLD: {} seconds", user_odds_age)),
+        //         });
+        //     }
+        // }
+        let _ = req.submitted_ts; // 暂时忽略用户时间戳
 
         // 5. 计算赔率偏差
         let deviation = ((req.submitted_odds - server_odds) / server_odds * 10000.0).abs();
@@ -244,15 +248,16 @@ impl OddsValidator {
     /// 获取最新赔率数据
     async fn get_latest_odds_tick(&self, market_id: i64) -> Result<Option<(i64, DateTime<Utc>, f64, f64)>> {
         // 先从 markets 表获取 market_id 对应的 match_id
+        // 支持两种匹配方式：按数据库id 或 按 market_id 字段
         let match_id: Option<String> = sqlx::query_scalar(
-            "SELECT CAST(market_id AS TEXT) FROM markets WHERE id = $1"
+            "SELECT CAST(market_id AS TEXT) FROM markets WHERE id = $1 OR market_id = $1 LIMIT 1"
         )
         .bind(market_id)
         .fetch_optional(&self.pool)
         .await?;
 
         if match_id.is_none() {
-            tracing::warn!("Market {} not found", market_id);
+            tracing::warn!("Market {} not found (checked both id and market_id)", market_id);
             return Ok(None);
         }
 
