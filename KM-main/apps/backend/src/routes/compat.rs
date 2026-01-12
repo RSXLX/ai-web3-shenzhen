@@ -374,11 +374,14 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
     match repo.create_with_audit_detail(crate::repository::order_repo::CreateOrderRequest { 
         order_id, 
         user_id: user.id, 
-        market_id, 
+        market_id,
+        fixture_id: req.fixture_id,  // 业务ID用于链上结算
         amount: req.amount, 
         odds, 
         option,
         signature: req.transaction_signature.clone().unwrap_or_default(),
+        leverage: None,
+        margin: None,
     }, audit_detail).await {
         Ok(order) => {
             tracing::info!(target: "kmarket_backend", "create_frontend_position: order created successfully, id={}, order_id={}", order.id, order.order_id);
@@ -474,15 +477,49 @@ pub struct CloseFrontendPositionRequest { pub position_id: i64, pub wallet_addre
 pub async fn close_frontend_position(state: web::Data<AppState>, body: web::Json<CloseFrontendPositionRequest>) -> Result<HttpResponse> {
     let req = body.into_inner();
     if req.position_id <= 0 { return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_ARGS", "position_id required"))); }
-    let order = sqlx::query("SELECT id, version, amount::DOUBLE PRECISION as amount FROM orders WHERE id = $1")
-        .bind(req.position_id)
-        .fetch_optional(&state.db_pool)
-        .await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-    if order.is_none() { return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("POSITION_NOT_FOUND", "position not found"))); }
+    let order = sqlx::query(
+        r#"
+        SELECT o.id, o.version, o.amount::DOUBLE PRECISION as amount, 
+               u.address as owner_address,
+               m.status::TEXT as market_status, m.start_time
+        FROM orders o
+        LEFT JOIN users u ON o.user_id = u.id
+        LEFT JOIN markets m ON o.market_id = m.id
+        WHERE o.id = $1
+        "#
+    )
+    .bind(req.position_id)
+    .fetch_optional(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    if order.is_none() { 
+        return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error("POSITION_NOT_FOUND", "position not found"))); 
+    }
+    
     let row = order.unwrap();
     let version: i32 = row.try_get("version").unwrap_or(0);
     let amount: f64 = row.try_get("amount").unwrap_or(0.0);
+    let owner_address: String = row.try_get("owner_address").unwrap_or_default();
+    let market_status: String = row.try_get("market_status").unwrap_or_default();
+    let start_time: chrono::DateTime<chrono::Utc> = row.try_get("start_time").unwrap_or_else(|_| chrono::Utc::now());
+
+    // Check ownership
+    if let Some(req_addr) = &req.wallet_address {
+        if !req_addr.trim().eq_ignore_ascii_case(&owner_address) {
+            return Ok(HttpResponse::Forbidden().json(ApiResponse::<()>::error("FORBIDDEN", "Not order owner")));
+        }
+    }
+
+    // Check market status (must be active)
+    if market_status.to_lowercase() != "active" {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("MARKET_NOT_ACTIVE", "Market is not active")));
+    }
+
+    // Check Pre-Match (cannot cancel live orders)
+    if chrono::Utc::now() >= start_time {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("MARKET_LIVE", "Cannot cancel live orders")));
+    }
     let mut close_price = req.close_price.unwrap_or(amount);
     let unit = std::env::var("AMOUNT_UNIT").unwrap_or_else(|_| "decimal".to_string());
     if unit == "atomic" {
@@ -616,7 +653,7 @@ mod integration_tests {
 
         // Create an order
         let ord_repo = crate::repository::order_repo::OrderRepository::new(state.db_pool.clone());
-        let req = crate::repository::order_repo::CreateOrderRequest { order_id: chrono::Utc::now().timestamp_millis(), user_id: user.id, market_id, amount: 10.0, odds: 1.85, option: 0, signature: String::new() };
+        let req = crate::repository::order_repo::CreateOrderRequest { order_id: chrono::Utc::now().timestamp_millis(), user_id: user.id, market_id, fixture_id: None, amount: 10.0, odds: 1.85, option: 0, signature: String::new(), leverage: None, margin: None };
         let _order = ord_repo.create(req).await.expect("create order");
 
         // Call handler

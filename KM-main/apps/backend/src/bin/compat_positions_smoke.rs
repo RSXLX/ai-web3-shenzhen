@@ -44,10 +44,13 @@ async fn main() {
             order_id: chrono::Utc::now().timestamp_millis(), 
             user_id: user.id, 
             market_id, 
+            fixture_id: None,
             amount: 10.0, 
             odds: 1.85, 
             option: 0,
             signature: String::new(),
+            leverage: None,
+            margin: None,
         };
         let _order = ord_repo.create(req).await.expect("create order");
     }

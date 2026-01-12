@@ -2,6 +2,7 @@ use actix_web::{web, HttpResponse, Result};
 use serde::{Deserialize, Serialize};
 use crate::state::AppState;
 use crate::repository::order_repo::{OrderRepository, CreateOrderRequest};
+use crate::repository::user_repo::{get_kmark_balance, deduct_kmark_balance, check_balance_sufficient};
 use crate::utils::response::ApiResponse;
 use crate::utils::odds_validator::{OddsValidator, OddsValidationRequest, OrderType};
 use crate::utils::errors::{ApiErrorCode, ApiError};
@@ -40,6 +41,8 @@ pub struct CreateOrderByAddressBody {
     pub signature: String,
     pub order_type: Option<String>,
     pub limit_odds: Option<f64>,
+    pub leverage: Option<i32>,          // 杠杆倍数 (1-10)
+    pub margin: Option<f64>,            // 保证金（用户实际投入）
 }
 
 /// 签名消息模板请求
@@ -126,10 +129,13 @@ pub async fn create_order(
         order_id: body.order_id,
         user_id: body.user_id,
         market_id: body.market_id,
+        fixture_id: None,  // 旧API不使用fixture_id
         amount: body.amount,
         odds: validation_result.validated_odds,  // 使用验证后的赔率
         option: body.option,
         signature: body.signature.clone(),
+        leverage: None,
+        margin: None,
     }).await.map_err(|e| actix_web::error::ErrorBadRequest(e))?;
     
     // 4. 更新订单的赔率校验字段
@@ -215,11 +221,35 @@ pub async fn create_order(
 #[derive(Deserialize)]
 pub struct AddressPath { pub address: String }
 
-pub async fn get_user_orders(state: web::Data<AppState>, path: web::Path<AddressPath>) -> Result<HttpResponse> {
+#[derive(Deserialize)]
+pub struct PaginationParams {
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+    pub status: Option<String>,
+}
+
+pub async fn get_user_orders(
+    state: web::Data<AppState>, 
+    path: web::Path<AddressPath>,
+    query: web::Query<PaginationParams>
+) -> Result<HttpResponse> {
     let repo = OrderRepository::new(state.db_pool.clone());
-    let orders = repo.get_user_orders_by_address(&path.address).await
-        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-    Ok(HttpResponse::Ok().json(ApiResponse::success(orders)))
+    let page = query.page.unwrap_or(1);
+    let limit = query.page_size.unwrap_or(20);
+    
+    let (orders, total) = repo.get_user_orders_paged(
+        &path.address, 
+        page, 
+        limit, 
+        query.status.clone()
+    ).await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "orders": orders,
+        "total": total,
+        "page": page,
+        "page_size": limit
+    }))))
 }
 
 pub async fn get_user_stats(state: web::Data<AppState>, path: web::Path<AddressPath>) -> Result<HttpResponse> {
@@ -608,17 +638,90 @@ pub async fn create_order_by_address(
     let order_type = OrderType::from_str(order_type_str)
         .map_err(|e| actix_web::error::ErrorBadRequest(format!("Invalid order type: {}", e)))?;
     
-    // 6. 验证用户余额
-    let user_addr = ethers::types::Address::from_str(&wallet_address)
-        .map_err(|_| actix_web::error::ErrorBadRequest(ApiErrorCode::InvalidAddress.message()))?;
+    // 5.1 限价单边界条件校验
+    if order_type == OrderType::Limit {
+        let limit_odds = body.limit_odds.unwrap_or(0.0);
+        
+        // a) 目标赔率必须在当前赔率 ±50% 范围内
+        let current_odds = body.odds;
+        let min_odds = current_odds * 0.5;
+        let max_odds = current_odds * 1.5;
+        if limit_odds < min_odds || limit_odds > max_odds {
+            return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+                "LIMIT_ODDS_OUT_OF_RANGE",
+                &format!("目标赔率 {:.2} 超出允许范围 [{:.2}, {:.2}]", limit_odds, min_odds, max_odds),
+            )));
+        }
+        
+        // b) 赔率边界 [1.01, 50.00]
+        if limit_odds < 1.01 || limit_odds > 50.0 {
+            return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+                "LIMIT_ODDS_INVALID",
+                &format!("目标赔率 {:.2} 必须在 [1.01, 50.00] 范围内", limit_odds),
+            )));
+        }
+        
+        // c) 单笔金额上限 10,000 KMARK
+        if body.amount > 10000.0 {
+            return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+                "AMOUNT_EXCEEDS_LIMIT",
+                "限价单单笔金额上限 10,000 KMARK",
+            )));
+        }
+        
+        tracing::info!(
+            "Limit order validation passed: target_odds={:.2}, current_odds={:.2}, amount={:.2}",
+            limit_odds, current_odds, body.amount
+        );
+    }
     
-    let amount_wei = U256::from((body.amount * 1e18) as u64);
-    if let Err(e) = state.chain_service.verify_user_funds(user_addr, amount_wei).await {
-        tracing::warn!("Order rejected due to insufficient funds: {:?}", e);
-        return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
-            ApiErrorCode::InsufficientFunds.code(),
-            &format!("{}: {}", ApiErrorCode::InsufficientFunds.message(), e),
-        )));
+    // 6. 验证用户余额
+    // 通过环境变量 USE_LOCAL_BALANCE 控制：
+    // - true: 使用本地数据库余额（测试模式）
+    // - false/不设置: 使用链上ABI查询余额（生产模式）
+    let use_local_balance = std::env::var("USE_LOCAL_BALANCE")
+        .map(|v| v.to_lowercase() == "true" || v == "1")
+        .unwrap_or(false);
+    
+    let amount_wei_str = format!("{:.0}", body.amount * 1e18);
+    
+    if use_local_balance {
+        // 测试模式：使用本地数据库余额
+        let is_sufficient = check_balance_sufficient(&state.db_pool, &wallet_address, &amount_wei_str).await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Balance check error: {}", e)))?;
+        
+        if !is_sufficient {
+            let current_balance = get_kmark_balance(&state.db_pool, &wallet_address).await
+                .unwrap_or_else(|_| "0".to_string());
+            tracing::warn!("[LOCAL_BALANCE] Order rejected: required={}, available={}", amount_wei_str, current_balance);
+            return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+                ApiErrorCode::InsufficientFunds.code(),
+                &format!("{}: required {}, available {}", ApiErrorCode::InsufficientFunds.message(), amount_wei_str, current_balance),
+            )));
+        }
+        tracing::info!("[LOCAL_BALANCE] Balance check passed for {}", wallet_address);
+    } else {
+        // 生产模式：使用链上ABI查询余额
+        let user_addr = ethers::types::Address::from_str(&wallet_address)
+            .map_err(|_| actix_web::error::ErrorBadRequest(ApiErrorCode::InvalidAddress.message()))?;
+        
+        // 安全计算金额：避免溢出，使用 u128 中转
+        let amount_f64 = body.amount * 1e18;
+        let amount_wei = if amount_f64 > u64::MAX as f64 {
+            // 金额过大，使用字符串解析
+            U256::from_dec_str(&amount_wei_str).unwrap_or(U256::MAX)
+        } else {
+            U256::from(amount_f64 as u64)
+        };
+        
+        if let Err(e) = state.chain_service.verify_user_funds(user_addr, amount_wei).await {
+            tracing::warn!("[ONCHAIN] Order rejected due to insufficient funds: {:?}", e);
+            return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+                ApiErrorCode::InsufficientFunds.code(),
+                &format!("{}: {}", ApiErrorCode::InsufficientFunds.message(), e),
+            )));
+        }
+        tracing::info!("[ONCHAIN] Balance check passed for {}", wallet_address);
     }
     
     // 7. 赔率校验
@@ -651,17 +754,51 @@ pub async fn create_order_by_address(
         body.odds, validation_result.validated_odds, validation_result.deviation_bps
     );
     
+    // 7.5. 查询市场的数据库ID（外键）和业务ID（链上结算）
+    let market_row: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT id, market_id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1"
+    )
+    .bind(body.market_id)
+    .fetch_optional(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to query market: {}", e)))?;
+    
+    let (db_market_id, fixture_id) = match market_row {
+        Some((db_id, mkt_id)) => (db_id, mkt_id),
+        None => {
+            tracing::warn!("Market not found: {}", body.market_id);
+            return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+                "MARKET_NOT_FOUND",
+                &format!("Market {} not found", body.market_id),
+            )));
+        }
+    };
+    
+    tracing::info!("Market resolved: db_id={}, fixture_id={}", db_market_id, fixture_id);
+    
     // 8. 创建订单
     let repo = OrderRepository::new(state.db_pool.clone());
     let order = repo.create_with_audit(CreateOrderRequest {
         order_id,
         user_id,
-        market_id: body.market_id,
+        market_id: db_market_id,  // 使用数据库ID满足外键约束
+        fixture_id: Some(fixture_id),  // 业务ID用于链上结算
         amount: body.amount,
         odds: validation_result.validated_odds,
         option: body.option,
         signature: body.signature.clone(),
+        leverage: body.leverage.map(|l| l as i16),
+        margin: body.margin,
     }).await.map_err(|e| actix_web::error::ErrorBadRequest(format!("{}", e)))?;
+    
+    // 8.5. 扣减本地KMARK余额（仅测试模式）
+    if use_local_balance {
+        if let Err(e) = deduct_kmark_balance(&state.db_pool, &wallet_address, &amount_wei_str).await {
+            tracing::error!("[LOCAL_BALANCE] Failed to deduct balance: {}", e);
+        } else {
+            tracing::info!("[LOCAL_BALANCE] Deducted {} KMARK from user {}", body.amount, wallet_address);
+        }
+    }
     
     // 9. 更新订单的赔率校验字段
     sqlx::query(
@@ -733,4 +870,353 @@ pub async fn create_order_by_address(
         "status": "pending_submission",
         "message": "Order accepted and queued for submission"
     }))))
+}
+
+// ============================================
+// Cash-Out 平仓 API
+// ============================================
+
+/// Cash-Out 报价请求
+#[derive(Deserialize)]
+pub struct CashOutQuoteQuery {
+    pub wallet_address: Option<String>,
+}
+
+/// Cash-Out 报价响应
+#[derive(Serialize)]
+pub struct CashOutQuoteResponse {
+    pub order_id: i64,
+    pub entry_odds: f64,
+    pub current_odds: f64,
+    pub amount: f64,          // 名义价值（下注金额）
+    pub margin: f64,          // 保证金
+    pub leverage: i16,        // 杠杆
+    pub cash_out_value: f64,  // 平仓可得金额
+    pub profit: f64,          // 盈亏金额
+    pub profit_rate: f64,     // 盈亏率（基于保证金）
+    pub fee_rate: f64,        // 手续费率
+    pub fee_amount: f64,      // 手续费金额
+    pub valid_until: String,  // 报价有效期
+}
+
+/// 获取 Cash-Out 平仓报价
+/// GET /api/v1/orders/{id}/cash-out-quote
+pub async fn get_cash_out_quote(
+    state: web::Data<AppState>,
+    path: web::Path<i64>,
+    query: web::Query<CashOutQuoteQuery>,
+) -> Result<HttpResponse> {
+    let order_id = path.into_inner();
+    
+    // 1. 获取订单信息
+    let order_row = sqlx::query(r#"
+        SELECT o.id, o.order_id, o.amount::DOUBLE PRECISION as amount, 
+               o.odds::DOUBLE PRECISION as odds, o.option, o.market_id, o.user_id,
+               o.leverage, o.margin::DOUBLE PRECISION as margin, o.status::TEXT as status,
+               u.address as user_address
+        FROM orders o
+        JOIN users u ON o.user_id = u.id
+        WHERE o.id = $1
+    "#)
+    .bind(order_id)
+    .fetch_optional(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    let row = match order_row {
+        Some(r) => r,
+        None => return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error(
+            "ORDER_NOT_FOUND", "Order not found"
+        ))),
+    };
+    
+    // 2. 验证订单状态
+    let status: String = row.try_get("status").unwrap_or_default();
+    if status != "placed" {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+            "INVALID_ORDER_STATUS", &format!("Order status is {}, only 'placed' orders can be cashed out", status)
+        )));
+    }
+    
+    // 3. 验证所有权（可选）
+    if let Some(wallet) = &query.wallet_address {
+        let user_address: String = row.try_get("user_address").unwrap_or_default();
+        if !wallet.trim().eq_ignore_ascii_case(&user_address) {
+            return Ok(HttpResponse::Forbidden().json(ApiResponse::<()>::error(
+                "FORBIDDEN", "Not order owner"
+            )));
+        }
+    }
+    
+    // 4. 获取当前实时赔率
+    let market_id: i64 = row.try_get("market_id").unwrap_or(0);
+    let option: i16 = row.try_get("option").unwrap_or(0);
+    
+    // 从 markets 表获取最新实时赔率（更可靠，模拟时已更新）
+    let live_odds: Option<(i32, i32)> = sqlx::query_as(r#"
+        SELECT live_odds_home_bps, live_odds_away_bps 
+        FROM markets WHERE id = $1
+    "#)
+    .bind(market_id)
+    .fetch_optional(&state.db_pool)
+    .await
+    .ok()
+    .flatten();
+    
+    let current_odds: f64 = if let Some((home_bps, away_bps)) = live_odds {
+        // 使用市场表中的实时赔率
+        if option == 0 {
+            home_bps as f64 / 10000.0
+        } else {
+            away_bps as f64 / 10000.0
+        }
+    } else {
+        // 回退到入场赔率
+        row.try_get::<f64, _>("odds").unwrap_or(1.0)
+    };
+    
+    // 如果实时赔率为0或无效，使用入场赔率
+    let current_odds = if current_odds <= 0.0 {
+        row.try_get::<f64, _>("odds").unwrap_or(1.0)
+    } else {
+        current_odds
+    };
+    
+    // 5. 计算平仓价值
+    let amount: f64 = row.try_get("amount").unwrap_or(0.0);
+    let entry_odds: f64 = row.try_get("odds").unwrap_or(1.0);
+    let leverage: i16 = row.try_get("leverage").unwrap_or(1);
+    let margin: f64 = row.try_get("margin").unwrap_or(amount);
+    
+    let fee_rate = 0.02;  // 2% 手续费
+    
+    // 平仓价值 = 保证金 × (当前赔率 / 入场赔率) × (1 - 手续费率)
+    // 对于杠杆订单，盈亏按保证金计算
+    let odds_ratio = current_odds / entry_odds;
+    let raw_cash_out = margin * odds_ratio;
+    let fee_amount = raw_cash_out * fee_rate;
+    let cash_out_value = raw_cash_out - fee_amount;
+    
+    // 盈亏 = 平仓价值 - 保证金
+    let profit = cash_out_value - margin;
+    let profit_rate = if margin > 0.0 { profit / margin } else { 0.0 };
+    
+    // 6. 设置有效期（5秒）
+    let valid_until = (chrono::Utc::now() + chrono::Duration::seconds(5)).to_rfc3339();
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(CashOutQuoteResponse {
+        order_id,
+        entry_odds,
+        current_odds,
+        amount,
+        margin,
+        leverage,
+        cash_out_value: (cash_out_value * 100.0).round() / 100.0,
+        profit: (profit * 100.0).round() / 100.0,
+        profit_rate,
+        fee_rate,
+        fee_amount: (fee_amount * 100.0).round() / 100.0,
+        valid_until,
+    })))
+}
+
+/// Cash-Out 执行请求
+#[derive(Deserialize)]
+pub struct ExecuteCashOutRequest {
+    pub wallet_address: String,
+    pub expected_value: f64,   // 预期平仓价值
+    pub slippage_bps: i32,     // 滑点容忍度 (基点, 100 = 1%)
+}
+
+/// Cash-Out 执行响应
+#[derive(Serialize)]
+pub struct ExecuteCashOutResponse {
+    pub order_id: i64,
+    pub status: String,
+    pub cash_out_value: f64,
+    pub entry_odds: f64,
+    pub exit_odds: f64,
+    pub profit: f64,
+    pub fee: f64,
+    pub slippage: f64,
+}
+
+/// 执行 Cash-Out 平仓
+/// POST /api/v1/orders/{id}/cash-out
+pub async fn execute_cash_out(
+    state: web::Data<AppState>,
+    path: web::Path<i64>,
+    body: web::Json<ExecuteCashOutRequest>,
+) -> Result<HttpResponse> {
+    let order_id = path.into_inner();
+    let req = body.into_inner();
+    
+    // 1. 获取订单信息（同quote逻辑）
+    let order_row = sqlx::query(r#"
+        SELECT o.id, o.order_id, o.amount::DOUBLE PRECISION as amount, 
+               o.odds::DOUBLE PRECISION as odds, o.option, o.market_id, o.user_id,
+               o.leverage, o.margin::DOUBLE PRECISION as margin, o.status::TEXT as status,
+               o.version, u.address as user_address
+        FROM orders o
+        JOIN users u ON o.user_id = u.id
+        WHERE o.id = $1
+    "#)
+    .bind(order_id)
+    .fetch_optional(&state.db_pool)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    let row = match order_row {
+        Some(r) => r,
+        None => return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error(
+            "ORDER_NOT_FOUND", "Order not found"
+        ))),
+    };
+    
+    // 2. 验证订单状态
+    let status: String = row.try_get("status").unwrap_or_default();
+    if status != "placed" {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+            "INVALID_ORDER_STATUS", &format!("Cannot cash out: order status is {}", status)
+        )));
+    }
+    
+    // 3. 验证所有权
+    let user_address: String = row.try_get("user_address").unwrap_or_default();
+    if !req.wallet_address.trim().eq_ignore_ascii_case(&user_address) {
+        return Ok(HttpResponse::Forbidden().json(ApiResponse::<()>::error(
+            "FORBIDDEN", "Not order owner"
+        )));
+    }
+    
+    // 4. 获取当前赔率并计算实际平仓价值
+    let market_id: i64 = row.try_get("market_id").unwrap_or(0);
+    let option: i16 = row.try_get("option").unwrap_or(0);
+    let amount: f64 = row.try_get("amount").unwrap_or(0.0);
+    let entry_odds: f64 = row.try_get("odds").unwrap_or(1.0);
+    let margin: f64 = row.try_get("margin").unwrap_or(amount);
+    let version: i32 = row.try_get("version").unwrap_or(0);
+    let user_id: i64 = row.try_get("user_id").unwrap_or(0);
+    
+    // 从 markets 表获取最新实时赔率
+    let live_odds: Option<(i32, i32)> = sqlx::query_as(r#"
+        SELECT live_odds_home_bps, live_odds_away_bps 
+        FROM markets WHERE id = $1
+    "#)
+    .bind(market_id)
+    .fetch_optional(&state.db_pool)
+    .await
+    .ok()
+    .flatten();
+    
+    let current_odds: f64 = if let Some((home_bps, away_bps)) = live_odds {
+        if option == 0 {
+            home_bps as f64 / 10000.0
+        } else {
+            away_bps as f64 / 10000.0
+        }
+    } else {
+        entry_odds
+    };
+    
+    // 如果实时赔率为0或无效，使用入场赔率
+    let current_odds = if current_odds <= 0.0 {
+        entry_odds
+    } else {
+        current_odds
+    };
+    
+    let fee_rate = 0.02;
+    let odds_ratio = current_odds / entry_odds;
+    let raw_cash_out = margin * odds_ratio;
+    let fee_amount = raw_cash_out * fee_rate;
+    let actual_value = raw_cash_out - fee_amount;
+    
+    // 5. 滑点检查
+    let slippage = (req.expected_value - actual_value).abs();
+    let max_slippage = req.expected_value * (req.slippage_bps as f64 / 10000.0);
+    
+    if slippage > max_slippage {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+            "SLIPPAGE_EXCEEDED",
+            &format!("Price moved beyond tolerance. Expected: {:.2}, Actual: {:.2}, Slippage: {:.2} > Max: {:.2}",
+                req.expected_value, actual_value, slippage, max_slippage)
+        )));
+    }
+    
+    // 6. 执行平仓（更新订单状态）
+    let profit = actual_value - margin;
+    
+    let mut tx = state.db_pool.begin().await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    // 更新订单
+    sqlx::query(r#"
+        UPDATE orders
+        SET status = 'cancelled',
+            version = version + 1,
+            close_price = $2,
+            close_pnl = $3,
+            closed_at = NOW()
+        WHERE id = $1 AND version = $4
+    "#)
+    .bind(order_id)
+    .bind(actual_value)
+    .bind(profit)
+    .bind(version)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    // 退还平仓价值到用户余额
+    let refund_wei = (actual_value * 1e18) as u128;
+    sqlx::query(r#"
+        UPDATE users 
+        SET kmark_balance = COALESCE(kmark_balance, 0) + $2::NUMERIC,
+            updated_at = NOW()
+        WHERE id = $1
+    "#)
+    .bind(user_id)
+    .bind(refund_wei.to_string())
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    // 写入审计日志
+    sqlx::query(r#"
+        INSERT INTO order_audits (order_id, action, detail)
+        VALUES ($1, 'cashed_out', $2::jsonb)
+    "#)
+    .bind(order_id)
+    .bind(serde_json::json!({
+        "entry_odds": entry_odds,
+        "exit_odds": current_odds,
+        "cash_out_value": actual_value,
+        "profit": profit,
+        "fee": fee_amount,
+        "slippage": slippage,
+        "wallet": req.wallet_address
+    }))
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    tx.commit().await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    tracing::info!(
+        "Cash-out executed: order_id={}, value={:.2}, profit={:.2}", 
+        order_id, actual_value, profit
+    );
+    
+    Ok(HttpResponse::Ok().json(ApiResponse::success(ExecuteCashOutResponse {
+        order_id,
+        status: "cashed_out".to_string(),
+        cash_out_value: (actual_value * 100.0).round() / 100.0,
+        entry_odds,
+        exit_odds: current_odds,
+        profit: (profit * 100.0).round() / 100.0,
+        fee: (fee_amount * 100.0).round() / 100.0,
+        slippage: (slippage * 100.0).round() / 100.0,
+    })))
 }

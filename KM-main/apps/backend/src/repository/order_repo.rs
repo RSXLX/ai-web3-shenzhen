@@ -4,6 +4,7 @@ use sqlx::{PgPool, Row};
 use crate::models::order::{Order, OrderStatus};
 use crate::models::dto::FrontendPosition;
 use crate::utils::errors::{DataAccessError, translate_sqlx_error};
+use crate::repository::user_repo::DEFAULT_KMARK_BALANCE;
 
 pub struct OrderRepository { db_pool: PgPool }
 
@@ -16,19 +17,25 @@ impl OrderRepository {
         }
         let rec = sqlx::query_as::<_, Order>(
             r#"
-            INSERT INTO orders (order_id, user_id, market_id, amount, odds, option, signature, status)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, 'placed')
-            RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                      option, status, version, created_at, updated_at, signature, onchain_status
+            INSERT INTO orders (order_id, user_id, market_id, fixture_id, amount, odds, option, signature, status, leverage, margin)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'placed', $9, $10)
+            RETURNING id, order_id, user_id, market_id, fixture_id, amount::TEXT as amount, odds::TEXT as odds,
+                      option, status, version, created_at, updated_at, signature, onchain_status,
+                      order_type, limit_odds::TEXT as limit_odds, close_price::TEXT as close_price,
+                      close_pnl::TEXT as close_pnl, closed_at, leverage, margin::TEXT as margin,
+                      liquidation_price::TEXT as liquidation_price, liquidated_at, liquidation_reason
             "#
         )
         .bind(req.order_id)
         .bind(req.user_id)
         .bind(req.market_id)
+        .bind(req.fixture_id)
         .bind(req.amount)
         .bind(req.odds)
         .bind(req.option)
-        .bind(req.signature)
+        .bind(&req.signature)
+        .bind(req.leverage)
+        .bind(req.margin)
         .fetch_one(&self.db_pool)
         .await
         .map_err(translate_sqlx_error)?;
@@ -45,19 +52,25 @@ impl OrderRepository {
 
         let order = sqlx::query_as::<_, Order>(
             r#"
-            INSERT INTO orders (order_id, user_id, market_id, amount, odds, option, signature, status)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, 'placed')
-            RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                      option, status, version, created_at, updated_at, signature, onchain_status
+            INSERT INTO orders (order_id, user_id, market_id, fixture_id, amount, odds, option, signature, status, leverage, margin)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'placed', $9, $10)
+            RETURNING id, order_id, user_id, market_id, fixture_id, amount::TEXT as amount, odds::TEXT as odds,
+                      option, status, version, created_at, updated_at, signature, onchain_status,
+                      order_type, limit_odds::TEXT as limit_odds, close_price::TEXT as close_price,
+                      close_pnl::TEXT as close_pnl, closed_at, leverage, margin::TEXT as margin,
+                      liquidation_price::TEXT as liquidation_price, liquidated_at, liquidation_reason
             "#
         )
         .bind(req.order_id)
         .bind(req.user_id)
         .bind(req.market_id)
+        .bind(req.fixture_id)
         .bind(req.amount)
         .bind(req.odds)
         .bind(req.option)
-        .bind(req.signature)
+        .bind(&req.signature)
+        .bind(req.leverage)
+        .bind(req.margin)
         .fetch_one(&mut *tx)
         .await
         .map_err(translate_sqlx_error)?;
@@ -89,19 +102,25 @@ impl OrderRepository {
 
         let order = sqlx::query_as::<_, Order>(
             r#"
-            INSERT INTO orders (order_id, user_id, market_id, amount, odds, option, signature, status)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, 'placed')
-            RETURNING id, order_id, user_id, market_id, amount::TEXT as amount, odds::TEXT as odds,
-                      option, status, version, created_at, updated_at, signature, onchain_status
+            INSERT INTO orders (order_id, user_id, market_id, fixture_id, amount, odds, option, signature, status, leverage, margin)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'placed', $9, $10)
+            RETURNING id, order_id, user_id, market_id, fixture_id, amount::TEXT as amount, odds::TEXT as odds,
+                      option, status, version, created_at, updated_at, signature, onchain_status,
+                      order_type, limit_odds::TEXT as limit_odds, close_price::TEXT as close_price,
+                      close_pnl::TEXT as close_pnl, closed_at, leverage, margin::TEXT as margin,
+                      liquidation_price::TEXT as liquidation_price, liquidated_at, liquidation_reason
             "#
         )
         .bind(req.order_id)
         .bind(req.user_id)
         .bind(req.market_id)
+        .bind(req.fixture_id)
         .bind(req.amount)
         .bind(req.odds)
         .bind(req.option)
-        .bind(req.signature)
+        .bind(&req.signature)
+        .bind(req.leverage)
+        .bind(req.margin)
         .fetch_one(&mut *tx)
         .await
         .map_err(|e| {
@@ -210,6 +229,27 @@ impl OrderRepository {
         .execute(&mut *tx)
         .await;
 
+        // Refund KMARK balance if close_price is provided (indicating a refund amount)
+        if let Some(refund_amount) = close_price {
+            if refund_amount > 0.0 {
+                let refund_wei = (refund_amount * 1e18) as u128;
+                let refund_wei_str = refund_wei.to_string();
+                
+                // Update user kmark_balance
+                let _ = sqlx::query(r#"
+                    UPDATE users 
+                    SET kmark_balance = COALESCE(kmark_balance, $3::NUMERIC) + $1::NUMERIC 
+                    WHERE id = $2
+                "#)
+                .bind(refund_wei_str)
+                .bind(rec.user_id)
+                .bind(DEFAULT_KMARK_BALANCE)
+                .execute(&mut *tx)
+                .await
+                .map_err(translate_sqlx_error)?;
+            }
+        }
+
         tx.commit().await.map_err(translate_sqlx_error)?;
         Ok(rec)
     }
@@ -285,16 +325,89 @@ impl OrderRepository {
         Ok(rec)
     }
 
+    /// Get orders for a user by address with pagination and status filter
+    pub async fn get_user_orders_paged(&self, address: &str, page: i64, limit: i64, status_filter: Option<String>) -> Result<(Vec<Order>, i64), DataAccessError> {
+        if address.trim().is_empty() { return Err(DataAccessError::InvalidArgument("address".into())); }
+        
+        // 1. Count total
+        let mut count_sql = String::from("SELECT COUNT(*) AS total FROM orders o JOIN users u ON u.id = o.user_id WHERE LOWER(u.address) = LOWER($1)");
+        let mut idx = 2;
+        if let Some(st) = &status_filter {
+            match st.as_str() {
+                "open" | "placed" => { count_sql.push_str(&format!(" AND o.status = 'placed'")); }
+                "closed" | "settled" => { count_sql.push_str(&format!(" AND (o.status = 'settled' OR o.status = 'cancelled' OR o.status = 'liquidated')")); }
+                "history" => { /* no filter */ }
+                _ => {}
+            }
+        }
+        
+        let row = sqlx::query(&count_sql)
+            .bind(address)
+            .fetch_one(&self.db_pool)
+            .await
+            .map_err(translate_sqlx_error)?;
+        let total: i64 = row.try_get("total").unwrap_or(0);
+
+        // 2. Fetch data
+        let mut data_sql = String::from(r#"
+            SELECT o.id, o.order_id, o.user_id, o.market_id, 
+                   o.fixture_id,
+                   o.amount::TEXT as amount, o.odds::TEXT as odds,
+                   o.option, o.status, o.version, 
+                   o.created_at, o.updated_at, o.signature, o.onchain_status,
+                   o.order_type, o.limit_odds::TEXT as limit_odds,
+                   o.close_price::TEXT as close_price,
+                   o.close_pnl::TEXT as close_pnl, o.closed_at,
+                   o.leverage, o.margin::TEXT as margin,
+                   o.liquidation_price::TEXT as liquidation_price,
+                   o.liquidated_at, o.liquidation_reason
+            FROM orders o
+            JOIN users u ON u.id = o.user_id
+            WHERE LOWER(u.address) = LOWER($1)
+        "#);
+        
+        if let Some(st) = &status_filter {
+            match st.as_str() {
+                "open" | "placed" => { data_sql.push_str(" AND o.status = 'placed'"); }
+                "closed" | "settled" => { data_sql.push_str(" AND (o.status = 'settled' OR o.status = 'cancelled' OR o.status = 'liquidated')"); }
+                _ => {}
+            }
+        }
+        
+        data_sql.push_str(" ORDER BY o.created_at DESC LIMIT $2 OFFSET $3");
+
+        let offset = (page - 1) * limit;
+        
+        let rows = sqlx::query_as::<_, Order>(&data_sql)
+            .bind(address)
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&self.db_pool)
+            .await
+            .map_err(translate_sqlx_error)?;
+
+        Ok((rows, total))
+    }
+
     /// Get orders for a user by address
     pub async fn get_user_orders_by_address(&self, address: &str) -> Result<Vec<Order>, DataAccessError> {
         if address.trim().is_empty() { return Err(DataAccessError::InvalidArgument("address".into())); }
         let rows = sqlx::query_as::<_, Order>(
             r#"
-            SELECT o.id, o.order_id, o.user_id, o.market_id, o.amount::TEXT as amount, o.odds::TEXT as odds,
-                   o.option, o.status, o.version, o.created_at, o.updated_at, o.signature, o.onchain_status
+            SELECT o.id, o.order_id, o.user_id, o.market_id, 
+                   o.fixture_id,
+                   o.amount::TEXT as amount, o.odds::TEXT as odds,
+                   o.option, o.status, o.version, 
+                   o.created_at, o.updated_at, o.signature, o.onchain_status,
+                   o.order_type, o.limit_odds::TEXT as limit_odds,
+                   o.close_price::TEXT as close_price,
+                   o.close_pnl::TEXT as close_pnl, o.closed_at,
+                   o.leverage, o.margin::TEXT as margin,
+                   o.liquidation_price::TEXT as liquidation_price,
+                   o.liquidated_at, o.liquidation_reason
             FROM orders o
             JOIN users u ON u.id = o.user_id
-            WHERE u.address = $1
+            WHERE LOWER(u.address) = LOWER($1)
             ORDER BY o.created_at DESC
             "#
         )
@@ -487,10 +600,13 @@ pub struct CreateOrderRequest {
     pub order_id: i64,
     pub user_id: i64,
     pub market_id: i64,
+    pub fixture_id: Option<i64>,  // 业务市场ID，用于链上合约
     pub amount: f64,
     pub odds: f64,
     pub option: i16,
     pub signature: String,
+    pub leverage: Option<i16>,    // 杠杆倍数 (1-10)
+    pub margin: Option<f64>,      // 保证金（用户实际投入）
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -500,4 +616,161 @@ pub struct UserStats {
     pub settled: i64,
     pub amount_placed: String,
     pub amount_settled: String,
+}
+
+/// 结算结果
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct SettlementResult {
+    pub order_id: i64,
+    pub is_win: bool,
+    pub close_price: f64,
+    pub close_pnl: f64,
+}
+
+impl OrderRepository {
+    /// 结算单个订单
+    pub async fn settle_order(
+        &self,
+        id: i64,
+        winning_option: i16,
+        audit_detail: serde_json::Value
+    ) -> Result<(Order, SettlementResult), DataAccessError> {
+        if id <= 0 { return Err(DataAccessError::InvalidArgument("id".into())); }
+        
+        let mut tx = self.db_pool.begin().await.map_err(translate_sqlx_error)?;
+        
+        // 1. 获取订单信息
+        let order_row = sqlx::query(r#"
+            SELECT id, order_id, amount::DOUBLE PRECISION as amount, 
+                   odds::DOUBLE PRECISION as odds, option, user_id
+            FROM orders WHERE id = $1 AND status = 'placed'
+        "#)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(translate_sqlx_error)?
+        .ok_or(DataAccessError::ConcurrencyConflict("order not found or not in placed status".into()))?;
+        
+        let amount: f64 = order_row.try_get("amount").unwrap_or(0.0);
+        let odds: f64 = order_row.try_get("odds").unwrap_or(1.0);
+        let option: i16 = order_row.try_get("option").unwrap_or(0);
+        let user_id: i64 = order_row.try_get("user_id").unwrap_or(0);
+        let order_id: i64 = order_row.try_get("order_id").unwrap_or(0);
+        
+        // 2. 计算盈亏
+        let is_draw = winning_option == 2;
+        let is_win = option == winning_option;
+        
+        let (close_price, close_pnl) = if is_draw {
+            (amount, 0.0)  // 平局: 退还本金
+        } else if is_win {
+            let payout = amount * odds;
+            (payout, payout - amount)  // 胜利: 本金 × 赔率
+        } else {
+            (0.0, -amount)  // 失败: 损失全部本金
+        };
+        
+        // 3. 更新订单状态
+        let order = sqlx::query_as::<_, Order>(r#"
+            UPDATE orders
+            SET status = 'settled',
+                version = version + 1,
+                close_price = $2,
+                close_pnl = $3,
+                closed_at = NOW()
+            WHERE id = $1
+            RETURNING id, order_id, user_id, market_id, fixture_id,
+                      amount::TEXT as amount, odds::TEXT as odds,
+                      option, status, version, created_at, updated_at,
+                      signature, onchain_status, order_type, limit_odds::TEXT as limit_odds,
+                      close_price::TEXT as close_price, close_pnl::TEXT as close_pnl, closed_at,
+                      leverage, margin::TEXT as margin, liquidation_price::TEXT as liquidation_price,
+                      liquidated_at, liquidation_reason
+        "#)
+        .bind(id)
+        .bind(close_price)
+        .bind(close_pnl)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(translate_sqlx_error)?;
+        
+        // 4. 如果胜利或平局，更新用户余额
+        if close_price > 0.0 {
+            let balance_add = (close_price * 1e18) as u128;
+            sqlx::query(r#"
+                UPDATE users 
+                SET kmark_balance = COALESCE(kmark_balance, 0) + $2::NUMERIC,
+                    updated_at = NOW()
+                WHERE id = $1
+            "#)
+            .bind(user_id)
+            .bind(balance_add.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(translate_sqlx_error)?;
+        }
+        
+        // 5. 更新累计盈亏
+        let _ = sqlx::query(r#"
+            UPDATE users SET total_pnl = COALESCE(total_pnl, 0) + $2
+            WHERE id = $1
+        "#)
+        .bind(user_id)
+        .bind(close_pnl)
+        .execute(&mut *tx)
+        .await;
+        
+        // 6. 写入审计日志
+        sqlx::query(r#"
+            INSERT INTO order_audits (order_id, action, detail) 
+            VALUES ($1, 'settled', $2::jsonb)
+        "#)
+        .bind(order_id)
+        .bind(audit_detail)
+        .execute(&mut *tx)
+        .await
+        .map_err(translate_sqlx_error)?;
+        
+        tx.commit().await.map_err(translate_sqlx_error)?;
+        
+        Ok((order, SettlementResult {
+            order_id,
+            is_win,
+            close_price,
+            close_pnl,
+        }))
+    }
+    
+    /// 批量结算市场下所有订单
+    pub async fn settle_orders_by_market(
+        &self,
+        market_id: i64,
+        winning_option: i16
+    ) -> Result<Vec<SettlementResult>, DataAccessError> {
+        // 获取所有待结算订单
+        let order_ids: Vec<(i64,)> = sqlx::query_as(r#"
+            SELECT id FROM orders WHERE market_id = $1 AND status = 'placed'
+        "#)
+        .bind(market_id)
+        .fetch_all(&self.db_pool)
+        .await
+        .map_err(translate_sqlx_error)?;
+        
+        let mut results = Vec::new();
+        
+        for (order_id,) in order_ids {
+            match self.settle_order(
+                order_id,
+                winning_option,
+                serde_json::json!({"market_id": market_id, "winning_option": winning_option})
+            ).await {
+                Ok((_, result)) => results.push(result),
+                Err(e) => {
+                    tracing::error!("Failed to settle order {}: {}", order_id, e);
+                }
+            }
+        }
+        
+        Ok(results)
+    }
 }
