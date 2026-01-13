@@ -226,11 +226,14 @@ async fn main() -> std::io::Result<()> {
                     .route("/admin/orders/{id}/settle", web::post().to(routes::admin_orders::settle_order))
                     // Admin users
                     .route("/admin/users", web::get().to(routes::admin_users::list_users))
+                    .route("/admin/users/batch/status", web::put().to(routes::admin_users::batch_update_status))
+                    .route("/admin/users/export", web::get().to(routes::admin_users::export_users_csv))
                     .route("/admin/users/{id}", web::get().to(routes::admin_users::get_user_detail))
                     .route("/admin/users/{id}/status", web::put().to(routes::admin_users::update_user_status))
                     .route("/admin/users/{id}/blacklist", web::post().to(routes::admin_users::set_blacklist))
                     .route("/admin/users/{id}/whitelist", web::post().to(routes::admin_users::set_whitelist))
                     .route("/admin/users/{id}/stats", web::get().to(routes::admin_users::get_user_stats))
+                    .route("/admin/users/{id}/orders", web::get().to(routes::admin_users::get_user_orders))
                     // Admin dashboard
                     .route("/admin/dashboard/stats", web::get().to(routes::admin_dashboard::get_stats))
                     .route("/admin/dashboard/pending-orders", web::get().to(routes::admin_dashboard::get_pending_orders))

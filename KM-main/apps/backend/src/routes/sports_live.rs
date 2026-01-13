@@ -590,6 +590,7 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
 
     match row {
         Ok(Some(r)) => {
+            let internal_id: i64 = r.try_get("id").unwrap_or(0);
             let market_id: i64 = r.try_get("market_id").unwrap_or(0);
             let home_score: i32 = r.try_get("home_score").unwrap_or(0);
             let away_score: i32 = r.try_get("away_score").unwrap_or(0);
@@ -624,6 +625,7 @@ pub async fn view(state: web::Data<AppState>, query: web::Query<std::collections
 
             HttpResponse::Ok().json(serde_json::json!({
                 "ok": true,
+                "id": internal_id,
                 "fixture_id": market_id.to_string(),
                 "market_id": market_id.to_string(),
                 "title": title,
@@ -965,7 +967,7 @@ pub async fn post_finish(state: web::Data<AppState>, body: web::Json<FinishBody>
 }
 
 #[derive(Deserialize)]
-pub struct SimStartBody { pub fixture_id: String, pub duration_secs: Option<i64>, pub tick_ms: Option<i64>, pub step_min: Option<i64>, pub step_max: Option<i64> }
+pub struct SimStartBody { pub fixture_id: String, pub duration_secs: Option<i64>, pub tick_ms: Option<i64>, pub step_min: Option<i64>, pub step_max: Option<i64>, pub jitter: Option<f64> }
 
 pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>) -> HttpResponse {
     let fid = {
@@ -979,6 +981,7 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
     let tick_ms = body.tick_ms.unwrap_or(1000).max(200);
     let step_min = body.step_min.unwrap_or(2).max(1);
     let step_max = body.step_max.unwrap_or(5).max(step_min);
+    let jitter_limit = body.jitter.unwrap_or(0.06).max(0.0);
     let started_at = Utc::now();
     let ends_at = started_at + chrono::Duration::seconds(duration);
     // Ensure market exists for this fixture_id; if not, create a minimal record for simulation
@@ -1061,8 +1064,8 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
         let mut as_: i64 = 0;
         // 进入循环前首帧随机化赔率，避免初始为 0
         {
-            let jitter_home: f64 = rand::thread_rng().gen_range(-0.06..0.06);
-            let jitter_away: f64 = rand::thread_rng().gen_range(-0.06..0.06);
+            let jitter_home: f64 = rand::thread_rng().gen_range(-jitter_limit..jitter_limit);
+            let jitter_away: f64 = rand::thread_rng().gen_range(-jitter_limit..jitter_limit);
             let base_home = (1.9 + jitter_home).clamp(1.1, 10.0);
             let base_away = (1.9 + jitter_away).clamp(1.1, 10.0);
             last_home = base_home;
@@ -1087,8 +1090,8 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
                 if last_home > 0.0 { o_home = ema_alpha * o_home + (1.0 - ema_alpha) * last_home; }
                 if last_away > 0.0 { o_away = ema_alpha * o_away + (1.0 - ema_alpha) * last_away; }
                 // 引入小幅随机扰动后再裁剪
-                let jitter_home: f64 = rand::thread_rng().gen_range(-0.06..0.06);
-                let jitter_away: f64 = rand::thread_rng().gen_range(-0.06..0.06);
+                let jitter_home: f64 = rand::thread_rng().gen_range(-jitter_limit..jitter_limit);
+                let jitter_away: f64 = rand::thread_rng().gen_range(-jitter_limit..jitter_limit);
                 o_home = (o_home + jitter_home).clamp(1.1, 10.0);
                 o_away = (o_away + jitter_away).clamp(1.1, 10.0);
                 last_home = o_home;
