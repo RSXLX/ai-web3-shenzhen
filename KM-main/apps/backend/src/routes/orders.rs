@@ -1153,7 +1153,7 @@ pub async fn execute_cash_out(
     // 更新订单
     sqlx::query(r#"
         UPDATE orders
-        SET status = 'cancelled',
+        SET status = 'settled',
             version = version + 1,
             close_price = $2,
             close_pnl = $3,
