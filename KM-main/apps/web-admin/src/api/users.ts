@@ -42,3 +42,77 @@ export function getUserStats(id: number) {
     win_rate: number
   }>(`/admin/users/${id}/stats`)
 }
+
+// ============================================
+// 批量操作 API
+// ============================================
+
+interface BatchUpdateStatusResponse {
+  total: number
+  updated: number
+  failed: number
+  errors: string[]
+}
+
+export function batchUpdateStatus(userIds: number[], status: string) {
+  return put<BatchUpdateStatusResponse>('/admin/users/batch/status', {
+    user_ids: userIds,
+    status
+  })
+}
+
+// ============================================
+// 用户订单历史 API
+// ============================================
+
+interface UserOrder {
+  id: number
+  order_id: number
+  market_id: number
+  market_title: string | null
+  amount: string
+  odds: string
+  option: number
+  status: string
+  order_type: string | null
+  leverage: number | null
+  close_pnl: string | null
+  created_at: string
+  updated_at: string
+}
+
+interface UserOrdersQuery {
+  page?: number
+  limit?: number
+  status?: string
+}
+
+export function getUserOrders(userId: number, query: UserOrdersQuery = {}) {
+  return get<PaginatedData<UserOrder>>(`/admin/users/${userId}/orders`, { params: query })
+}
+
+// ============================================
+// 导出用户 CSV
+// ============================================
+
+export function exportUsersCSV(query: UsersQuery = {}) {
+  const params: any = { ...query }
+  if (query.search) {
+    params.q = query.search
+    delete params.search
+  }
+  
+  // 构建 URL
+  const baseUrl = import.meta.env.VITE_API_BASE || '/api/v1'
+  const searchParams = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) {
+      searchParams.append(key, String(value))
+    }
+  })
+  
+  const url = `${baseUrl}/admin/users/export${searchParams.toString() ? '?' + searchParams.toString() : ''}`
+  
+  // 直接打开下载链接
+  window.open(url, '_blank')
+}
