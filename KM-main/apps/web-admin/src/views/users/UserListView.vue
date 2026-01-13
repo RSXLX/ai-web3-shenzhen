@@ -23,9 +23,40 @@
       </el-form>
     </el-card>
 
+    <!-- 批量操作栏 -->
+    <el-card v-if="selectedUsers.length > 0" class="batch-card">
+      <div class="batch-actions">
+        <span class="selected-count">已选择 {{ selectedUsers.length }} 个用户</span>
+        <el-button type="danger" size="small" @click="handleBatchDisable" :loading="batchLoading">
+          批量禁用
+        </el-button>
+        <el-button type="success" size="small" @click="handleBatchEnable" :loading="batchLoading">
+          批量启用
+        </el-button>
+        <el-button size="small" @click="clearSelection">取消选择</el-button>
+      </div>
+    </el-card>
+
+    <!-- 工具栏 -->
+    <el-card class="toolbar-card">
+      <div class="toolbar">
+        <el-button type="primary" plain @click="handleExport" :loading="exportLoading">
+          <el-icon><Download /></el-icon>
+          导出 CSV
+        </el-button>
+      </div>
+    </el-card>
+
     <!-- 数据表格 -->
     <el-card class="table-card">
-      <el-table :data="users" v-loading="loading" stripe>
+      <el-table 
+        :data="users" 
+        v-loading="loading" 
+        stripe 
+        @selection-change="handleSelectionChange"
+        ref="tableRef"
+      >
+        <el-table-column type="selection" width="55" />
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column prop="address" label="钱包地址" min-width="200">
           <template #default="{ row }">
@@ -46,8 +77,8 @@
         </el-table-column>
         <el-table-column label="标记" width="120">
           <template #default="{ row }">
-            <el-tag v-if="row.is_blacklisted" type="danger" size="small">黑名单</el-tag>
-            <el-tag v-if="row.is_whitelisted" type="success" size="small">白名单</el-tag>
+            <el-tag v-if="row.blacklisted" type="danger" size="small">黑名单</el-tag>
+            <el-tag v-if="row.whitelisted" type="success" size="small">白名单</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="created_at" label="注册时间" width="180">
@@ -85,12 +116,17 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getUsers, updateUserStatus } from '@/api/users'
+import { Download } from '@element-plus/icons-vue'
+import { getUsers, updateUserStatus, batchUpdateStatus, exportUsersCSV } from '@/api/users'
 import type { User } from '@/types/user'
 
 const router = useRouter()
 const loading = ref(false)
+const batchLoading = ref(false)
+const exportLoading = ref(false)
 const users = ref<User[]>([])
+const selectedUsers = ref<User[]>([])
+const tableRef = ref()
 
 const searchForm = reactive({
   search: '',
@@ -163,6 +199,86 @@ const toggleStatus = async (user: User) => {
   }
 }
 
+// 选择处理
+const handleSelectionChange = (selection: User[]) => {
+  selectedUsers.value = selection
+}
+
+const clearSelection = () => {
+  tableRef.value?.clearSelection()
+  selectedUsers.value = []
+}
+
+// 批量禁用
+const handleBatchDisable = async () => {
+  if (selectedUsers.value.length === 0) return
+  
+  try {
+    await ElMessageBox.confirm(
+      `确定要禁用选中的 ${selectedUsers.value.length} 个用户吗？`,
+      '批量禁用',
+      { type: 'warning' }
+    )
+    
+    batchLoading.value = true
+    const userIds = selectedUsers.value.map(u => u.id)
+    const res = await batchUpdateStatus(userIds, 'disabled')
+    
+    if (res.data) {
+      ElMessage.success(`成功禁用 ${res.data.updated} 个用户`)
+      clearSelection()
+      loadUsers()
+    }
+  } catch (e) {
+    // 用户取消
+  } finally {
+    batchLoading.value = false
+  }
+}
+
+// 批量启用
+const handleBatchEnable = async () => {
+  if (selectedUsers.value.length === 0) return
+  
+  try {
+    await ElMessageBox.confirm(
+      `确定要启用选中的 ${selectedUsers.value.length} 个用户吗？`,
+      '批量启用',
+      { type: 'warning' }
+    )
+    
+    batchLoading.value = true
+    const userIds = selectedUsers.value.map(u => u.id)
+    const res = await batchUpdateStatus(userIds, 'active')
+    
+    if (res.data) {
+      ElMessage.success(`成功启用 ${res.data.updated} 个用户`)
+      clearSelection()
+      loadUsers()
+    }
+  } catch (e) {
+    // 用户取消
+  } finally {
+    batchLoading.value = false
+  }
+}
+
+// 导出 CSV
+const handleExport = () => {
+  exportLoading.value = true
+  try {
+    exportUsersCSV({
+      search: searchForm.search || undefined,
+      status: searchForm.status || undefined,
+    })
+    ElMessage.success('导出已开始，请检查下载')
+  } finally {
+    setTimeout(() => {
+      exportLoading.value = false
+    }, 1000)
+  }
+}
+
 onMounted(() => {
   loadUsers()
 })
@@ -181,6 +297,32 @@ onMounted(() => {
 
 .search-card {
   margin-bottom: 20px;
+}
+
+.batch-card {
+  margin-bottom: 20px;
+  background: #fef0f0;
+  border-color: #fab6b6;
+}
+
+.batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.selected-count {
+  font-weight: 600;
+  color: #f56c6c;
+}
+
+.toolbar-card {
+  margin-bottom: 20px;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .table-card {
