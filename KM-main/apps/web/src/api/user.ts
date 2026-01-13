@@ -209,3 +209,34 @@ export async function getStats(address: string, token?: string): Promise<UserSta
     win_rate: 0,
   };
 }
+
+/**
+ * 获取用户余额
+ */
+export async function getBalance(address: string, token?: string): Promise<string> {
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE}/users/${address}/balance`, {
+    headers,
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.message || '获取余额失败');
+  }
+
+  const result = await response.json();
+  return result.data?.balance || '0';
+}
+
+export interface UserOrdersResponse {
+  orders: UserOrder[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+

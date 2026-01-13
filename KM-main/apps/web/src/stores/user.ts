@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { connectMetaMask, signMessage, getChainId, formatAddress, onAccountsChanged } from '../utils/wallet';
 import { getNonce, verify, logout as apiLogout } from '../api/auth';
-import { getProfile, getStats, getOrders, uploadAvatar, type UserProfile, type UserStats, type UserOrder } from '../api/user';
+import { getProfile, getStats, getOrders, uploadAvatar, getBalance, type UserProfile, type UserStats, type UserOrder } from '../api/user';
 
 export const useUserStore = defineStore('user', () => {
   // 状态
@@ -14,6 +14,7 @@ export const useUserStore = defineStore('user', () => {
   const ordersTotal = ref(0);
   const ordersPage = ref(1);
   const ordersPageSize = ref(20);
+  const balance = ref<string>('0');
   const isLoading = ref(false);
   const error = ref<string>('');
 
@@ -156,6 +157,17 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
+  // 获取用户余额
+  async function fetchBalance() {
+    if (!walletAddress.value) return;
+
+    try {
+      balance.value = await getBalance(walletAddress.value, token.value);
+    } catch (e: any) {
+      console.error('获取用户余额失败:', e);
+    }
+  }
+
   // 获取用户订单
   // 获取用户订单
   async function fetchOrders(page: number = 1, pageSize: number = 20, status?: string) {
@@ -220,6 +232,7 @@ export const useUserStore = defineStore('user', () => {
     ordersTotal,
     ordersPage,
     ordersPageSize,
+    balance,
     isLoading,
     error,
     
@@ -235,6 +248,7 @@ export const useUserStore = defineStore('user', () => {
     connectAndLogin,
     fetchProfile,
     fetchStats,
+    fetchBalance,
     fetchOrders,
     uploadUserAvatar,
     logout,

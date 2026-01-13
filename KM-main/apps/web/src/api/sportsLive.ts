@@ -12,6 +12,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 /** 实时视图响应 */
 export interface LiveViewResponse {
   ok: boolean;
+  id?: number;
   fixture_id: string;
   market_id: string;
   title: string;
