@@ -13,7 +13,10 @@ def start_simulation():
     payload = {
         "fixture_id": str(fixture_id),
         "duration_secs": 3600,
-        "tick_ms": 2000
+        "tick_ms": 2000,
+        "step_min": 1,
+        "step_max": 1,
+        "jitter": 1.0
     }
     
     headers = {
@@ -40,5 +43,6 @@ def start_simulation():
     except Exception as e:
         print(f"❌ An error occurred: {e}")
 
+# Detailed investigation in progress for LIMIT_ODDS_TOO_FAR
 if __name__ == "__main__":
     start_simulation()
