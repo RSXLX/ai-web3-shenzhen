@@ -47,6 +47,11 @@ const routes = [
     path: '/profile',
     name: 'Profile',
     component: () => import('../views/ProfileView.vue')
+  },
+  {
+    path: '/rewards',
+    name: 'Rewards',
+    component: () => import('../views/RewardsView.vue')
   }
 ];
 
