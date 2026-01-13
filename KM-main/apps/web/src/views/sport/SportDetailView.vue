@@ -280,16 +280,19 @@
               class="bet-input" 
               :placeholder="t('common.enterAmount')"
               :disabled="isBetting"
-              :max="kmarkBalance"
+              :class="{ 'input-error': betAmount * leverage > kmarkBalance }"
             />
-            <div v-if="betAmount > kmarkBalance" class="amount-warning">
-              ⚠️ 超过可用余额
+            <div v-if="betAmount * leverage > kmarkBalance" class="amount-warning">
+              ⚠️ 超过可用余额 (实际投入: {{ (betAmount * leverage).toFixed(2) }} KMARK)
             </div>
           </div>
 
           <div class="leverage-section">
             <label class="input-label">{{ t('common.leverage') }}: {{ leverage }}x</label>
             <input v-model="leverage" type="range" min="1" max="10" step="0.5" class="leverage-slider" :disabled="isBetting" />
+            <div v-if="leverage >= 5" class="leverage-warning">
+              ⚠️ 高杠杆交易风险较大，请谨慎操作
+            </div>
             <div class="leverage-marks">
               <span>1x</span>
               <span>5x</span>
@@ -334,7 +337,6 @@
               </span>
               <span v-else>{{ orderType === 'limit' ? '提交限价单' : t('common.confirmBet') }}</span>
             </button>
-            <button class="btn-close" @click="closePosition" :disabled="isBetting">{{ t('common.closePosition') }}</button>
           </div>
         </template>
       </div>
@@ -749,6 +751,15 @@
     </div>
   </div>
 
+  <!-- 平仓确认弹窗 -->
+  <CashOutDialog
+    :visible="showCashOutDialog"
+    :quote="cashOutDialogQuote"
+    :orderInfo="cashOutDialogOrder"
+    @close="closeCashOutDialog"
+    @confirm="confirmCashOut"
+  />
+
 </template>
 
 <script setup lang="ts">
@@ -757,6 +768,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import * as echarts from 'echarts';
+import CashOutDialog from '../../components/CashOutDialog.vue';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -836,6 +848,9 @@ const isMatchPre = computed(() =>
   matchData.value.status === 'upcoming' || 
   matchData.value.status === 'pre'
 );
+
+// 内部市场 ID (DB Primary Key)
+const internalMarketId = ref<number>(0);
 
 // 下注进度步骤
 const bettingStep = ref(0);  // 0=未开始, 1=获取签名, 2=钱包签名, 3=提交订单, 4=完成
@@ -920,6 +935,21 @@ async function handleCancelLimitOrder(orderId: number) {
     return;
   }
   
+  // 添加二次确认
+  try {
+    await ElMessageBox.confirm(
+      '确定要取消这笔挂单吗？取消后冻结金额将退还到您的账户。',
+      '取消挂单确认',
+      {
+        confirmButtonText: '确认取消',
+        cancelButtonText: '保留挂单',
+        type: 'warning',
+      }
+    );
+  } catch {
+    return; // 用户点击取消
+  }
+  
   cancellingOrderId.value = orderId;
   
   try {
@@ -931,7 +961,7 @@ async function handleCancelLimitOrder(orderId: number) {
     const result = await response.json();
     
     if (result.success) {
-      ElMessage.success('限价单已取消');
+      ElMessage.success('限价单已取消，冻结金额已退还');
       // 刷新订单列表
       await fetchUserOrders(realMarketId.value);
       // 刷新余额（退款已到账）
@@ -988,7 +1018,13 @@ async function handleCancelOrder(order: { id: number; amount: number; type: stri
   }
 }
 
-// 平仓指定订单（带对话框）
+// 平仓弹窗状态
+const showCashOutDialog = ref(false);
+const cashOutDialogQuote = ref<CashOutQuote | null>(null);
+const cashOutDialogOrder = ref<{ id: number; type: string; amount: number }>({ id: 0, type: '', amount: 0 });
+const cashOutDialogRef = ref<InstanceType<typeof CashOutDialog> | null>(null);
+
+// 平仓指定订单（使用新组件）
 async function handleCashOutOrder(order: { id: number; amount: number; type: string; leverage: number }) {
   if (!userStore.walletAddress) {
     ElMessage.warning('请先连接钱包');
@@ -1000,56 +1036,53 @@ async function handleCashOutOrder(order: { id: number; amount: number; type: str
     ElMessage.info('正在获取平仓报价...');
     const quote = await getCashOutQuote(order.id, userStore.walletAddress);
 
-    // 2. 构建确认对话框内容
-    const profitClass = quote.profit >= 0 ? 'color: #22c55e' : 'color: #ef4444';
-    const profitSign = quote.profit >= 0 ? '+' : '';
+    // 2. 设置弹窗数据并打开
+    cashOutDialogQuote.value = quote;
+    cashOutDialogOrder.value = {
+      id: order.id,
+      type: order.type,
+      amount: order.amount,
+    };
+    showCashOutDialog.value = true;
 
-    const confirmHtml = `
-      <div style="text-align: left; line-height: 1.8;">
-        <div><strong>订单信息</strong></div>
-        <div>• 下注选项: ${order.type}</div>
-        <div>• 下注金额: ${order.amount} KMARK</div>
-        <div>• 杠杆: ${quote.leverage}x</div>
-        <div>• 保证金: ${quote.margin.toFixed(2)} KMARK</div>
-        <hr style="margin: 10px 0; border-color: #333;">
-        <div><strong>平仓报价</strong></div>
-        <div>• 入场赔率: @ ${quote.entry_odds.toFixed(4)}</div>
-        <div>• 当前赔率: @ ${quote.current_odds.toFixed(4)}</div>
-        <div style="${profitClass}"><strong>• 平仓可得: ${quote.cash_out_value.toFixed(2)} KMARK</strong></div>
-        <div style="${profitClass}">• 盈亏: ${profitSign}${quote.profit.toFixed(2)} KMARK (${profitSign}${(quote.profit_rate * 100).toFixed(1)}%)</div>
-        <div>• 手续费: ${quote.fee_amount.toFixed(2)} KMARK (${(quote.fee_rate * 100)}%)</div>
-      </div>
-    `;
+  } catch (error: any) {
+    console.error('获取平仓报价失败:', error);
+    ElMessage.error(`获取报价失败: ${error.message || '未知错误'}`);
+  }
+}
 
-    // 3. 等待用户确认
-    await ElMessageBox.confirm(confirmHtml, '确认平仓', {
-      dangerouslyUseHTMLString: true,
-      confirmButtonText: '确认平仓',
-      cancelButtonText: '取消',
-      type: 'warning',
-    });
+// 关闭平仓弹窗
+function closeCashOutDialog() {
+  showCashOutDialog.value = false;
+  cashOutDialogRef.value?.resetSubmitting();
+}
 
-    // 4. 执行平仓
+// 确认平仓
+async function confirmCashOut(slippageBps: number) {
+  if (!cashOutDialogQuote.value || !userStore.walletAddress) return;
+
+  try {
     ElMessage.info('正在执行平仓...');
     const result = await executeCashOut(
-      order.id,
+      cashOutDialogOrder.value.id,
       userStore.walletAddress,
-      quote.cash_out_value,
-      100, // 默认1%滑点
+      cashOutDialogQuote.value.cash_out_value,
+      slippageBps,
       userStore.token || undefined
     );
 
     const resultProfitSign = result.profit >= 0 ? '+' : '';
     ElMessage.success(`平仓成功！获得 ${result.cash_out_value.toFixed(2)} KMARK (${resultProfitSign}${result.profit.toFixed(2)})`);
 
-    // 5. 刷新数据
+    // 刷新数据
     await fetchUserOrders(realMarketId.value);
     await fetchKmarkBalance();
 
   } catch (error: any) {
-    if (error === 'cancel') return;
     console.error('平仓失败:', error);
     ElMessage.error(`平仓失败: ${error.message || '未知错误'}`);
+  } finally {
+    closeCashOutDialog();
   }
 }
 
@@ -1062,18 +1095,22 @@ async function fetchUserOrders(marketId: string) {
     const result = await response.json();
     
     if (result.success && result.data) {
+      // API 返回结构是 { success: true, data: { orders: [], ... } }
+      const allOrders = result.data.orders || [];
+
       console.log('[fetchUserOrders] marketId参数:', marketId);
-      console.log('[fetchUserOrders] 所有订单:', result.data.map((o: any) => ({
+      console.log('[fetchUserOrders] 所有订单:', allOrders.map((o: any) => ({
         id: o.id,
         market_id: o.market_id,
         fixture_id: o.fixture_id,
         api_match_id: o.api_match_id
       })));
       
-      // 过滤当前比赛的订单 (使用 fixture_id 匹配业务ID)
-      const orders = result.data.filter((o: any) => 
+      // 过滤当前比赛的订单 (使用 fixture_id 匹配业务ID，或 market_id 匹配内部ID)
+      const orders = allOrders.filter((o: any) => 
         String(o.fixture_id) === marketId || 
         String(o.market_id) === marketId || 
+        (internalMarketId.value > 0 && String(o.market_id) === String(internalMarketId.value)) ||
         String(o.api_match_id) === marketId
       );
       
@@ -1355,6 +1392,11 @@ async function initLiveData(marketId: string) {
     
     // 2. 保存真实的 market_id (去除前导零，确保与后端一致)
     realMarketId.value = String(parseInt(liveView.market_id, 10));
+    // 保存内部 ID (如果后端返回了 id)
+    if (liveView.id) {
+      internalMarketId.value = liveView.id;
+      console.log('Internal Market ID set to:', internalMarketId.value);
+    }
     homeTeamId.value = liveView.homeTeamId || null;
     awayTeamId.value = liveView.awayTeamId || null;
     
@@ -1641,84 +1683,6 @@ const confirmBet = async () => {
   } finally {
     isBetting.value = false;
     bettingStep.value = 0;
-  }
-};
-
-// 平仓
-const cashOutQuote = ref<CashOutQuote | null>(null);
-const cashOutSlippage = ref(100); // 默认1% 滑点
-
-const closePosition = async () => {
-  if (!userStore.walletAddress) {
-    ElMessage.warning('请先连接钱包');
-    return;
-  }
-
-  // 获取当前选中的订单（最新的 placed 订单）
-  const placedOrder = userOrders.value.find(o => o.status === 'placed');
-  if (!placedOrder) {
-    ElMessage.warning('没有可平仓的订单');
-    return;
-  }
-
-  try {
-    // 1. 获取平仓报价
-    ElMessage.info('正在获取平仓报价...');
-    const quote = await getCashOutQuote(placedOrder.id, userStore.walletAddress);
-    cashOutQuote.value = quote;
-
-    // 2. 构建确认对话框内容
-    const profitClass = quote.profit >= 0 ? 'color: #22c55e' : 'color: #ef4444';
-    const profitSign = quote.profit >= 0 ? '+' : '';
-
-    const confirmHtml = `
-      <div style="text-align: left; line-height: 1.8;">
-        <div><strong>订单信息</strong></div>
-        <div>• 下注选项: ${placedOrder.type}</div>
-        <div>• 下注金额: ${placedOrder.amount} KMARK</div>
-        <div>• 杠杆: ${quote.leverage}x</div>
-        <div>• 保证金: ${quote.margin.toFixed(2)} KMARK</div>
-        <hr style="margin: 10px 0; border-color: #333;">
-        <div><strong>平仓报价</strong></div>
-        <div>• 入场赔率: @ ${quote.entry_odds.toFixed(4)}</div>
-        <div>• 当前赔率: @ ${quote.current_odds.toFixed(4)}</div>
-        <div style="${profitClass}"><strong>• 平仓可得: ${quote.cash_out_value.toFixed(2)} KMARK</strong></div>
-        <div style="${profitClass}">• 盈亏: ${profitSign}${quote.profit.toFixed(2)} KMARK (${profitSign}${(quote.profit_rate * 100).toFixed(1)}%)</div>
-        <div>• 手续费: ${quote.fee_amount.toFixed(2)} KMARK (${(quote.fee_rate * 100)}%)</div>
-        <hr style="margin: 10px 0; border-color: #333;">
-        <div style="font-size: 12px; color: #888;">滑点容忍度: ${(cashOutSlippage.value / 100).toFixed(1)}% | 报价有效期: 5秒</div>
-      </div>
-    `;
-
-    // 3. 等待用户确认
-    await ElMessageBox.confirm(confirmHtml, '确认平仓', {
-      dangerouslyUseHTMLString: true,
-      confirmButtonText: '确认平仓',
-      cancelButtonText: '取消',
-      type: 'warning',
-    });
-
-    // 4. 执行平仓
-    ElMessage.info('正在执行平仓...');
-    const result = await executeCashOut(
-      placedOrder.id,
-      userStore.walletAddress,
-      quote.cash_out_value,
-      cashOutSlippage.value,
-      userStore.token || undefined
-    );
-
-    const resultProfitSign = result.profit >= 0 ? '+' : '';
-    ElMessage.success(`平仓成功！获得 ${result.cash_out_value.toFixed(2)} KMARK (${resultProfitSign}${result.profit.toFixed(2)})`);
-
-    // 5. 刷新数据
-    await fetchUserOrders(realMarketId.value);
-    await fetchKmarkBalance();
-
-  } catch (error: any) {
-    if (error === 'cancel') return; // 用户取消
-    console.error('平仓失败:', error);
-    ElMessage.error(`平仓失败: ${error.message || '未知错误'}`);
   }
 };
 
@@ -2524,6 +2488,23 @@ onMounted(() => {
   color: #f97316;
 }
 
+/* 杠杆风险警告 */
+.leverage-warning {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 0.25rem;
+  font-size: 0.85rem;
+  color: #f87171;
+}
+
+/* 输入错误状态 */
+.bet-input.input-error {
+  border-color: #ef4444;
+  background-color: rgba(239, 68, 68, 0.05);
+}
+
 .bet-amount-section,
 .leverage-section {
   margin-bottom: 1.5rem;
@@ -2632,15 +2613,7 @@ onMounted(() => {
   transform: translateY(-2px);
 }
 
-.btn-close {
-  background-color: #ef4444;
-  color: white;
-}
 
-.btn-close:hover {
-  background-color: #dc2626;
-  transform: translateY(-2px);
-}
 
 /* 图表容器 */
 .chart-container {

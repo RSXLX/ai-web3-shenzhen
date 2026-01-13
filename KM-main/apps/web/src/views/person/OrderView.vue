@@ -85,24 +85,48 @@
         <button 
           class="order-tab" 
           :class="{ active: currentTab === 'open' }" 
-          @click="currentTab = 'open'"
+          @click="switchTab('open')"
         >
           {{ t('order.openPositions') }} ({{ openOrders.length }})
         </button>
         <button 
           class="order-tab" 
           :class="{ active: currentTab === 'closed' }" 
-          @click="currentTab = 'closed'"
+          @click="switchTab('closed')"
         >
           {{ t('order.closedOrders') }} ({{ closedOrders.length }})
         </button>
         <button 
           class="order-tab" 
           :class="{ active: currentTab === 'history' }" 
-          @click="currentTab = 'history'"
+          @click="switchTab('history')"
         >
           {{ t('order.tradeHistory') }} ({{ allOrders.length }})
         </button>
+      </div>
+
+      <!-- 筛选栏 -->
+      <div class="filter-bar">
+        <div class="filter-item">
+          <label>{{ t('order.status') || '状态' }}:</label>
+          <el-select 
+            v-model="filterStatus" 
+            :placeholder="t('common.all') || '全部'" 
+            clearable 
+            size="small"
+            @change="handleFilterChange"
+          >
+            <el-option :label="t('common.all') || '全部'" value="" />
+            <el-option :label="t('order.placed') || '持仓中'" value="placed" />
+            <el-option :label="t('order.settled') || '已结算'" value="settled" />
+            <el-option :label="t('order.cancelled') || '已取消'" value="cancelled" />
+            <el-option :label="t('order.liquidated') || '已强平'" value="liquidated" />
+          </el-select>
+        </div>
+        <div class="filter-info">
+          <span v-if="isLoading" class="loading-text">加载中...</span>
+          <span v-else>共 {{ userStore.ordersTotal }} 条记录</span>
+        </div>
       </div>
 
       <!-- 订单列表 -->
@@ -322,9 +346,11 @@ async function loadData() {
   
   isLoading.value = true;
   try {
+    // 使用 filterStatus 作为筛选条件
+    const status = filterStatus.value || undefined;
     await Promise.all([
       userStore.fetchStats(),
-      userStore.fetchOrders(userStore.ordersPage, userStore.ordersPageSize, currentTab.value)
+      userStore.fetchOrders(userStore.ordersPage, userStore.ordersPageSize, status)
     ]);
   } finally {
     isLoading.value = false;
@@ -341,14 +367,35 @@ const handleCurrentChange = (val: number) => {
   loadData();
 };
 
-// 监听标签切换
-watch(currentTab, () => {
-  userStore.ordersPage = 1; // 重置页码
-  loadData();
-});
+// 筛选状态
+const filterStatus = ref('');
 
-// 导入领取订单 API
-import { claimOrder } from '../../api/orders';
+// 切换标签
+function switchTab(tab: string) {
+  currentTab.value = tab;
+  // 根据标签设置默认筛选
+  if (tab === 'open') {
+    filterStatus.value = 'placed';
+  } else if (tab === 'closed') {
+    filterStatus.value = 'settled';
+  } else {
+    filterStatus.value = '';
+  }
+  userStore.ordersPage = 1;
+  loadData();
+}
+
+// 筛选变化处理
+function handleFilterChange() {
+  userStore.ordersPage = 1;
+  loadData();
+}
+
+// 监听标签切换已由 switchTab 函数处理
+
+// 导入平仓 API
+import { claimOrder, getCashOutQuote, executeCashOut } from '../../api/orders';
+import { ElMessage, ElMessageBox } from 'element-plus';
 
 // 领取奖励状态
 const claimingOrderId = ref<number | null>(null);
@@ -356,7 +403,7 @@ const claimingOrderId = ref<number | null>(null);
 // 领取奖励
 async function handleClaimReward(orderId: number) {
   if (!userStore.walletAddress) {
-    alert('请先连接钱包');
+    ElMessage.warning('请先连接钱包');
     return;
   }
 
@@ -364,21 +411,93 @@ async function handleClaimReward(orderId: number) {
   
   try {
     const result = await claimOrder(orderId, userStore.walletAddress, userStore.token || undefined);
-    alert(`领取请求已提交！Claim ID: ${result.claimId}\n${result.message}`);
+    ElMessage.success(`领取请求已提交！${result.estimatedTime ? `预计${result.estimatedTime}到账` : ''}`);
     
     // 刷新订单列表
     await userStore.fetchOrders();
   } catch (error: any) {
-    alert(`领取失败: ${error.message}`);
+    ElMessage.error(`领取失败: ${error.message}`);
   } finally {
     claimingOrderId.value = null;
   }
 }
 
-// 关闭订单（暂时只显示提示）
-const closeOrder = (orderId: number) => {
-  alert('平仓功能开发中');
-  console.log('Close order:', orderId);
+// 平仓状态
+const closingOrderId = ref<number | null>(null);
+
+// 关闭订单 (平仓)
+const closeOrder = async (orderId: number) => {
+  if (!userStore.walletAddress) {
+    ElMessage.warning('请先连接钱包');
+    return;
+  }
+
+  // 查找订单信息
+  const order = allOrdersData.value.find(o => o.id === orderId);
+  if (!order) {
+    ElMessage.error('订单不存在');
+    return;
+  }
+
+  try {
+    // 1. 获取平仓报价
+    ElMessage.info('正在获取平仓报价...');
+    const quote = await getCashOutQuote(orderId, userStore.walletAddress);
+
+    // 2. 构建确认对话框内容
+    const profitClass = quote.profit >= 0 ? 'color: #22c55e' : 'color: #ef4444';
+    const profitSign = quote.profit >= 0 ? '+' : '';
+
+    const confirmHtml = `
+      <div style="text-align: left; line-height: 1.8;">
+        <div><strong>订单信息</strong></div>
+        <div>• 订单ID: ${orderId}</div>
+        <div>• 下注金额: ${order.amount} KMARK</div>
+        <div>• 杠杆: ${quote.leverage}x</div>
+        <div>• 保证金: ${quote.margin.toFixed(2)} KMARK</div>
+        <hr style="margin: 10px 0; border-color: #333;">
+        <div><strong>平仓报价</strong></div>
+        <div>• 入场赔率: @ ${quote.entry_odds.toFixed(4)}</div>
+        <div>• 当前赔率: @ ${quote.current_odds.toFixed(4)}</div>
+        <div style="${profitClass}"><strong>• 平仓可得: ${quote.cash_out_value.toFixed(2)} KMARK</strong></div>
+        <div style="${profitClass}">• 盈亏: ${profitSign}${quote.profit.toFixed(2)} KMARK (${profitSign}${(quote.profit_rate * 100).toFixed(1)}%)</div>
+        <div>• 手续费: ${quote.fee_amount.toFixed(2)} KMARK (${(quote.fee_rate * 100)}%)</div>
+      </div>
+    `;
+
+    // 3. 等待用户确认
+    await ElMessageBox.confirm(confirmHtml, '确认平仓', {
+      dangerouslyUseHTMLString: true,
+      confirmButtonText: '确认平仓',
+      cancelButtonText: '取消',
+      type: 'warning',
+    });
+
+    // 4. 执行平仓
+    closingOrderId.value = orderId;
+    ElMessage.info('正在执行平仓...');
+    const result = await executeCashOut(
+      orderId,
+      userStore.walletAddress,
+      quote.cash_out_value,
+      100, // 默认1%滑点
+      userStore.token || undefined
+    );
+
+    const resultProfitSign = result.profit >= 0 ? '+' : '';
+    ElMessage.success(`平仓成功！获得 ${result.cash_out_value.toFixed(2)} KMARK (${resultProfitSign}${result.profit.toFixed(2)})`);
+
+    // 5. 刷新数据
+    await userStore.fetchOrders();
+    await userStore.fetchStats();
+
+  } catch (error: any) {
+    if (error === 'cancel') return; // 用户取消
+    console.error('平仓失败:', error);
+    ElMessage.error(`平仓失败: ${error.message || '未知错误'}`);
+  } finally {
+    closingOrderId.value = null;
+  }
 };
 
 // 获取状态文本
@@ -661,6 +780,38 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
 .order-tab.active {
   color: #f97316;
   border-bottom-color: #f97316;
+}
+
+/* 筛选栏 */
+.filter-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem;
+  margin-bottom: 1.5rem;
+  background-color: rgba(0, 0, 0, 0.3);
+  border-radius: 0.75rem;
+  border: 1px solid #1e293b;
+}
+
+.filter-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.filter-item label {
+  color: #94a3b8;
+  font-size: 0.9rem;
+}
+
+.filter-info {
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+.loading-text {
+  color: #f97316;
 }
 
 .orders-grid {

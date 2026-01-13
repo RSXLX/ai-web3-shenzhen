@@ -48,9 +48,43 @@
         </div>
       </div>
 
+      <!-- 账户余额卡片 -->
+      <div class="balance-card">
+        <div class="balance-header">
+          <span class="balance-label">{{ t('wallet.balance') || '账户余额' }}</span>
+        </div>
+        <div class="balance-value">
+          <span class="currency">$</span>
+          <span class="amount">{{ formattedBalance }}</span>
+          <span class="unit">KMARK</span>
+        </div>
+      </div>
+
+      <!-- 订单统计摘要 -->
+      <div class="stats-summary" v-if="stats">
+        <div class="stat-item">
+          <div class="stat-value">{{ stats.placed || 0 }}</div>
+          <div class="stat-label">{{ t('order.totalOrders') || '总订单' }}</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-value profit">{{ stats.won_positions || 0 }}</div>
+          <div class="stat-label">{{ t('order.wins') || '盈利订单' }}</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-value loss">{{ stats.lost_positions || 0 }}</div>
+          <div class="stat-label">{{ t('order.losses') || '亏损订单' }}</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-value" :class="Number(stats.total_pnl || 0) >= 0 ? 'profit' : 'loss'">
+            {{ Number(stats.total_pnl || 0) >= 0 ? '+' : '' }}${{ Number(stats.total_pnl || 0).toFixed(2) }}
+          </div>
+          <div class="stat-label">{{ t('order.totalPnL') || '总盈亏' }}</div>
+        </div>
+      </div>
+
       <!-- 快捷操作 -->
       <div class="quick-actions">
-        <router-link to="/person/orders" class="action-card">
+        <router-link to="/orders" class="action-card">
           <span class="icon">📊</span>
           <span class="label">{{ t('wallet.orders') }}</span>
         </router-link>
@@ -58,24 +92,40 @@
           <span class="icon">⚙️</span>
           <span class="label">{{ t('common.settings') }}</span>
         </router-link>
+        <router-link to="/rewards" class="action-card">
+          <span class="icon">🎁</span>
+          <span class="label">{{ t('common.rewards') || '奖励中心' }}</span>
+        </router-link>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useUserStore } from '../stores/user';
 import WalletButton from '../components/WalletButton.vue';
+import { getStats } from '../api/user';
 
 const { t } = useI18n();
 const userStore = useUserStore();
+const stats = ref<any>(null);
 
-onMounted(() => {
+onMounted(async () => {
   userStore.init();
   if (userStore.isLoggedIn) {
     userStore.fetchProfile();
+    userStore.fetchBalance();
+    // 获取用户统计
+    if (userStore.walletAddress) {
+      try {
+        const data = await getStats(userStore.walletAddress, userStore.token || undefined);
+        stats.value = data;
+      } catch (e) {
+        console.error('Failed to load stats:', e);
+      }
+    }
   }
 });
 
@@ -94,6 +144,17 @@ const avatarInitial = computed(() => {
     return userStore.walletAddress.charAt(2).toUpperCase();
   }
   return 'U';
+});
+
+const formattedBalance = computed(() => {
+  const balance = userStore.balance;
+  if (!balance) return '0.00';
+  // 如果是大数字（Wei单位），转换为可读格式
+  const num = Number(balance);
+  if (num > 1e18) {
+    return (num / 1e18).toFixed(2);
+  }
+  return num.toFixed(2);
 });
 
 async function copyAddress() {
@@ -140,7 +201,7 @@ h1 {
 .profile-content {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 1.5rem;
 }
 
 .profile-card {
@@ -236,16 +297,94 @@ h1 {
   color: #10b981;
 }
 
+/* 余额卡片 */
+.balance-card {
+  background: linear-gradient(135deg, #1e3a5f 0%, #0f172a 100%);
+  padding: 1.5rem;
+  border-radius: 1rem;
+  border: 1px solid #334155;
+}
+
+.balance-header {
+  margin-bottom: 0.5rem;
+}
+
+.balance-label {
+  color: #94a3b8;
+  font-size: 0.875rem;
+}
+
+.balance-value {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+
+.balance-value .currency {
+  color: #f97316;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.balance-value .amount {
+  color: #e2e8f0;
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.balance-value .unit {
+  color: #64748b;
+  font-size: 0.875rem;
+  margin-left: 0.5rem;
+}
+
+/* 统计摘要 */
+.stats-summary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  background-color: #0f172a;
+  padding: 1.5rem;
+  border-radius: 1rem;
+  border: 1px solid #334155;
+}
+
+.stat-item {
+  text-align: center;
+}
+
+.stat-item .stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.stat-item .stat-label {
+  font-size: 0.75rem;
+  color: #64748b;
+  margin-top: 0.25rem;
+}
+
+.stat-item .stat-value.profit {
+  color: #10b981;
+}
+
+.stat-item .stat-value.loss {
+  color: #ef4444;
+}
+
+/* 快捷操作 */
 .quick-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 1rem;
 }
 
 .action-card {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem;
   padding: 1.5rem;
   background-color: #0f172a;
   border: 1px solid #334155;
@@ -266,5 +405,6 @@ h1 {
 .action-card .label {
   color: #e2e8f0;
   font-weight: 600;
+  font-size: 0.875rem;
 }
 </style>
