@@ -43,6 +43,11 @@ jobs:
       - name: Stop Existing Service
         run: sudo systemctl stop kmarket-backend || true
       
+      - name: Ensure Deploy Directory Exists
+        run: |
+          sudo mkdir -p ${{ env.DEPLOY_DIR }}
+          sudo chown -R $USER:$USER ${{ env.DEPLOY_DIR }}
+      
       - name: Backup Current Binary
         run: |
           if [ -f ${{ env.DEPLOY_DIR }}/kmarket-backend ]; then
