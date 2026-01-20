@@ -60,7 +60,7 @@ jobs:
       
       - name: Generate Environment File
         run: |
-          cat > ${{ env.DEPLOY_DIR }}/.env.production << EOF
+          cat > ${{ env.DEPLOY_DIR }}/.env << EOF
           DATABASE_URL=${{ secrets.DATABASE_URL }}
           SERVER_ADDR=${{ secrets.SERVER_ADDR }}
           RUST_LOG=${{ secrets.RUST_LOG }}
@@ -86,7 +86,7 @@ jobs:
           DASHSCOPE_API_KEY=${{ secrets.DASHSCOPE_API_KEY }}
           NEXT_PUBLIC_AGENT_MODEL=${{ secrets.NEXT_PUBLIC_AGENT_MODEL }}
           EOF
-          chmod 600 ${{ env.DEPLOY_DIR }}/.env.production
+          chmod 600 ${{ env.DEPLOY_DIR }}/.env
       
       - name: Start Service
         run: |
@@ -98,7 +98,7 @@ jobs:
           fi
           # 加载环境变量并启动
           set -a
-          source ./.env.production
+          source ./.env
           set +a
           nohup ./kmarket-backend > ./kmarket-backend.log 2>&1 &
           echo $! > ./kmarket-backend.pid
