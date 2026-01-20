@@ -2,6 +2,7 @@
 name = "kmarket-backend"
 version = "0.1.0"
 edition = "2021"
+# CI trigger
 
 [lib]
 name = "kmarket_backend"
