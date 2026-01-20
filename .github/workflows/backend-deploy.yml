@@ -91,19 +91,57 @@ jobs:
       - name: Start Service
         run: |
           cd ${{ env.DEPLOY_DIR }}
+          # 先杀死旧进程
+          if [ -f ./kmarket-backend.pid ]; then
+            kill $(cat ./kmarket-backend.pid) 2>/dev/null || true
+            rm -f ./kmarket-backend.pid
+          fi
+          # 加载环境变量并启动
+          set -a
+          source ./.env.production
+          set +a
           nohup ./kmarket-backend > ./kmarket-backend.log 2>&1 &
           echo $! > ./kmarket-backend.pid
+          echo "Started with PID: $(cat ./kmarket-backend.pid)"
       
       - name: Wait for Service Startup
-        run: sleep 5
+        run: sleep 10
+      
+      - name: Verify Process Running
+        run: |
+          cd ${{ env.DEPLOY_DIR }}
+          if [ -f ./kmarket-backend.pid ]; then
+            PID=$(cat ./kmarket-backend.pid)
+            if ps -p $PID > /dev/null 2>&1; then
+              echo "✅ Process $PID is running"
+            else
+              echo "❌ Process $PID is NOT running!"
+              echo "=== Last 50 lines of log ==="
+              tail -50 ./kmarket-backend.log || true
+              exit 1
+            fi
+          else
+            echo "❌ PID file not found!"
+            exit 1
+          fi
       
       - name: Health Check
         run: |
           PORT=$(echo "${{ secrets.SERVER_ADDR }}" | cut -d':' -f2)
           PORT=${PORT:-8080}
           echo "Checking backend health on port $PORT..."
-          curl -f http://localhost:$PORT/api/v1/markets || exit 1
-          echo "✅ Backend is healthy!"
+          for i in 1 2 3 4 5; do
+            if curl -sf http://localhost:$PORT/api/v1/markets > /dev/null; then
+              echo "✅ Backend is healthy!"
+              exit 0
+            fi
+            echo "Attempt $i failed, waiting..."
+            sleep 2
+          done
+          echo "❌ Health check failed after 5 attempts"
+          echo "=== Last 50 lines of log ==="
+          tail -50 ${{ env.DEPLOY_DIR }}/kmarket-backend.log || true
+          exit 1
       
       - name: Cleanup Old Backups
         run: |
