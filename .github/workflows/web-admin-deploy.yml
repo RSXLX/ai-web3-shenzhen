@@ -5,7 +5,10 @@ on:
     branches: [main]
     paths:
       - 'KM-main/apps/web-admin/**'
-  workflow_dispatch:  # 允许手动触发
+  workflow_dispatch:
+
+env:
+  DEPLOY_DIR: /home/administrator/kmarket_system/web-admin
 
 jobs:
   build-and-deploy:
@@ -34,32 +37,33 @@ jobs:
           NODE_ENV: production
         run: npm run build
       
+      - name: Ensure Deploy Directory Exists
+        run: mkdir -p ${{ env.DEPLOY_DIR }}
+      
       - name: Backup Current Deployment
         run: |
-          if [ -d /var/www/kmarket-admin ] && [ "$(ls -A /var/www/kmarket-admin)" ]; then
-            sudo tar -czf /var/www/backups/kmarket-admin-$(date +%Y%m%d_%H%M%S).tar.gz -C /var/www kmarket-admin || true
+          if [ -d ${{ env.DEPLOY_DIR }} ] && [ "$(ls -A ${{ env.DEPLOY_DIR }})" ]; then
+            mkdir -p /home/administrator/kmarket_system/backups
+            tar -czf /home/administrator/kmarket_system/backups/web-admin-$(date +%Y%m%d_%H%M%S).tar.gz -C ${{ env.DEPLOY_DIR }} . || true
           fi
       
-      - name: Deploy to Nginx
+      - name: Deploy to Directory
         run: |
-          sudo rm -rf /var/www/kmarket-admin/*
-          sudo cp -r KM-main/apps/web-admin/dist/* /var/www/kmarket-admin/
-          sudo chown -R www-data:www-data /var/www/kmarket-admin
-      
-      - name: Reload Nginx
-        run: sudo nginx -t && sudo nginx -s reload
+          rm -rf ${{ env.DEPLOY_DIR }}/*
+          cp -r KM-main/apps/web-admin/dist/* ${{ env.DEPLOY_DIR }}/
       
       - name: Cleanup Old Backups
         run: |
-          sudo mkdir -p /var/www/backups
-          cd /var/www/backups
-          sudo ls -t kmarket-admin-*.tar.gz 2>/dev/null | tail -n +4 | sudo xargs rm -f || true
+          mkdir -p /home/administrator/kmarket_system/backups
+          cd /home/administrator/kmarket_system/backups
+          ls -t web-admin-*.tar.gz 2>/dev/null | tail -n +4 | xargs rm -f || true
       
       - name: Report Status
         if: always()
         run: |
           if [ "${{ job.status }}" == "success" ]; then
             echo "🎉 Admin panel deployment successful!"
+            echo "Files deployed to: ${{ env.DEPLOY_DIR }}"
           else
             echo "❌ Admin panel deployment failed!"
           fi
