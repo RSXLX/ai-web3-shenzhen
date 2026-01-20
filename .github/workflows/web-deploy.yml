@@ -1,0 +1,71 @@
+name: Deploy Web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'KM-main/apps/web/**'
+  workflow_dispatch:  # 允许手动触发
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy Web Frontend
+    runs-on: self-hosted
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: KM-main/apps/web/package-lock.json
+      
+      - name: Install Dependencies
+        working-directory: KM-main/apps/web
+        run: npm ci
+      
+      - name: Build Production Bundle
+        working-directory: KM-main/apps/web
+        env:
+          VITE_PUBLIC_API_BASE_URL: ${{ secrets.VITE_PUBLIC_API_BASE_URL }}
+          VITE_PUBLIC_WC_PROJECT_ID: ${{ secrets.VITE_PUBLIC_WC_PROJECT_ID }}
+          VITE_PUBLIC_SOLANA_NETWORK: mainnet
+          VITE_PUBLIC_DISABLE_LEDGER: 'false'
+          VITE_PUBLIC_USE_ODDS_MOCK: 'false'
+          VITE_PUBLIC_SPORTS_USE_SSE: 'true'
+          NODE_ENV: production
+          LOG_LEVEL: info
+        run: npm run build
+      
+      - name: Backup Current Deployment
+        run: |
+          if [ -d /var/www/kmarket-web ] && [ "$(ls -A /var/www/kmarket-web)" ]; then
+            sudo tar -czf /var/www/backups/kmarket-web-$(date +%Y%m%d_%H%M%S).tar.gz -C /var/www kmarket-web || true
+          fi
+      
+      - name: Deploy to Nginx
+        run: |
+          sudo rm -rf /var/www/kmarket-web/*
+          sudo cp -r KM-main/apps/web/dist/* /var/www/kmarket-web/
+          sudo chown -R www-data:www-data /var/www/kmarket-web
+      
+      - name: Reload Nginx
+        run: sudo nginx -t && sudo nginx -s reload
+      
+      - name: Cleanup Old Backups
+        run: |
+          sudo mkdir -p /var/www/backups
+          cd /var/www/backups
+          sudo ls -t kmarket-web-*.tar.gz 2>/dev/null | tail -n +4 | sudo xargs rm -f || true
+      
+      - name: Report Status
+        if: always()
+        run: |
+          if [ "${{ job.status }}" == "success" ]; then
+            echo "🎉 Web frontend deployment successful!"
+          else
+            echo "❌ Web frontend deployment failed!"
+          fi
