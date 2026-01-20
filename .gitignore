@@ -34,7 +34,19 @@ claudedocs/
 
 # 配置项
 server-config/
-.history/
+.history
  
 # admin-frontend dependencies
-KM-main/admin-frontend/node_modules/
+KM-main/abandon/admin-frontend/node_modules/
+
+# General Build Artifacts (Recursive)
+node_modules/
+target/
+dist/
+build/
+out/
+.next/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+.ipynb_checkpoints/

@@ -1,0 +1,6 @@
+flask
+flask-cors
+requests
+nba_api
+psycopg2-binary
+python-dotenv

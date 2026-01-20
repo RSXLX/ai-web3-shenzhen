@@ -1,0 +1,812 @@
+{
+  "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+  "event_uuid": "11f0-e380-271cc000-8588-22819e953076",
+  "sport_id": 4,
+  "event_date": "2025-12-28T00:00:00Z",
+  "rotation_number_away": 523,
+  "rotation_number_home": 524,
+  "score": {
+    "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+    "event_status": "STATUS_FINAL",
+    "winner_away": 0,
+    "winner_home": 1,
+    "score_away": 126,
+    "score_home": 127,
+    "score_away_by_period": [
+      31,
+      31,
+      31,
+      33
+    ],
+    "score_home_by_period": [
+      23,
+      25,
+      36,
+      43
+    ],
+    "venue_name": "Kia Center",
+    "venue_location": "Orlando, FL",
+    "game_clock": 0,
+    "display_clock": "0.00",
+    "game_period": 4,
+    "broadcast": "Altitude 2 Sports",
+    "event_status_detail": "Final",
+    "updated_at": "2025-12-28T02:40:14Z"
+  },
+  "teams": [
+    {
+      "team_id": 2822241,
+      "team_normalized_id": 16,
+      "name": "Denver Nuggets",
+      "is_away": true,
+      "is_home": false
+    },
+    {
+      "team_id": 2822197,
+      "team_normalized_id": 14,
+      "name": "Orlando Magic",
+      "is_away": false,
+      "is_home": true
+    }
+  ],
+  "teams_normalized": [
+    {
+      "team_id": 16,
+      "name": "Denver",
+      "mascot": "Nuggets",
+      "abbreviation": "DEN",
+      "conference_id": 757,
+      "division_id": 18,
+      "ranking": 0,
+      "record": "22-9",
+      "is_away": true,
+      "is_home": false,
+      "conference": {
+        "conference_id": 757,
+        "sport_id": 4,
+        "name": "Western Conference"
+      },
+      "division": {
+        "division_id": 18,
+        "conference_id": 757,
+        "sport_id": 4,
+        "name": "Northwest"
+      }
+    },
+    {
+      "team_id": 14,
+      "name": "Orlando",
+      "mascot": "Magic",
+      "abbreviation": "ORL",
+      "conference_id": 39,
+      "division_id": 17,
+      "ranking": 0,
+      "record": "18-14",
+      "is_away": false,
+      "is_home": true,
+      "conference": {
+        "conference_id": 39,
+        "sport_id": 4,
+        "name": "Eastern Conference"
+      },
+      "division": {
+        "division_id": 17,
+        "conference_id": 39,
+        "sport_id": 4,
+        "name": "Southeast"
+      }
+    }
+  ],
+  "schedule": {
+    "league_name": "National Basketball Association",
+    "conference_competition": false,
+    "season_type": "Regular Season",
+    "season_year": 2026,
+    "event_name": "Denver at Orlando - 2025-12-28T00:00:00Z",
+    "attendance": "0"
+  },
+  "lines": {
+    "12": {
+      "line_id": 17923826,
+      "moneyline": {
+        "moneyline_away": -175,
+        "moneyline_away_delta": -175.0001,
+        "moneyline_home": 150,
+        "moneyline_home_delta": 149.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923826,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 12,
+        "date_updated": "2025-12-28T22:45:59.505057Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": -4,
+        "point_spread_home": 4,
+        "point_spread_away_delta": -4.0001,
+        "point_spread_home_delta": 3.9999,
+        "point_spread_away_money": -110,
+        "point_spread_away_money_delta": -110.0001,
+        "point_spread_home_money": -110,
+        "point_spread_home_money_delta": -110.0001,
+        "line_id": 17923826,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 12,
+        "date_updated": "2025-12-28T22:45:59.515817Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 235.5,
+        "total_over_delta": 235.4999,
+        "total_under": 235.5,
+        "total_under_delta": 235.4999,
+        "total_over_money": -110,
+        "total_over_money_delta": -110.0001,
+        "total_under_money": -110,
+        "total_under_money_delta": -110.0001,
+        "line_id": 17923826,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 12,
+        "date_updated": "2025-12-28T22:45:59.528351Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 12,
+        "affiliate_name": "Bodog",
+        "affiliate_url": "https://bit.ly/2Z5uFkw"
+      }
+    },
+    "4": {
+      "line_id": 17923373,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 162.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -141.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923373,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 4,
+        "date_updated": "2025-12-28T00:12:42.406151Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 3.5001,
+        "point_spread_home_delta": -3.4999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 106.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 114.0001,
+        "line_id": 17923373,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 4,
+        "date_updated": "2025-12-28T00:12:42.449066Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -234.9999,
+        "total_under": 0.0001,
+        "total_under_delta": -234.9999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 112.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 108.0001,
+        "line_id": 17923373,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 4,
+        "date_updated": "2025-12-28T00:12:42.463064Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 4,
+        "affiliate_name": "Sportsbetting",
+        "affiliate_url": "https://www.sportsbetting.ag/join?btag=8KfE-TdI6XUcWcOFhDNnKGNd7ZgqdRLk&affid=102915"
+      }
+    },
+    "6": {
+      "line_id": 17923381,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 162.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -141.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923381,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 6,
+        "date_updated": "2025-12-28T00:12:48.55906Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 3.5001,
+        "point_spread_home_delta": -3.4999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 106.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 114.0001,
+        "line_id": 17923381,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 6,
+        "date_updated": "2025-12-28T00:12:48.570167Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -234.9999,
+        "total_under": 0.0001,
+        "total_under_delta": -234.9999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 112.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 108.0001,
+        "line_id": 17923381,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 6,
+        "date_updated": "2025-12-28T00:12:48.582363Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 6,
+        "affiliate_name": "BetOnline",
+        "affiliate_url": "https://record.betonlineaffiliates.ag/_4w2QQYoxTW4TMKfio_tvj2Nd7ZgqdRLk/1/"
+      }
+    },
+    "23": {
+      "line_id": 17923531,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 168.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -141.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923531,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 23,
+        "date_updated": "2025-12-28T00:22:06.885973Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 3.5001,
+        "point_spread_home_delta": -3.4999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 110.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 110.0001,
+        "line_id": 17923531,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 23,
+        "date_updated": "2025-12-28T00:22:06.935297Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -235.4999,
+        "total_under": 0.0001,
+        "total_under_delta": -235.4999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 108.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 112.0001,
+        "line_id": 17923531,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 23,
+        "date_updated": "2025-12-28T00:22:06.958134Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 23,
+        "affiliate_name": "Fanduel",
+        "affiliate_url": "https://sportsbook.fanduel.com/"
+      }
+    },
+    "16": {
+      "line_id": 17923533,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 161.2901,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -151.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923533,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 16,
+        "date_updated": "2025-12-28T00:11:31.798049Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 3.0001,
+        "point_spread_home_delta": -2.9999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": -101.9999,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 153.8501,
+        "line_id": 17923533,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 16,
+        "date_updated": "2025-12-28T00:00:08.475991Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -113.9999,
+        "total_under": 0.0001,
+        "total_under_delta": -113.9999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 147.0601,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 105.2601,
+        "line_id": 17923533,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 16,
+        "date_updated": "2025-12-28T00:00:08.485736Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 16,
+        "affiliate_name": "Matchbook",
+        "affiliate_url": "https://www.matchbook.com/"
+      }
+    },
+    "22": {
+      "line_id": 17923689,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 170.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -139.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923689,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 22,
+        "date_updated": "2025-12-28T00:10:08.758074Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 3.5001,
+        "point_spread_home_delta": -3.4999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 110.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 110.0001,
+        "line_id": 17923689,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 22,
+        "date_updated": "2025-12-28T00:10:08.801368Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -235.4999,
+        "total_under": 0.0001,
+        "total_under_delta": -235.4999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 105.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 115.0001,
+        "line_id": 17923689,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 22,
+        "date_updated": "2025-12-28T00:10:08.816068Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 22,
+        "affiliate_name": "BetMGM",
+        "affiliate_url": "https://mediaserver.betmgmpartners.com/renderBanner.do?zoneId=1721362"
+      }
+    },
+    "2": {
+      "line_id": 17923864,
+      "moneyline": {
+        "moneyline_away": -170,
+        "moneyline_away_delta": -170.0001,
+        "moneyline_home": 145,
+        "moneyline_home_delta": 144.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923864,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 2,
+        "date_updated": "2025-12-28T05:19:19.900123Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": -4,
+        "point_spread_home": 4,
+        "point_spread_away_delta": -4.0001,
+        "point_spread_home_delta": 3.9999,
+        "point_spread_away_money": -110,
+        "point_spread_away_money_delta": -110.0001,
+        "point_spread_home_money": -110,
+        "point_spread_home_money_delta": -110.0001,
+        "line_id": 17923864,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 2,
+        "date_updated": "2025-12-28T05:19:19.913468Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 235,
+        "total_over_delta": 234.9999,
+        "total_under": 235,
+        "total_under_delta": 234.9999,
+        "total_over_money": -110,
+        "total_over_money_delta": -110.0001,
+        "total_under_money": -110,
+        "total_under_money_delta": -110.0001,
+        "line_id": 17923864,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 2,
+        "date_updated": "2025-12-28T05:19:19.92863Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 2,
+        "affiliate_name": "Bovada",
+        "affiliate_url": "https://www.bovada.lv/sports"
+      }
+    },
+    "19": {
+      "line_id": 17861736,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 170.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -141.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17861736,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 19,
+        "date_updated": "2025-12-28T00:11:27.297886Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 3.5001,
+        "point_spread_home_delta": -3.4999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 108.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 112.0001,
+        "line_id": 17861736,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 19,
+        "date_updated": "2025-12-28T00:11:27.307531Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -235.4999,
+        "total_under": 0.0001,
+        "total_under_delta": -235.4999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 108.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 112.0001,
+        "line_id": 17861736,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 19,
+        "date_updated": "2025-12-28T00:11:27.320283Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 19,
+        "affiliate_name": "Draftkings",
+        "affiliate_url": "https://sportsbook.draftkings.com/"
+      }
+    },
+    "11": {
+      "line_id": 17923371,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 162.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -142.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923371,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 11,
+        "date_updated": "2025-12-28T00:12:15.768917Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 3.5001,
+        "point_spread_home_delta": -3.4999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 102.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 110.0001,
+        "line_id": 17923371,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 11,
+        "date_updated": "2025-12-28T00:12:15.807004Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -234.9999,
+        "total_under": 0.0001,
+        "total_under_delta": -234.9999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 109.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 105.0001,
+        "line_id": 17923371,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 11,
+        "date_updated": "2025-12-28T00:12:15.85023Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 11,
+        "affiliate_name": "Lowvig",
+        "affiliate_url": "https://sportsbook.lowvig.ag/"
+      }
+    },
+    "21": {
+      "line_id": 17923685,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 167.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -139.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923685,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 21,
+        "date_updated": "2025-12-28T00:11:24.588982Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 4.0001,
+        "point_spread_home_delta": -3.9999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 109.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 112.0001,
+        "line_id": 17923685,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 21,
+        "date_updated": "2025-12-28T00:11:24.602135Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -234.9999,
+        "total_under": 0.0001,
+        "total_under_delta": -234.9999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 108.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 113.0001,
+        "line_id": 17923685,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 21,
+        "date_updated": "2025-12-28T00:11:24.62841Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 21,
+        "affiliate_name": "Unibet",
+        "affiliate_url": "https://www.unibet.com/"
+      }
+    },
+    "18": {
+      "line_id": 17923727,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 160.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -139.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923727,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 18,
+        "date_updated": "2025-12-28T00:10:18.998942Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 3.5001,
+        "point_spread_home_delta": -3.4999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 105.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 115.0001,
+        "line_id": 17923727,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 18,
+        "date_updated": "2025-12-28T00:10:19.010373Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -234.9999,
+        "total_under": 0.0001,
+        "total_under_delta": -234.9999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 110.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 110.0001,
+        "line_id": 17923727,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 18,
+        "date_updated": "2025-12-28T00:10:19.020623Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 18,
+        "affiliate_name": "YouWager",
+        "affiliate_url": "http://bit.ly/2Z1s37j"
+      }
+    },
+    "3": {
+      "line_id": 17923735,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 170.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -151.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923735,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 3,
+        "date_updated": "2025-12-28T00:12:15.841777Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 4.0001,
+        "point_spread_home_delta": -3.9999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 104.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 106.0001,
+        "line_id": 17923735,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 3,
+        "date_updated": "2025-12-28T00:12:15.850587Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -235.4999,
+        "total_under": 0.0001,
+        "total_under_delta": -235.4999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 105.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 107.0001,
+        "line_id": 17923735,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 3,
+        "date_updated": "2025-12-28T00:12:15.859882Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 3,
+        "affiliate_name": "Pinnacle",
+        "affiliate_url": "https://www.pinnacle.com/en/rtn"
+      }
+    },
+    "14": {
+      "line_id": 17923751,
+      "moneyline": {
+        "moneyline_away": 0.0001,
+        "moneyline_away_delta": 170.0001,
+        "moneyline_home": 0.0001,
+        "moneyline_home_delta": -149.9999,
+        "moneyline_draw": 0.0001,
+        "moneyline_draw_delta": 0,
+        "line_id": 17923751,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 14,
+        "date_updated": "2025-12-28T00:10:03.775337Z",
+        "format": "American"
+      },
+      "spread": {
+        "point_spread_away": 0.0001,
+        "point_spread_home": 0.0001,
+        "point_spread_away_delta": 3.5001,
+        "point_spread_home_delta": -3.4999,
+        "point_spread_away_money": 0.0001,
+        "point_spread_away_money_delta": 110.0001,
+        "point_spread_home_money": 0.0001,
+        "point_spread_home_money_delta": 110.0001,
+        "line_id": 17923751,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 14,
+        "date_updated": "2025-12-28T00:10:03.792154Z",
+        "format": "American"
+      },
+      "total": {
+        "total_over": 0.0001,
+        "total_over_delta": -234.9999,
+        "total_under": 0.0001,
+        "total_under_delta": -234.9999,
+        "total_over_money": 0.0001,
+        "total_over_money_delta": 110.0001,
+        "total_under_money": 0.0001,
+        "total_under_money_delta": 110.0001,
+        "line_id": 17923751,
+        "event_id": "70c6bed7b5c3bef1ecdc2561e6667984",
+        "sport_id": 4,
+        "affiliate_id": 14,
+        "date_updated": "2025-12-28T00:10:03.80769Z",
+        "format": "American"
+      },
+      "affiliate": {
+        "affiliate_id": 14,
+        "affiliate_name": "Intertops",
+        "affiliate_url": "http://bit.ly/2XkXdpa"
+      }
+    }
+  }
+}
