@@ -1,0 +1,65 @@
+name: Deploy Web Admin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web-admin/**'
+  workflow_dispatch:  # 允许手动触发
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy Admin Panel
+    runs-on: self-hosted
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web-admin/package-lock.json
+      
+      - name: Install Dependencies
+        working-directory: apps/web-admin
+        run: npm ci
+      
+      - name: Build Production Bundle
+        working-directory: apps/web-admin
+        env:
+          VITE_PUBLIC_API_BASE_URL: ${{ secrets.VITE_PUBLIC_API_BASE_URL }}
+          NODE_ENV: production
+        run: npm run build
+      
+      - name: Backup Current Deployment
+        run: |
+          if [ -d /var/www/kmarket-admin ] && [ "$(ls -A /var/www/kmarket-admin)" ]; then
+            sudo tar -czf /var/www/backups/kmarket-admin-$(date +%Y%m%d_%H%M%S).tar.gz -C /var/www kmarket-admin || true
+          fi
+      
+      - name: Deploy to Nginx
+        run: |
+          sudo rm -rf /var/www/kmarket-admin/*
+          sudo cp -r apps/web-admin/dist/* /var/www/kmarket-admin/
+          sudo chown -R www-data:www-data /var/www/kmarket-admin
+      
+      - name: Reload Nginx
+        run: sudo nginx -t && sudo nginx -s reload
+      
+      - name: Cleanup Old Backups
+        run: |
+          sudo mkdir -p /var/www/backups
+          cd /var/www/backups
+          sudo ls -t kmarket-admin-*.tar.gz 2>/dev/null | tail -n +4 | sudo xargs rm -f || true
+      
+      - name: Report Status
+        if: always()
+        run: |
+          if [ "${{ job.status }}" == "success" ]; then
+            echo "🎉 Admin panel deployment successful!"
+          else
+            echo "❌ Admin panel deployment failed!"
+          fi

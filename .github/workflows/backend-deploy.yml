@@ -1,0 +1,158 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'KM-main/apps/backend/**'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  DEPLOY_DIR: /home/administrator/kmarket_system/backend
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy Backend
+    runs-on: self-hosted
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+      
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+      
+      - name: Cache Cargo Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            KM-main/apps/backend/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('KM-main/apps/backend/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      
+      - name: Build Release Binary
+        working-directory: KM-main/apps/backend
+        run: cargo build --release
+      
+      - name: Stop Existing Service
+        run: systemctl --user stop kmarket-backend 2>/dev/null || true
+        continue-on-error: true
+      
+      - name: Ensure Deploy Directory Exists
+        run: mkdir -p ${{ env.DEPLOY_DIR }}
+      
+      - name: Backup Current Binary
+        run: |
+          if [ -f ${{ env.DEPLOY_DIR }}/kmarket-backend ]; then
+            cp ${{ env.DEPLOY_DIR }}/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend.backup.$(date +%Y%m%d_%H%M%S)
+          fi
+      
+      - name: Deploy New Binary
+        run: |
+          cp KM-main/apps/backend/target/release/kmarket-backend ${{ env.DEPLOY_DIR }}/
+          chmod +x ${{ env.DEPLOY_DIR }}/kmarket-backend
+      
+      - name: Generate Environment File
+        run: |
+          cat > ${{ env.DEPLOY_DIR }}/.env << EOF
+          DATABASE_URL=${{ secrets.DATABASE_URL }}
+          SERVER_ADDR=${{ secrets.SERVER_ADDR }}
+          RUST_LOG=${{ secrets.RUST_LOG }}
+          ONCHAIN_ETH_ENABLED=${{ secrets.ONCHAIN_ETH_ENABLED }}
+          RPC_URL=${{ secrets.RPC_URL }}
+          CHAIN_ID=${{ secrets.CHAIN_ID }}
+          CONTRACT_ADDRESS=${{ secrets.CONTRACT_ADDRESS }}
+          TOKEN_ADDRESS=${{ secrets.TOKEN_ADDRESS }}
+          ADMIN_PRIVATE_KEY=${{ secrets.ADMIN_PRIVATE_KEY }}
+          MAX_GAS_PRICE=${{ secrets.MAX_GAS_PRICE }}
+          GAS_LIMIT=${{ secrets.GAS_LIMIT }}
+          ADMIN_JWT_SECRET=${{ secrets.ADMIN_JWT_SECRET }}
+          USER_JWT_SECRET=${{ secrets.USER_JWT_SECRET }}
+          SIWE_DOMAIN=${{ secrets.SIWE_DOMAIN }}
+          SIWE_URI=${{ secrets.SIWE_URI }}
+          SESSION_EXCHANGE_ENABLED=${{ secrets.SESSION_EXCHANGE_ENABLED }}
+          USER_ALLOWED_CHAIN_IDS=${{ secrets.USER_ALLOWED_CHAIN_IDS }}
+          FRONTEND_URL=${{ secrets.FRONTEND_URL }}
+          USE_LOCAL_BALANCE=${{ secrets.USE_LOCAL_BALANCE }}
+          KMARK_TOKEN_ADDRESS=${{ secrets.KMARK_TOKEN_ADDRESS }}
+          DAILY_REWARD_AMOUNT_KMARK=${{ secrets.DAILY_REWARD_AMOUNT_KMARK }}
+          TP_SL_SCAN_INTERVAL_MS=${{ secrets.TP_SL_SCAN_INTERVAL_MS }}
+          DASHSCOPE_API_KEY=${{ secrets.DASHSCOPE_API_KEY }}
+          NEXT_PUBLIC_AGENT_MODEL=${{ secrets.NEXT_PUBLIC_AGENT_MODEL }}
+          EOF
+          chmod 600 ${{ env.DEPLOY_DIR }}/.env
+      
+      - name: Start Service
+        run: |
+          cd ${{ env.DEPLOY_DIR }}
+          # 先杀死旧进程
+          if [ -f ./kmarket-backend.pid ]; then
+            kill $(cat ./kmarket-backend.pid) 2>/dev/null || true
+            rm -f ./kmarket-backend.pid
+          fi
+          # 加载环境变量并启动
+          set -a
+          source ./.env
+          set +a
+          nohup ./kmarket-backend > ./kmarket-backend.log 2>&1 &
+          echo $! > ./kmarket-backend.pid
+          echo "Started with PID: $(cat ./kmarket-backend.pid)"
+      
+      - name: Wait for Service Startup
+        run: sleep 10
+      
+      - name: Verify Process Running
+        run: |
+          cd ${{ env.DEPLOY_DIR }}
+          if [ -f ./kmarket-backend.pid ]; then
+            PID=$(cat ./kmarket-backend.pid)
+            if ps -p $PID > /dev/null 2>&1; then
+              echo "✅ Process $PID is running"
+            else
+              echo "❌ Process $PID is NOT running!"
+              echo "=== Last 50 lines of log ==="
+              tail -50 ./kmarket-backend.log || true
+              exit 1
+            fi
+          else
+            echo "❌ PID file not found!"
+            exit 1
+          fi
+      
+      - name: Health Check
+        run: |
+          PORT=$(echo "${{ secrets.SERVER_ADDR }}" | cut -d':' -f2)
+          PORT=${PORT:-8080}
+          echo "Checking backend health on port $PORT..."
+          for i in 1 2 3 4 5; do
+            if curl -sf http://localhost:$PORT/api/v1/markets > /dev/null; then
+              echo "✅ Backend is healthy!"
+              exit 0
+            fi
+            echo "Attempt $i failed, waiting..."
+            sleep 2
+          done
+          echo "❌ Health check failed after 5 attempts"
+          echo "=== Last 50 lines of log ==="
+          tail -50 ${{ env.DEPLOY_DIR }}/kmarket-backend.log || true
+          exit 1
+      
+      - name: Cleanup Old Backups
+        run: |
+          cd ${{ env.DEPLOY_DIR }}
+          ls -t kmarket-backend.backup.* 2>/dev/null | tail -n +4 | xargs rm -f || true
+      
+      - name: Report Status
+        if: always()
+        run: |
+          if [ "${{ job.status }}" == "success" ]; then
+            echo "🎉 Backend deployment successful!"
+          else
+            echo "❌ Backend deployment failed!"
+          fi

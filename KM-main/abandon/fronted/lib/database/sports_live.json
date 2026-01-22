@@ -1,0 +1,171 @@
+{
+  "1001": {
+    "score_home": 0,
+    "score_away": 0,
+    "last_ts": 1763037964251,
+    "last_odds_home": 1.74,
+    "last_odds_away": 2.08,
+    "updates": [
+      {
+        "ts": 1763037961251,
+        "odds_home": 1.78,
+        "odds_away": 2.02,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763037964251,
+        "odds_home": 1.74,
+        "odds_away": 2.08,
+        "score_home": 0,
+        "score_away": 0
+      }
+    ]
+  },
+  "500003": {
+    "score_home": 0,
+    "score_away": 0,
+    "last_ts": 1763026738576,
+    "last_odds_home": 1.82,
+    "last_odds_away": 2.03,
+    "updates": [
+      {
+        "ts": 1763026707847,
+        "odds_home": 1.78,
+        "odds_away": 2.02,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026709847,
+        "odds_home": 1.8,
+        "odds_away": 2,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026711847,
+        "odds_home": 1.77,
+        "odds_away": 2.03,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026713847,
+        "odds_home": 1.75,
+        "odds_away": 2.07,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026716847,
+        "odds_home": 1.75,
+        "odds_away": 2.08,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026719847,
+        "odds_home": 1.74,
+        "odds_away": 2.11,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026724576,
+        "odds_home": 1.8,
+        "odds_away": 2,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026727585,
+        "odds_home": 1.82,
+        "odds_away": 1.98,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026730576,
+        "odds_home": 1.71,
+        "odds_away": 2.1,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026732576,
+        "odds_home": 1.75,
+        "odds_away": 2.07,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026735576,
+        "odds_home": 1.76,
+        "odds_away": 2.07,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763026738576,
+        "odds_home": 1.82,
+        "odds_away": 2.03,
+        "score_home": 0,
+        "score_away": 0
+      }
+    ]
+  },
+  "1762739865507": {
+    "score_home": 0,
+    "score_away": 0,
+    "last_ts": 1763037978255,
+    "last_odds_home": 1.78,
+    "last_odds_away": 2.02,
+    "updates": [
+      {
+        "ts": 1763037967590,
+        "odds_home": 1.83,
+        "odds_away": 1.97,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763037970590,
+        "odds_home": 1.83,
+        "odds_away": 1.97,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763037972590,
+        "odds_home": 1.79,
+        "odds_away": 2.01,
+        "score_home": 0,
+        "score_away": 0
+      },
+      {
+        "ts": 1763037978255,
+        "odds_home": 1.78,
+        "odds_away": 2.02,
+        "score_home": 0,
+        "score_away": 0
+      }
+    ]
+  },
+  "1762739647064": {
+    "score_home": 0,
+    "score_away": 0,
+    "last_ts": 1763037976298,
+    "last_odds_home": 1.84,
+    "last_odds_away": 1.96,
+    "updates": [
+      {
+        "ts": 1763037976298,
+        "odds_home": 1.84,
+        "odds_away": 1.96,
+        "score_home": 0,
+        "score_away": 0
+      }
+    ]
+  }
+}

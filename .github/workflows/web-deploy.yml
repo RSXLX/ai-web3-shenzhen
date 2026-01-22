@@ -1,0 +1,75 @@
+name: Deploy Web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'KM-main/apps/web/**'
+  workflow_dispatch:
+
+env:
+  DEPLOY_DIR: /home/administrator/kmarket_system/web
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy Web Frontend
+    runs-on: self-hosted
+    
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: KM-main/apps/web/package-lock.json
+      
+      - name: Install Dependencies
+        working-directory: KM-main/apps/web
+        run: npm ci
+      
+      - name: Build Production Bundle
+        working-directory: KM-main/apps/web
+        env:
+          VITE_PUBLIC_API_BASE_URL: ${{ secrets.VITE_PUBLIC_API_BASE_URL }}
+          VITE_PUBLIC_WC_PROJECT_ID: ${{ secrets.VITE_PUBLIC_WC_PROJECT_ID }}
+          VITE_PUBLIC_SOLANA_NETWORK: mainnet
+          VITE_PUBLIC_DISABLE_LEDGER: 'false'
+          VITE_PUBLIC_USE_ODDS_MOCK: 'false'
+          VITE_PUBLIC_SPORTS_USE_SSE: 'true'
+          NODE_ENV: production
+          LOG_LEVEL: info
+        run: npm run build
+      
+      - name: Ensure Deploy Directory Exists
+        run: mkdir -p ${{ env.DEPLOY_DIR }}
+      
+      - name: Backup Current Deployment
+        run: |
+          if [ -d ${{ env.DEPLOY_DIR }} ] && [ "$(ls -A ${{ env.DEPLOY_DIR }})" ]; then
+            mkdir -p /home/administrator/kmarket_system/backups
+            tar -czf /home/administrator/kmarket_system/backups/web-$(date +%Y%m%d_%H%M%S).tar.gz -C ${{ env.DEPLOY_DIR }} . || true
+          fi
+      
+      - name: Deploy to Directory
+        run: |
+          rm -rf ${{ env.DEPLOY_DIR }}/*
+          cp -r KM-main/apps/web/dist/* ${{ env.DEPLOY_DIR }}/
+      
+      - name: Cleanup Old Backups
+        run: |
+          mkdir -p /home/administrator/kmarket_system/backups
+          cd /home/administrator/kmarket_system/backups
+          ls -t web-*.tar.gz 2>/dev/null | tail -n +4 | xargs rm -f || true
+      
+      - name: Report Status
+        if: always()
+        run: |
+          if [ "${{ job.status }}" == "success" ]; then
+            echo "🎉 Web frontend deployment successful!"
+            echo "Files deployed to: ${{ env.DEPLOY_DIR }}"
+          else
+            echo "❌ Web frontend deployment failed!"
+          fi

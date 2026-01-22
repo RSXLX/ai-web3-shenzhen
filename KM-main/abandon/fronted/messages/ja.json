@@ -1,0 +1,105 @@
+{
+  "common": {
+    "loading": "読み込み中...",
+    "error": "エラー",
+    "success": "成功",
+    "cancel": "キャンセル",
+    "confirm": "確認",
+    "close": "閉じる",
+    "save": "保存",
+    "delete": "削除",
+    "edit": "編集",
+    "view": "表示",
+    "search": "検索",
+    "filter": "フィルター",
+    "sort": "並べ替え",
+    "all": "すべて",
+    "none": "なし",
+    "yes": "はい",
+    "no": "いいえ"
+  },
+  "navigation": {
+    "home": "ホーム",
+    "markets": "マーケット",
+    "leaderboard": "リーダーボード",
+    "earn": "獲得",
+    "news": "ニュース",
+    "integrations": "統合",
+    "topics": "トピック",
+    "help": "ヘルプ＆フィードバック",
+    "partner": "パートナー募集",
+    "terms": "利用規約",
+    "privacy": "プライバシーポリシー",
+    "copyright": "© 2025 全著作権所有"
+  },
+  "auth": {
+    "signIn": "サインイン",
+    "signOut": "サインアウト",
+    "connectWallet": "ウォレット接続",
+    "disconnect": "切断",
+    "balance": "残高",
+    "address": "アドレス"
+  },
+  "search": {
+    "placeholder": "予測マーケットを検索...",
+    "noResults": "結果が見つかりません",
+    "recentSearches": "最近の検索"
+  },
+  "market": {
+    "predict": "予測",
+    "volume": "取引量",
+    "ends": "終了時間",
+    "ended": "終了済み",
+    "resolved": "解決済み",
+    "trending": "🔥 トレンド予測",
+    "categories": "📊 カテゴリーマーケット",
+    "probability": "確率",
+    "totalStaked": "総賭け金",
+    "participants": "参加者",
+    "timeLeft": "残り時間",
+    "creator": "作成者",
+    "description": "説明",
+    "rules": "ルール",
+    "source": "情報源"
+  },
+  "bet": {
+    "placeBet": "ベットする",
+    "amount": "金額",
+    "outcome": "結果",
+    "expectedReturn": "期待収益",
+    "currentOdds": "現在のオッズ",
+    "minBet": "最小ベット",
+    "maxBet": "最大ベット",
+    "insufficientBalance": "残高不足",
+    "betPlaced": "ベット成功",
+    "betFailed": "ベット失敗"
+  },
+  "topics": {
+    "crypto": "暗号通貨",
+    "sports": "スポーツ",
+    "politics": "政治",
+    "economy": "経済",
+    "gaming": "ゲーミング",
+    "culture": "文化",
+    "tech": "テクノロジー"
+  },
+  "leaderboard": {
+    "title": "リーダーボード",
+    "rank": "順位",
+    "user": "ユーザー",
+    "points": "ポイント",
+    "accuracy": "精度",
+    "totalBets": "総ベット数"
+  },
+  "earn": {
+    "title": "報酬獲得",
+    "dailyRewards": "デイリー報酬",
+    "referralBonus": "紹介ボーナス",
+    "tournamentPrizes": "トーナメント賞金",
+    "stakingRewards": "ステーキング報酬"
+  }
+  ,
+  "rewards": {
+    "streak": "連続日数"
+  }
+}
