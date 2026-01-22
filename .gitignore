@@ -1,0 +1,54 @@
+# KMarket 项目根目录 .gitignore
+
+# 子项目特定的gitignore放在各自目录下
+# contracts/.gitignore
+# backend/.gitignore
+# frontend/.gitignore
+
+# 全局忽略
+.DS_Store
+Thumbs.db
+*.log
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# 环境变量
+.env
+.env.local
+.env.*.local
+
+# claude 
+
+.claude/
+claudedocs/
+.trae
+
+
+
+# KMarket specific
+.iflow
+
+# 配置项
+server-config/
+.history
+.history/
+KM-main/abandon/
+
+# admin-frontend dependencies
+KM-main/abandon/admin-frontend/node_modules/
+
+# General Build Artifacts (Recursive)
+node_modules/
+target/
+dist/
+build/
+out/
+.next/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+.ipynb_checkpoints/
