@@ -122,12 +122,13 @@ fn build_relayer_task(
     let signature_bytes = Bytes::from_str(&signature)
         .map_err(|_| "Invalid signature format".to_string())?;
     
-    let call = PredictionMarketCalls::PlaceOrder(crate::onchain::eth::PlaceOrderCall {
+    // placeBet(marketId, amount, option, currentOdds, maxSlippage)
+    let call = PredictionMarketCalls::PlaceBet(crate::onchain::eth::PlaceBetCall {
         market_id: U256::from(market_id),
-        option: option as u8,
         amount: U256::from((amount * 1e18) as u64),
-        odds: U256::from((odds * 100.0) as u64),
-        signature: signature_bytes,
+        option: option as u8,
+        current_odds: U256::from((odds * 100.0) as u64),
+        max_slippage: U256::from(5u64),  // Default 5% slippage
     });
     
     let data_vec = call.encode();

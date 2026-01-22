@@ -30,12 +30,6 @@
       <div ref="filterUnderlineRef" class="filter-underline"></div>
     </div>
     <div class="filter-options">
-      <!-- <select class="filter-select">
-        <option>{{ t('sports.all') }}</option>
-        <option>{{ t('sports.basketball') }}</option>
-        <option>{{ t('sports.football') }}</option>
-        <option>{{ t('sports.tennis') }}</option>
-      </select> -->
       <select class="filter-select">
         <option>{{ t('sports.sports') }}</option>
         <option>{{ t('sports.nba') }}</option>
@@ -49,7 +43,6 @@
   <!-- 比赛列表 -->
   <div class="matches-grid">
     <div v-for="match in filteredGames" :key="match.gameId" @click="goToMatchDetail(match.gameId)" class="match-card">
-      <!-- <div v-if="match.gameStatusId === currentFilterTab || currentFilterTab === 0"> -->
       <div>
         <div class="match-header">
           <span class="match-league">NBA</span>
@@ -60,7 +53,6 @@
         <div class="match-teams">
           <div class="team">
             <div class="team-info">
-              <!-- <img   class="team-logo-small" :alt="match.team1.name"> -->
               <div class="team-short">
                 {{ match.homeTeam.teamAbbreviation }}
                 <img v-if="match.homeTeam.teamId" 
@@ -71,7 +63,6 @@
               </div>
               <div class="team-details">
                 <div class="team-full-name">{{ match.homeTeam.teamName }}</div>
-                <!-- <div class="team-short-name" v-if="match.team1.subName">{{ match.team1.subName }}</div> -->
               </div>
             </div>
             <div class="team-score">{{ match.homeTeam.score }}</div>
@@ -80,7 +71,6 @@
           <div class="team">
             <div class="team-score">{{ match.awayTeam.score }}</div>
             <div class="team-info">
-              <!-- <img  class="team-logo-small" :alt="match.team2.name"> -->
               <div class="team-short">
                 {{ match.awayTeam.teamAbbreviation }}
                 <img v-if="match.awayTeam.teamId" 
@@ -91,7 +81,6 @@
               </div>
               <div class="team-details">
                 <div class="team-full-name">{{ match.awayTeam.teamName }}</div>
-                <!-- <div class="team-short-name" v-if="match.team2.subName">{{ match.team2.subName }}</div> -->
               </div>
             </div>
           </div>
@@ -100,17 +89,16 @@
         <!-- 赔率显示区域 -->
         <div class="match-odds" v-if="match.odds && (match.odds.home > 0 || match.odds.away > 0)">
           <div class="odd-btn" @click.stop="quickBet(match, 'home')">
-            <span>主胜</span>
+            <span>{{ t('common.home') }}</span>
             <span class="odd-value">{{ match.odds.home.toFixed(2) }}</span>
           </div>
           <div class="odd-btn" @click.stop="quickBet(match, 'away')">
-            <span>客胜</span>
+            <span>{{ t('common.away') }}</span>
             <span class="odd-value">{{ match.odds.away.toFixed(2) }}</span>
           </div>
         </div>
 
       </div>
-      <!-- </div> -->
     </div>
   </div>
 </template>
@@ -132,7 +120,6 @@ const sportStore = useSportStore();
 const { matches1, team1 } = storeToRefs(sportStore);
 
 const filteredGames = computed(() => {
-  console.log(currentFilterTab.value);
   if (currentFilterTab.value === 0) {
     return matches1.value;
   }
@@ -141,7 +128,6 @@ const filteredGames = computed(() => {
 
 // 跳转到比赛详情
 const goToMatchDetail = (matchId: number) => {
-  // console.log(matchId);
   router.push({ name: 'SportDetail', params: { id: matchId } });
 };
 
@@ -165,9 +151,6 @@ const updateFilterUnderline = () => {
 
 const handleFilterTabClick = (index: number) => {
   currentFilterTab.value = index;
-  // 更新活跃状态 - using Vue reactivity, removed manual DOM manipulation for active class where possible, but preserving original logic structure if needed. 
-  // Actually, the template uses :class="{ active: currentFilterTab === 0 }", so we just need to update the ref.
-  // The original code also had manual class toggling and updateFilterUnderline call.
   updateFilterUnderline();
 };
 
@@ -189,6 +172,12 @@ const getStatusLabel = (statusId: number) => {
     case 3: return t('sports.finished');
     default: return '';
   }
+};
+
+// 快速下注 (Placeholder for future implementation)
+const quickBet = (match: any, team: string) => {
+  console.log('Quick bet:', match.id, team);
+  // Implementation goes here
 };
 
 // 数据轮询定时器
@@ -213,16 +202,6 @@ onUnmounted(() => {
   window.removeEventListener('resize', updateFilterUnderline);
 });
 
-// 格式化比赛时间
-// const formatMatchTime = (match: any) => {
-//   if (match.time) return match.time;
-//   if (match.gameStatusId) return match.gameStatusId; // fallback to date
-//   if (match.gameStatus) return match.gameStatus;
-//   if (match.startTime) return new Date(match.startTime).toLocaleString(); 
-//   if (match.timestamp) return new Date(match.timestamp).toLocaleString();
-//   return ''; // default empty
-// };
-
 </script>
 
 <style scoped>
@@ -230,7 +209,7 @@ onUnmounted(() => {
   font-size: 1.5rem;
   font-weight: 600;
   margin-bottom: 1rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 /* 特色球队轮播图 */
@@ -239,7 +218,7 @@ onUnmounted(() => {
 }
 
 :deep(.el-carousel__item) {
-  border-radius: 8px;
+  border-radius: var(--border-radius);
   overflow: hidden;
 }
 
@@ -250,8 +229,8 @@ onUnmounted(() => {
 .team-card-content {
   width: 100%;
   height: 100%;
-  background-color: #111111;
-  /* border: 1px solid #334155; Removed border as requested */
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -263,38 +242,39 @@ onUnmounted(() => {
 
 /* Enhancing the active card look */
 .is-active .team-card-content {
-  /* border-color: #f97316; Removed border color */
-  background-color: #111111;
+  background-color: var(--bg-card);
+  border-color: var(--color-brand);
 }
 
 .team-logo {
   width: 80px;
   height: 80px;
   border-radius: 50%;
-  background-color: #334155;
+  background-color: var(--bg-tertiary);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 2rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
   transition: all 0.3s ease;
 }
 
 .is-active .team-logo {
-  background-color: #f97316;
+  background-color: var(--color-brand);
   transform: scale(1.1);
+  color: #fff;
 }
 
 .team-name {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #e2e8f0;
+  color: var(--text-primary);
   text-align: center;
 }
 
 .team-league {
   font-size: 1rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
   text-align: center;
 }
 
@@ -305,18 +285,19 @@ onUnmounted(() => {
   align-items: center;
   margin-bottom: 1.5rem;
   padding-bottom: 1rem;
-  border-bottom: 1px solid #334155;
+  border-bottom: 1px solid var(--border-main);
 }
 
 .filter-tabs {
   display: flex;
   gap: 0.5rem;
+  position: relative;
 }
 
 .filter-tab {
-  background-color: #000000;
-  color: #94a3b8;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-main);
   padding: 0.5rem 1rem;
   border-radius: 0.25rem;
   cursor: pointer;
@@ -324,28 +305,21 @@ onUnmounted(() => {
 }
 
 .filter-tab:hover {
-  color: #e2e8f0;
-  text-decoration: underline solid 2px;
-  text-underline-offset: 4px;
-  background-color: transparent;
+  color: var(--text-primary);
+  background-color: var(--bg-card-hover);
 }
 
 .filter-tab.active {
   background-color: transparent;
-  color: #e2e8f0;
-  border-color: #334155;
-}
-
-/* 筛选标签下划线 */
-.filter-tabs {
-  position: relative;
+  color: var(--text-primary);
+  border-color: var(--border-main);
 }
 
 .filter-underline {
   position: absolute;
   bottom: 0;
   height: 2px;
-  background-color: #f97316;
+  background-color: var(--color-brand);
   transition: all 0.3s ease;
   border-radius: 2px;
 }
@@ -357,25 +331,25 @@ onUnmounted(() => {
 }
 
 .filter-select {
-  background-color: #000000;
-  color: #e2e8f0;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-main);
   padding: 0.5rem;
   border-radius: 0.25rem;
   cursor: pointer;
 }
 
 .search-input {
-  background-color: #000000;
-  color: #e2e8f0;
-  border: 1px solid #334155;
+  background-color: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-main);
   padding: 0.5rem;
   border-radius: 0.25rem;
   width: 200px;
 }
 
 .search-input::placeholder {
-  color: #94a3b8;
+  color: var(--text-tertiary);
 }
 
 /* 比赛列表 */
@@ -391,17 +365,15 @@ onUnmounted(() => {
 }
 
 .match-card {
-  /* display: flex; */
-  background: linear-gradient(145deg, #0f172a, #000000);
-  border: 1px solid #1e293b;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 1.5rem;
   padding: 2rem;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  /* position: relative; */
   overflow: hidden;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
-  width: 30%;
+  position: relative;
 }
 
 .match-card::before {
@@ -417,9 +389,9 @@ onUnmounted(() => {
 }
 
 .match-card:hover {
-  border-color: #f97316;
+  border-color: var(--color-brand);
   transform: translateY(-4px);
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(249, 115, 22, 0.1);
+  box-shadow: var(--shadow-lg);
 }
 
 .match-card:hover::before {
@@ -430,6 +402,11 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  margin-bottom: 1.5rem;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-main);
+  padding-bottom: 0.75rem;
 }
 
 .match-status {
@@ -440,32 +417,24 @@ onUnmounted(() => {
 }
 
 .status-upcoming {
-  background-color: rgba(59, 130, 246, 0.2);
-  color: #3b82f6;
+  background-color: var(--color-info-bg);
+  color: var(--color-info);
 }
 
 .status-live {
-  background-color: rgba(239, 68, 68, 0.2);
-  color: #ef4444;
+  background-color: var(--color-error-bg);
+  color: var(--color-error);
   animation: pulse 2s infinite;
 }
 
 .status-finished {
-  background-color: rgba(100, 116, 139, 0.2);
-  color: #64748b;
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
 }
 
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.6; }
-}
-
-.match-header {
-  margin-bottom: 1.5rem;
-  font-size: 0.9rem;
-  color: #94a3b8;
-  border-bottom: 1px solid #1e293b;
-  padding-bottom: 0.75rem;
 }
 
 .match-teams {
@@ -496,14 +465,14 @@ onUnmounted(() => {
   width: 70px;
   height: 70px;
   border-radius: 50%;
-  background-color: #000000;
+  background-color: var(--bg-tertiary);
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
   font-size: 1.2rem;
-  color: #e2e8f0;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
   position: relative;
   overflow: hidden;
 }
@@ -516,21 +485,12 @@ onUnmounted(() => {
   height: 100%;
   object-fit: scale-down;
   padding: 8px;
-  background-color: #000000;
+  background-color: var(--bg-tertiary);
   z-index: 1;
 }
 
-.team-logo-small {
-  width: 70px;
-  height: 70px;
-  border-radius: 50%;
-  object-fit: cover;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
-  transition: transform 0.3s ease;
-}
-
-.match-card:hover .team-logo-small {
-  transform: scale(1.05);
+.match-card:hover .team-short {
+  border: 1px solid var(--color-brand);
 }
 
 .team-details {
@@ -543,7 +503,7 @@ onUnmounted(() => {
 .team-full-name {
   font-size: 1.1rem;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
   line-height: 1.3;
   margin-bottom: 0.25rem;
   white-space: nowrap;
@@ -552,22 +512,16 @@ onUnmounted(() => {
   max-width: 100%;
 }
 
-.team-short-name {
-  font-size: 0.75rem;
-  color: #94a3b8;
-}
-
 .team-score {
   font-size: 2rem;
   font-weight: 800;
-  color: #f1f5f9;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
   margin: 0 0.5rem;
 }
 
 .vs {
   font-size: 1rem;
-  color: #64748b;
+  color: var(--text-tertiary);
   font-weight: 700;
   margin: 0 1rem;
   position: relative;
@@ -576,48 +530,10 @@ onUnmounted(() => {
 
 .match-odds {
   display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.odd {
-  flex: 1;
-  background-color: #000000;
-  color: #e2e8f0;
-  padding: 0.5rem;
-  border-radius: 0.25rem;
-  text-align: center;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid #334155;
-  /* Add border */
-}
-
-.odd:hover {
-  background-color: #f97316;
-  /* Orange background on hover */
-  color: #ffffff;
-  /* White text on hover */
-  border-color: #f97316;
-  text-decoration: none;
-  /* Remove underline */
-}
-</style>
-/* ����������ʽ */
-.match-odds {
-  display: flex;
   gap: 1rem;
   margin-top: 1rem;
   padding-top: 1rem;
-  border-top: 1px solid #1e293b;
+  border-top: 1px solid var(--border-main);
 }
 
 .odd-btn {
@@ -625,27 +541,28 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background-color: #1e293b;
+  background-color: var(--bg-tertiary);
   padding: 0.5rem 1rem;
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s ease;
-  color: #94a3b8;
+  color: var(--text-secondary);
   border: 1px solid transparent;
 }
 
 .odd-btn:hover {
-  background-color: #334155;
-  color: #e2e8f0;
-  border-color: #475569;
+  background-color: var(--bg-card-hover);
+  color: var(--text-primary);
+  border-color: var(--border-hover);
 }
 
 .odd-value {
-  color: #f97316;
+  color: var(--color-brand);
   font-weight: 700;
   font-size: 1.1rem;
 }
 
 .odd-btn:hover .odd-value {
-  color: #ff9248;
+  color: var(--color-brand-hover);
 }
+</style>

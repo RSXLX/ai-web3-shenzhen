@@ -16,12 +16,14 @@ export interface CreateOrderRequest {
   amount: number;                 // 实际下注金额 (名义价值 = margin × leverage)
   odds: number;                   // 赔率
   oddsTs?: number;                // 赔率时间戳（毫秒）
-  option: 0 | 1;                  // 0=主队(Home), 1=客队(Away)
+  option: 1 | 2;                  // 1=主队(Home), 2=客队(Away)
   signature: string;              // 钱包签名
   orderType?: 'market' | 'limit'; // 订单类型，默认 'market'
   limitOdds?: number;             // 限价单目标赔率
   leverage?: number;              // 杠杆倍数 (1-10)
   margin?: number;                // 保证金（用户实际投入的本金）
+  takeProfitOdds?: number;        // 止盈目标赔率
+  stopLossOdds?: number;          // 止损目标赔率
 }
 
 /** 创建订单响应 */
@@ -139,8 +141,10 @@ export async function createOrder(
       signature: data.signature,
       order_type: data.orderType || 'market',
       limit_odds: data.limitOdds,
-      leverage: Number(data.leverage) || 1,
+      leverage: Math.floor(Number(data.leverage) || 1),
       margin: data.margin ? Number(data.margin) : undefined,
+      take_profit_odds: data.takeProfitOdds,
+      stop_loss_odds: data.stopLossOdds,
     }),
   });
 
@@ -161,6 +165,61 @@ export async function createOrder(
 
   return result.data;
 }
+
+/**
+ * 创建订单（带授权检查）
+ * 在下注前检查用户是否授权平台扣款，未授权时自动请求授权
+ * @param data 订单数据
+ * @param token JWT token（可选）
+ * @param onNeedApproval 需要授权时的回调（可选，用于显示UI）
+ * @param walletProvider Web3Modal 提供的 provider（必须传入以确保使用正确的钱包）
+ */
+export async function createOrderWithApproval(
+  data: CreateOrderRequest,
+  token?: string,
+  onNeedApproval?: () => Promise<boolean>,
+  walletProvider?: any
+): Promise<CreateOrderResponse> {
+  // 动态导入授权相关函数
+  const { needsApproval, approveKmark, getPlatformAddress } = await import('../utils/wallet');
+  
+  // 检查是否需要授权
+  const requiredAmount = data.amount * (data.leverage || 1);
+  const needApprove = await needsApproval(data.walletAddress, requiredAmount).catch(() => true);
+  
+  if (needApprove) {
+    console.log('[createOrderWithApproval] User needs to approve platform');
+    
+    // 如果有回调，询问用户是否继续
+    if (onNeedApproval) {
+      const shouldApprove = await onNeedApproval();
+      if (!shouldApprove) {
+        throw new Error('用户取消授权');
+      }
+    }
+    
+    // 执行授权（传入 walletProvider 确保使用正确的钱包）
+    try {
+      const platformAddress = getPlatformAddress();
+      const { status } = await approveKmark(platformAddress, undefined, walletProvider);
+      
+      if (status !== 'confirmed') {
+        throw new Error('授权交易失败');
+      }
+      
+      console.log('[createOrderWithApproval] Approval successful');
+    } catch (e: any) {
+      if (e.message.includes('取消')) {
+        throw new Error('用户取消了授权');
+      }
+      throw new Error(`授权失败: ${e.message}`);
+    }
+  }
+  
+  // 授权成功（或无需授权），继续下单
+  return createOrder(data, token);
+}
+
 
 /**
  * 领取订单奖励

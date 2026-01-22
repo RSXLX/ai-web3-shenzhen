@@ -7,9 +7,9 @@
         <span class="stat-label">{{ t('home.totalVolume') }}</span>
       </div>
     </div>
-    
+
     <div class="stat-divider"></div>
-    
+
     <div class="stat-item">
       <span class="stat-icon">🏆</span>
       <div class="stat-content">
@@ -17,9 +17,9 @@
         <span class="stat-label">{{ t('home.activeMarkets') }}</span>
       </div>
     </div>
-    
+
     <div class="stat-divider"></div>
-    
+
     <div class="stat-item">
       <span class="stat-icon">👥</span>
       <div class="stat-content">
@@ -64,10 +64,10 @@ function formatNumber(num: number): string {
   justify-content: center;
   align-items: center;
   gap: 2rem;
-  padding: 1rem 1.5rem;
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(139, 92, 246, 0.1));
-  border: 1px solid #334155;
-  border-radius: 0.75rem;
+  padding: 1.25rem 2rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
+  border-radius: var(--border-radius-lg, 12px);
 }
 
 .stat-item {
@@ -88,32 +88,32 @@ function formatNumber(num: number): string {
 .stat-value {
   font-size: 1.25rem;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .stat-label {
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .stat-divider {
   width: 1px;
   height: 40px;
-  background-color: #334155;
+  background-color: var(--border-main);
 }
 
-/* 响应式 */
+/* Responsive */
 @media (max-width: 768px) {
   .stats-bar {
     flex-direction: column;
     gap: 1rem;
   }
-  
+
   .stat-divider {
     width: 80%;
     height: 1px;
   }
-  
+
   .stat-item {
     width: 100%;
     justify-content: center;

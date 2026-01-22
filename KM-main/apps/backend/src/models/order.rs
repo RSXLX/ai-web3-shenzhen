@@ -56,4 +56,12 @@ pub struct Order {
     pub liquidated_at: Option<DateTime<Utc>>, // 强平时间
     #[sqlx(default)]
     pub liquidation_reason: Option<String>,   // 强平原因
+    
+    // 止盈止损字段
+    #[sqlx(default)]
+    pub take_profit_odds: Option<String>,     // 止盈目标赔率
+    #[sqlx(default)]
+    pub stop_loss_odds: Option<String>,       // 止损目标赔率
+    #[sqlx(default)]
+    pub tp_sl_status: Option<String>,         // none, tp_triggered, sl_triggered
 }

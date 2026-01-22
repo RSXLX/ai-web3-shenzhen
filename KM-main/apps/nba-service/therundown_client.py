@@ -14,34 +14,119 @@ from datetime import datetime, timezone, timedelta
 logger = logging.getLogger(__name__)
 
 class TheRundownClient:
-    """TheRundown API 客户端 (RapidAPI)"""
+    """TheRundown API 客户端 (RapidAPI) - 支持 API 池和故障切换"""
     
     def __init__(self):
-        self.api_key = os.environ.get('THERUNDOWN_API_KEY', '')
+        # 支持多个 API Key 的池
+        api_keys_str = os.environ.get('THERUNDOWN_API_KEYS', '')
+        # 兼容旧的单 key 配置
+        if not api_keys_str:
+            api_keys_str = os.environ.get('THERUNDOWN_API_KEY', '')
+        
+        # 解析 API keys，支持逗号分隔
+        self.api_keys = [k.strip() for k in api_keys_str.split(',') if k.strip()]
+        self.current_key_index = 0
+        self.failed_keys = set()  # 记录失败的 key
+        
         self.base_url = 'https://therundown-therundown-v1.p.rapidapi.com'
         self.sport_id = 4  # NBA
         self.last_delta_id = None
         
-        if not self.api_key:
-            logger.warning("THERUNDOWN_API_KEY not set")
+        if not self.api_keys:
+            logger.warning("No THERUNDOWN_API_KEYS configured")
+        else:
+            logger.info(f"TheRundown API Pool initialized with {len(self.api_keys)} API key(s)")
+    
+    @property
+    def api_key(self) -> str:
+        """获取当前活跃的 API key"""
+        if not self.api_keys:
+            return ''
+        return self.api_keys[self.current_key_index]
+    
+    def _switch_to_next_key(self) -> bool:
+        """切换到下一个可用的 API key
+        
+        Returns:
+            bool: True 如果成功切换到新 key，False 如果所有 key 都已失败
+        """
+        if len(self.api_keys) <= 1:
+            return False
+        
+        # 记录当前失败的 key
+        self.failed_keys.add(self.current_key_index)
+        
+        # 尝试找到下一个未失败的 key
+        for i in range(len(self.api_keys)):
+            next_index = (self.current_key_index + 1 + i) % len(self.api_keys)
+            if next_index not in self.failed_keys:
+                old_index = self.current_key_index
+                self.current_key_index = next_index
+                logger.warning(f"TheRundown API: Switching from key #{old_index + 1} to key #{next_index + 1}")
+                return True
+        
+        logger.error("TheRundown API: All API keys have failed")
+        return False
+    
+    def _reset_failed_keys(self):
+        """重置失败的 key 记录（允许重试之前失败的 key）"""
+        self.failed_keys.clear()
     
     def _get(self, endpoint: str, params: Dict = None) -> Optional[Dict]:
-        """通用GET请求 (RapidAPI格式)"""
+        """通用GET请求 (RapidAPI格式) - 支持故障切换"""
+        if not self.api_keys:
+            logger.error("No API keys available")
+            return None
+        
+        # 重置失败记录，每次新请求都给所有 key 机会
+        self._reset_failed_keys()
+        
         url = f"{self.base_url}{endpoint}"
+        max_attempts = len(self.api_keys)
         
-        # RapidAPI 需要特定的 headers
-        headers = {
-            'x-rapidapi-host': 'therundown-therundown-v1.p.rapidapi.com',
-            'x-rapidapi-key': self.api_key
-        }
+        for attempt in range(max_attempts):
+            # RapidAPI 需要特定的 headers
+            headers = {
+                'x-rapidapi-host': 'therundown-therundown-v1.p.rapidapi.com',
+                'x-rapidapi-key': self.api_key
+            }
+            
+            try:
+                response = requests.get(url, headers=headers, params=params, timeout=15)
+                
+                if response.ok:
+                    return response.json()
+                
+                # 处理各种错误状态码
+                status_code = response.status_code
+                
+                # 429: 请求过多，403: 禁止访问，401: 未授权 - 这些可能需要切换 key
+                if status_code in [429, 403, 401]:
+                    logger.warning(f"TheRundown API key #{self.current_key_index + 1} error: {status_code} - {response.text[:100]}")
+                    if self._switch_to_next_key():
+                        continue  # 尝试下一个 key
+                    else:
+                        logger.error(f"All API keys exhausted. Last error: {status_code}")
+                        return None
+                
+                # 其他错误（如 500）可能是服务端问题，也尝试切换
+                logger.error(f"TheRundown API error: {status_code} - {response.text[:200]}")
+                if attempt < max_attempts - 1 and self._switch_to_next_key():
+                    continue
+                return None
+                
+            except requests.exceptions.Timeout:
+                logger.warning(f"TheRundown API key #{self.current_key_index + 1} timeout")
+                if self._switch_to_next_key():
+                    continue
+                return None
+                
+            except Exception as e:
+                logger.error(f"TheRundown request failed with key #{self.current_key_index + 1}: {e}")
+                if self._switch_to_next_key():
+                    continue
+                return None
         
-        try:
-            response = requests.get(url, headers=headers, params=params, timeout=15)
-            if response.ok:
-                return response.json()
-            logger.error(f"TheRundown API error: {response.status_code} - {response.text[:200]}")
-        except Exception as e:
-            logger.error(f"TheRundown request failed: {e}")
         return None
     
     def get_events(self, date: Optional[str] = None, use_v2: bool = False) -> Optional[List[Dict]]:
@@ -257,7 +342,8 @@ if __name__ == '__main__':
     client = TheRundownClient()
     
     print("=== Testing TheRundown API (RapidAPI) ===")
-    print(f"API Key configured: {'Yes' if client.api_key else 'No'}")
+    print(f"API Pool: {len(client.api_keys)} key(s) configured")
+    print(f"Current Key Index: {client.current_key_index + 1}")
     print(f"Base URL: {client.base_url}")
     
     # 测试连接

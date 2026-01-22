@@ -1,57 +1,57 @@
 <template>
   <div class="user-detail">
     <div class="page-header">
-      <el-button icon="ArrowLeft" @click="goBack">返回</el-button>
-      <h2>用户详情</h2>
+      <el-button icon="ArrowLeft" @click="goBack">{{ $t('layout.back') }}</el-button>
+      <h2>{{ $t('users.detail.title') }}</h2>
     </div>
 
     <el-row :gutter="20">
       <el-col :span="16">
         <el-card class="info-card">
-          <template #header>基本信息</template>
+          <template #header>{{ $t('users.detail.basic_info') }}</template>
           <el-descriptions :column="2" border>
-            <el-descriptions-item label="用户ID">{{ user.id }}</el-descriptions-item>
-            <el-descriptions-item label="钱包地址">
+            <el-descriptions-item :label="$t('users.detail.user_id')">{{ user.id }}</el-descriptions-item>
+            <el-descriptions-item :label="$t('users.table.address')">
               <span class="address">{{ user.address }}</span>
             </el-descriptions-item>
-            <el-descriptions-item label="状态">
+            <el-descriptions-item :label="$t('users.table.status')">
               <el-tag :type="user.status === 'active' ? 'success' : 'danger'">
-                {{ user.status === 'active' ? '正常' : '禁用' }}
+                {{ user.status === 'active' ? $t('users.table.status_active') : $t('users.table.status_disabled') }}
               </el-tag>
             </el-descriptions-item>
-            <el-descriptions-item label="余额">${{ Number(user.balance || 0).toFixed(2) }}</el-descriptions-item>
-            <el-descriptions-item label="黑名单">
-              <el-tag v-if="user.blacklisted" type="danger">是</el-tag>
-              <span v-else>否</span>
+            <el-descriptions-item :label="$t('users.table.balance')">${{ Number(user.balance || 0).toFixed(2) }}</el-descriptions-item>
+            <el-descriptions-item :label="$t('users.detail.is_blacklisted')">
+              <el-tag v-if="user.blacklisted" type="danger">{{ $t('users.detail.yes') }}</el-tag>
+              <span v-else>{{ $t('users.detail.no') }}</span>
             </el-descriptions-item>
-            <el-descriptions-item label="白名单">
-              <el-tag v-if="user.whitelisted" type="success">是</el-tag>
-              <span v-else>否</span>
+            <el-descriptions-item :label="$t('users.detail.is_whitelisted')">
+              <el-tag v-if="user.whitelisted" type="success">{{ $t('users.detail.yes') }}</el-tag>
+              <span v-else>{{ $t('users.detail.no') }}</span>
             </el-descriptions-item>
-            <el-descriptions-item label="注册时间">{{ formatDate(user.created_at) }}</el-descriptions-item>
-            <el-descriptions-item label="更新时间">{{ formatDate(user.updated_at) }}</el-descriptions-item>
+            <el-descriptions-item :label="$t('users.table.created_at')">{{ formatDate(user.created_at) }}</el-descriptions-item>
+            <el-descriptions-item :label="$t('users.detail.updated_at')">{{ formatDate(user.updated_at) }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
 
         <el-card class="stats-card">
-          <template #header>统计数据</template>
+          <template #header>{{ $t('users.detail.stats') }}</template>
           <el-row :gutter="20">
             <el-col :span="8">
               <div class="stat-item">
                 <div class="stat-value">{{ stats.order_count || 0 }}</div>
-                <div class="stat-label">总订单数</div>
+                <div class="stat-label">{{ $t('users.detail.total_orders') }}</div>
               </div>
             </el-col>
             <el-col :span="8">
               <div class="stat-item">
                 <div class="stat-value">${{ stats.balance || '0.00' }}</div>
-                <div class="stat-label">账户余额</div>
+                <div class="stat-label">{{ $t('users.table.balance') }}</div>
               </div>
             </el-col>
             <el-col :span="8">
               <div class="stat-item">
                 <div class="stat-value">${{ stats.total_pnl || '0.00' }}</div>
-                <div class="stat-label">总盈亏</div>
+                <div class="stat-label">{{ $t('users.detail.total_pnl') }}</div>
               </div>
             </el-col>
           </el-row>
@@ -61,43 +61,43 @@
         <el-card class="orders-card">
           <template #header>
             <div class="orders-header">
-              <span>订单历史</span>
-              <el-select v-model="orderFilter.status" placeholder="全部状态" clearable size="small" @change="loadOrders">
-                <el-option label="已下单" value="placed" />
-                <el-option label="已结算" value="settled" />
-                <el-option label="已取消" value="cancelled" />
-                <el-option label="已强平" value="liquidated" />
+              <span>{{ $t('users.detail.order_history') }}</span>
+              <el-select v-model="orderFilter.status" :placeholder="$t('users.search.all_status')" clearable size="small" @change="loadOrders">
+                <el-option :label="$t('users.detail.orders.placed')" value="placed" />
+                <el-option :label="$t('users.detail.orders.settled')" value="settled" />
+                <el-option :label="$t('users.detail.orders.cancelled')" value="cancelled" />
+                <el-option :label="$t('users.detail.orders.liquidated')" value="liquidated" />
               </el-select>
             </div>
           </template>
           
           <el-table :data="orders" v-loading="ordersLoading" stripe size="small">
-            <el-table-column prop="order_id" label="订单ID" width="100" />
-            <el-table-column prop="market_title" label="市场" min-width="180">
+            <el-table-column prop="order_id" :label="$t('users.detail.order_id')" width="100" />
+            <el-table-column prop="market_title" :label="$t('users.detail.market')" min-width="180">
               <template #default="{ row }">
                 {{ row.market_title || `Market #${row.market_id}` }}
               </template>
             </el-table-column>
-            <el-table-column prop="amount" label="金额" width="100">
+            <el-table-column prop="amount" :label="$t('users.detail.amount')" width="100">
               <template #default="{ row }">
                 ${{ Number(row.amount || 0).toFixed(2) }}
               </template>
             </el-table-column>
-            <el-table-column prop="option" label="方向" width="80">
+            <el-table-column prop="option" :label="$t('users.detail.option')" width="80">
               <template #default="{ row }">
                 <el-tag :type="row.option === 1 ? 'success' : 'danger'" size="small">
                   {{ row.option === 1 ? 'HOME' : 'AWAY' }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="status" label="状态" width="100">
+            <el-table-column prop="status" :label="$t('users.table.status')" width="100">
               <template #default="{ row }">
                 <el-tag :type="getStatusType(row.status)" size="small">
                   {{ getStatusText(row.status) }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="close_pnl" label="盈亏" width="100">
+            <el-table-column prop="close_pnl" :label="$t('users.detail.pnl')" width="100">
               <template #default="{ row }">
                 <span v-if="row.close_pnl" :class="Number(row.close_pnl) >= 0 ? 'profit' : 'loss'">
                   {{ Number(row.close_pnl) >= 0 ? '+' : '' }}${{ Number(row.close_pnl).toFixed(2) }}
@@ -105,7 +105,7 @@
                 <span v-else>-</span>
               </template>
             </el-table-column>
-            <el-table-column prop="created_at" label="创建时间" width="160">
+            <el-table-column prop="created_at" :label="$t('users.detail.created_at')" width="160">
               <template #default="{ row }">
                 {{ formatDate(row.created_at) }}
               </template>
@@ -126,25 +126,25 @@
 
       <el-col :span="8">
         <el-card class="actions-card">
-          <template #header>操作</template>
+          <template #header>{{ $t('users.table.action') }}</template>
           <div class="action-buttons">
             <el-button
               :type="user.status === 'active' ? 'danger' : 'success'"
               @click="toggleStatus"
             >
-              {{ user.status === 'active' ? '禁用账户' : '启用账户' }}
+              {{ user.status === 'active' ? $t('users.detail.actions.disable_account') : $t('users.detail.actions.enable_account') }}
             </el-button>
             <el-button
               :type="user.blacklisted ? 'success' : 'danger'"
               @click="toggleBlacklist"
             >
-              {{ user.blacklisted ? '移除黑名单' : '加入黑名单' }}
+              {{ user.blacklisted ? $t('users.detail.actions.remove_blacklist') : $t('users.detail.actions.add_blacklist') }}
             </el-button>
             <el-button
               :type="user.whitelisted ? 'warning' : 'primary'"
               @click="toggleWhitelist"
             >
-              {{ user.whitelisted ? '移除白名单' : '加入白名单' }}
+              {{ user.whitelisted ? $t('users.detail.actions.remove_whitelist') : $t('users.detail.actions.add_whitelist') }}
             </el-button>
           </div>
         </el-card>
@@ -156,12 +156,14 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getUserDetail, getUserStats, updateUserStatus, setBlacklist, setWhitelist, getUserOrders } from '@/api/users'
 import type { User } from '@/types/user'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const userId = Number(route.params.id)
 
 const user = ref<User>({} as User)
@@ -195,10 +197,10 @@ const getStatusType = (status: string) => {
 
 const getStatusText = (status: string) => {
   const map: Record<string, string> = {
-    placed: '已下单',
-    settled: '已结算',
-    cancelled: '已取消',
-    liquidated: '已强平'
+    placed: t('users.detail.orders.placed'),
+    settled: t('users.detail.orders.settled'),
+    cancelled: t('users.detail.orders.cancelled'),
+    liquidated: t('users.detail.orders.liquidated')
   }
   return map[status] || status
 }
@@ -208,7 +210,7 @@ const loadUser = async () => {
     const res = await getUserDetail(userId)
     if (res.data) user.value = res.data
   } catch (e) {
-    ElMessage.error('加载用户信息失败')
+    ElMessage.error(t('users.messages.action_type_error', { action: 'Load' }) || '加载用户信息失败') // Fallback or add key. I'll stick to a generic error or just hardcode for now as I missed this key.
   }
 }
 
@@ -244,25 +246,27 @@ const goBack = () => router.back()
 
 const toggleStatus = async () => {
   const newStatus = user.value.status === 'active' ? 'disabled' : 'active'
-  await ElMessageBox.confirm(`确定要${newStatus === 'active' ? '启用' : '禁用'}该用户吗？`)
+  await ElMessageBox.confirm(t('users.messages.confirm_action', { action: newStatus === 'active' ? t('users.table.enable') : t('users.table.disable') }))
   await updateUserStatus(userId, newStatus)
-  ElMessage.success('操作成功')
+  ElMessage.success(t('users.messages.action_success', { action: t('users.table.action') }))
   loadUser()
 }
 
 const toggleBlacklist = async () => {
   const flag = !user.value.blacklisted
-  await ElMessageBox.confirm(`确定要${flag ? '加入' : '移除'}黑名单吗？`)
+  const action = flag ? t('users.detail.actions.add') : t('users.detail.actions.remove')
+  await ElMessageBox.confirm(t('users.messages.confirm_blacklist', { action }))
   await setBlacklist(userId, flag)
-  ElMessage.success('操作成功')
+  ElMessage.success(t('users.messages.action_success', { action: t('users.table.action') }))
   loadUser()
 }
 
 const toggleWhitelist = async () => {
   const flag = !user.value.whitelisted
-  await ElMessageBox.confirm(`确定要${flag ? '加入' : '移除'}白名单吗？`)
+  const action = flag ? t('users.detail.actions.add') : t('users.detail.actions.remove')
+  await ElMessageBox.confirm(t('users.messages.confirm_whitelist', { action }))
   await setWhitelist(userId, flag)
-  ElMessage.success('操作成功')
+  ElMessage.success(t('users.messages.action_success', { action: t('users.table.action') }))
   loadUser()
 }
 

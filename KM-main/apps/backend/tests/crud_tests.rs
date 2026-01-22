@@ -1,4 +1,4 @@
-use kmarket_backend::repository::{user_repo::{UserRepository, CreateUserRequest}, market_repo::{MarketRepository, CreateMarketRequest}, order_repo::{OrderRepository, CreateOrderRequest}};
+﻿use kmarket_backend::repository::{user_repo::{UserRepository, CreateUserRequest}, market_repo::{MarketRepository, CreateMarketRequest}, order_repo::{OrderRepository, CreateOrderRequest}};
 #[path = "common/helpers.rs"]
 mod helpers;
 
@@ -29,7 +29,8 @@ async fn test_crud_users_markets_orders() {
     // Create order
     let orepo = OrderRepository::new(pool.clone());
     let order = orepo.create_with_audit(CreateOrderRequest {
-        order_id: 660001, user_id: user.id, market_id: market.id, amount: 2.5, odds: 1.8, option: 0
+        order_id: 660001, user_id: user.id, market_id: market.id, amount: 2.5, odds: 1.8, option: 0,
+        signature: String::new(), fixture_id: None, leverage: None, margin: None, take_profit_odds: None, stop_loss_odds: None
     }).await.unwrap();
 
     // Read order by id

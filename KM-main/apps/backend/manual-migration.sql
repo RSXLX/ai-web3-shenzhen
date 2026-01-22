@@ -51,6 +51,42 @@ BEGIN
                    WHERE table_name='orders' AND column_name='filled_at') THEN
         ALTER TABLE orders ADD COLUMN filled_at TIMESTAMPTZ;
     END IF;
+
+    -- Add take_profit_odds column (TP/SL feature)
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+                   WHERE table_name='orders' AND column_name='take_profit_odds') THEN
+        ALTER TABLE orders ADD COLUMN take_profit_odds DECIMAL(10, 2) DEFAULT NULL;
+    END IF;
+
+    -- Add stop_loss_odds column (TP/SL feature)
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+                   WHERE table_name='orders' AND column_name='stop_loss_odds') THEN
+        ALTER TABLE orders ADD COLUMN stop_loss_odds DECIMAL(10, 2) DEFAULT NULL;
+    END IF;
+
+    -- Add tp_sl_status column (TP/SL feature)
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+                   WHERE table_name='orders' AND column_name='tp_sl_status') THEN
+        ALTER TABLE orders ADD COLUMN tp_sl_status VARCHAR(20) DEFAULT 'none';
+    END IF;
+
+    -- Add close_price column (auto-close feature)
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+                   WHERE table_name='orders' AND column_name='close_price') THEN
+        ALTER TABLE orders ADD COLUMN close_price DECIMAL(20, 8) DEFAULT NULL;
+    END IF;
+
+    -- Add close_pnl column (auto-close feature)
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+                   WHERE table_name='orders' AND column_name='close_pnl') THEN
+        ALTER TABLE orders ADD COLUMN close_pnl DECIMAL(20, 8) DEFAULT NULL;
+    END IF;
+
+    -- Add closed_at column (auto-close feature)
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns 
+                   WHERE table_name='orders' AND column_name='closed_at') THEN
+        ALTER TABLE orders ADD COLUMN closed_at TIMESTAMPTZ DEFAULT NULL;
+    END IF;
 END $$;
 
 -- Create indexes if they don't exist
@@ -64,5 +100,11 @@ COMMENT ON COLUMN orders.submitted_odds IS '用户提交的原始赔率';
 COMMENT ON COLUMN orders.validated_odds IS '服务端校验后使用的赔率';
 COMMENT ON COLUMN orders.odds_tick_id IS '关联的赔率数据记录ID(来自odds_ticks表)';
 COMMENT ON COLUMN orders.limit_odds IS '限价单的目标成交赔率';
+COMMENT ON COLUMN orders.take_profit_odds IS '止盈目标赔率';
+COMMENT ON COLUMN orders.stop_loss_odds IS '止损目标赔率';
+COMMENT ON COLUMN orders.tp_sl_status IS '止盈止损状态: none, triggered';
+COMMENT ON COLUMN orders.close_price IS '平仓价格';
+COMMENT ON COLUMN orders.close_pnl IS '平仓盈亏';
+COMMENT ON COLUMN orders.closed_at IS '平仓时间';
 
 SELECT 'Migration completed successfully!' as status;

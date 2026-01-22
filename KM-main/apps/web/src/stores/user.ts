@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { connectMetaMask, signMessage, getChainId, formatAddress, onAccountsChanged } from '../utils/wallet';
+import { connectMetaMask, signMessage, getChainId, formatAddress, onAccountsChanged, checkKmarkAllowance } from '../utils/wallet';
 import { getNonce, verify, logout as apiLogout } from '../api/auth';
 import { getProfile, getStats, getOrders, uploadAvatar, getBalance, type UserProfile, type UserStats, type UserOrder } from '../api/user';
 
@@ -15,6 +15,7 @@ export const useUserStore = defineStore('user', () => {
   const ordersPage = ref(1);
   const ordersPageSize = ref(20);
   const balance = ref<string>('0');
+  const isApproved = ref<boolean | null>(null);  // null=未知, true=已授权, false=未授权
   const isLoading = ref(false);
   const error = ref<string>('');
 
@@ -120,6 +121,9 @@ export const useUserStore = defineStore('user', () => {
       // 6. 获取用户信息
       await fetchProfile();
       
+      // 7. 检查授权状态
+      await fetchApprovalStatus();
+      
       return newToken;
     } catch (e: any) {
       error.value = e.message || '登录失败';
@@ -168,6 +172,23 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
+  // 获取授权状态
+  async function fetchApprovalStatus() {
+    if (!walletAddress.value) {
+      isApproved.value = null;
+      return;
+    }
+
+    try {
+      const result = await checkKmarkAllowance(walletAddress.value);
+      isApproved.value = result.isApproved;
+      console.log('[fetchApprovalStatus] isApproved:', result.isApproved, 'allowance:', result.allowance);
+    } catch (e: any) {
+      console.error('获取授权状态失败:', e);
+      isApproved.value = null;
+    }
+  }
+
   // 获取用户订单
   // 获取用户订单
   async function fetchOrders(page: number = 1, pageSize: number = 20, status?: string) {
@@ -212,6 +233,7 @@ export const useUserStore = defineStore('user', () => {
     userProfile.value = null;
     userStats.value = null;
     userOrders.value = [];
+    isApproved.value = null;
     localStorage.removeItem('userToken');
   }
 
@@ -233,6 +255,7 @@ export const useUserStore = defineStore('user', () => {
     ordersPage,
     ordersPageSize,
     balance,
+    isApproved,
     isLoading,
     error,
     
@@ -249,6 +272,7 @@ export const useUserStore = defineStore('user', () => {
     fetchProfile,
     fetchStats,
     fetchBalance,
+    fetchApprovalStatus,
     fetchOrders,
     uploadUserAvatar,
     logout,

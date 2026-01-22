@@ -19,7 +19,7 @@ abigen!(
         function nextMarketId() external view returns (uint256)
         function getMarketStats(uint256 marketId) external view returns (uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders)
         function getMarket(uint256 marketId) external view returns (tuple(uint256 id, string title, string description, string optionA, string optionB, uint256 startTime, uint256 endTime, uint8 status, uint8 result, uint256 totalBetsA, uint256 totalBetsB, uint256 totalAmountA, uint256 totalAmountB, uint256 totalOrders, uint256 platformFeeRate, uint256 platformFeeCollected, uint256 createdAt, uint256 settledAt))
-        function placeOrder(uint256 marketId, uint8 option, uint256 amount, uint256 odds, bytes calldata signature) external
+        function placeBet(uint256 marketId, uint256 amount, uint8 option, uint256 currentOdds, uint256 maxSlippage) external returns (uint256)
     ]"
 );
 
@@ -32,6 +32,10 @@ abigen!(
         function decimals() external view returns (uint8)
         function totalSupply() external view returns (uint256)
         function MAX_SUPPLY() external view returns (uint256)
+        function transfer(address to, uint256 amount) external returns (bool)
+        function approve(address spender, uint256 amount) external returns (bool)
+        function transferFrom(address from, address to, uint256 amount) external returns (bool)
+        function allowance(address owner, address spender) external view returns (uint256)
     ]"
 );
 
@@ -107,6 +111,12 @@ impl EthSettlementService {
         let client = Arc::new(SignerMiddleware::new(provider, wallet));
         let contract = PredictionMarket::new(cfg.contract_address, client);
         Ok(Self { contract })
+    }
+
+    pub async fn from_env() -> Result<Self> {
+        let contract_address = std::env::var("CONTRACT_ADDRESS").context("CONTRACT_ADDRESS not found")?;
+        let cfg = EthConfig::from_env_for(&contract_address)?;
+        Self::new(cfg).await
     }
 
     pub async fn get_market(&self, market_id: U256) -> Result<MarketInfo> {
@@ -280,6 +290,9 @@ impl EthSettlementService {
 
         Ok(receipt)
     }
+    pub fn address(&self) -> Address {
+        self.contract.client().address()
+    }
 }
 
 pub struct MarketInfo { pub status: u8, pub end_time: U256 }
@@ -317,5 +330,40 @@ impl KmarkTokenService {
     pub async fn token_decimals(&self) -> Result<u8> {
         let d = self.contract.decimals().call().await.context("Failed to call decimals")?;
         Ok(d)
+    }
+
+    /// 查询用户对某地址的授权额度
+    pub async fn allowance(&self, owner: Address, spender: Address) -> Result<U256> {
+        let allowance = self.contract.allowance(owner, spender).call().await
+            .context("Failed to call allowance")?;
+        Ok(allowance)
+    }
+
+    /// 从平台金库转账给用户（用于结算/平仓发放）
+    pub async fn transfer(&self, to: Address, amount: U256, gas_limit: U256, gas_price: U256) -> Result<TransactionReceipt> {
+        let tx = self.contract.transfer(to, amount).gas(gas_limit).gas_price(gas_price);
+        let pending = tx.send().await.context("Failed to send transfer tx")?;
+        let receipt = pending.await.context("Transfer transaction failed")?
+            .ok_or_else(|| anyhow::anyhow!("Transfer receipt not found"))?;
+        Ok(receipt)
+    }
+
+    /// 从用户钱包扣款到平台金库（用于下注扣费，需用户先 approve）
+    pub async fn transfer_from(&self, from: Address, to: Address, amount: U256, gas_limit: U256, gas_price: U256) -> Result<TransactionReceipt> {
+        let tx = self.contract.transfer_from(from, to, amount).gas(gas_limit).gas_price(gas_price);
+        let pending = tx.send().await.context("Failed to send transferFrom tx")?;
+        let receipt = pending.await.context("TransferFrom transaction failed")?
+            .ok_or_else(|| anyhow::anyhow!("TransferFrom receipt not found"))?;
+        
+        // 检查交易状态：status = 1 表示成功，status = 0 表示失败
+        if receipt.status != Some(ethers::types::U64::from(1)) {
+            return Err(anyhow::anyhow!(
+                "TransferFrom transaction reverted: tx_hash={:?}, status={:?}",
+                receipt.transaction_hash,
+                receipt.status
+            ));
+        }
+        
+        Ok(receipt)
     }
 }

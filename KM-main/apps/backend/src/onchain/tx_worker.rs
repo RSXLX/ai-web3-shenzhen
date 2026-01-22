@@ -9,7 +9,7 @@ use ethers::prelude::*;
 use std::str::FromStr;
 use std::collections::HashMap;
 use sqlx::{PgPool, Row};
-use crate::onchain::eth::{PredictionMarketCalls, PlaceOrderCall};
+use crate::onchain::eth::{PredictionMarketCalls, PlaceBetCall};
 use ethers::abi::AbiEncode;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,12 +76,13 @@ pub async fn recover_pending_orders(db_pool: &PgPool, tx_sender: &Sender<Relayer
             
             let signature_bytes = Bytes::from_str(&signature).unwrap_or_default();
 
-            let call = PredictionMarketCalls::PlaceOrder(PlaceOrderCall {
+            // placeBet(marketId, amount, option, currentOdds, maxSlippage)
+            let call = PredictionMarketCalls::PlaceBet(PlaceBetCall {
                 market_id: U256::from(market_id),
-                option: option as u8,
                 amount: U256::from((amount_f64 * 1e18) as u64),
-                odds: U256::from((odds_f64 * 100.0) as u64),
-                signature: signature_bytes,
+                option: option as u8,
+                current_odds: U256::from((odds_f64 * 100.0) as u64),
+                max_slippage: U256::from(5u64),  // Default 5% slippage
             });
 
             let data_vec = call.encode();
@@ -190,8 +191,8 @@ async fn process_task(
     let tx_hash_str = format!("{:?}", tx_hash);
     let relayer_addr_str = format!("{:?}", relayer_addr);
     
-    // Status SUBMITTED only in onchain_status
-    sqlx::query("UPDATE orders SET onchain_status = 'SUBMITTED', tx_hash = $1, relayer_address = $2 WHERE order_id = $3")
+    // Status SUBMITTED only in onchain_status, also set status to placed (tx submitted successfully)
+    sqlx::query("UPDATE orders SET status = 'placed', onchain_status = 'SUBMITTED', tx_hash = $1, relayer_address = $2 WHERE order_id = $3")
         .bind(&tx_hash_str)
         .bind(&relayer_addr_str)
         .bind(order_id)
@@ -222,17 +223,24 @@ async fn wait_for_confirmation(tx_hash: TxHash, order_id: i64, db_pool: PgPool, 
 
         match chain_service.get_transaction_receipt(tx_hash).await {
             Ok(Some(receipt)) => {
-                let status = if receipt.status.map(|s| s.as_u64()) == Some(1) { "CONFIRMED" } else { "FAILED" };
+                let raw_status = receipt.status.map(|s| s.as_u64());
+                tracing::info!("Order {} receipt received: raw_status={:?}", order_id, raw_status);
+                
+                let status = if raw_status == Some(1) { "CONFIRMED" } else { "FAILED" };
                 // Use i64 for gas_used to avoid f64/Decimal issues
                 let gas_used = receipt.gas_used.unwrap_or_default().as_u64() as i64;
                 
-                tracing::info!("Order {} confirmed: {}", order_id, status);
+                tracing::info!("Order {} confirmed: status={}, gas_used={}", order_id, status, gas_used);
                 
                 if status == "CONFIRMED" {
-                    let _ = sqlx::query("UPDATE orders SET onchain_status = 'CONFIRMED', gas_used = $1 WHERE order_id = $2")
+                    let result = sqlx::query("UPDATE orders SET status = 'placed', onchain_status = 'CONFIRMED', gas_used = $1 WHERE order_id = $2")
                         .bind(gas_used)
                         .bind(order_id)
                         .execute(&db_pool).await;
+                    match result {
+                        Ok(r) => tracing::info!("Order {} status updated to placed, rows_affected={}", order_id, r.rows_affected()),
+                        Err(e) => tracing::error!("Order {} failed to update status: {}", order_id, e),
+                    }
                 } else {
                     let _ = sqlx::query("UPDATE orders SET status = 'cancelled', onchain_status = 'FAILED', gas_used = $1 WHERE order_id = $2")
                         .bind(gas_used)

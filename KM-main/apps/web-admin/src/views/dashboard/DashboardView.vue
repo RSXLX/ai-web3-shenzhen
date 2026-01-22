@@ -1,6 +1,6 @@
 <template>
   <div class="dashboard">
-    <h2 class="page-title">仪表盘</h2>
+    <h2 class="page-title">{{ $t('dashboard.title') }}</h2>
 
     <!-- 统计卡片 -->
     <el-row :gutter="20" class="stat-cards">
@@ -11,7 +11,7 @@
           </div>
           <div class="stat-info">
             <div class="stat-value">{{ stats.totalUsers }}</div>
-            <div class="stat-label">总用户数</div>
+            <div class="stat-label">{{ $t('dashboard.stats.total_users') }}</div>
           </div>
         </el-card>
       </el-col>
@@ -22,7 +22,7 @@
           </div>
           <div class="stat-info">
             <div class="stat-value">{{ stats.totalOrders }}</div>
-            <div class="stat-label">总订单数</div>
+            <div class="stat-label">{{ $t('dashboard.stats.total_orders') }}</div>
           </div>
         </el-card>
       </el-col>
@@ -33,7 +33,7 @@
           </div>
           <div class="stat-info">
             <div class="stat-value">{{ stats.activeMarkets }}</div>
-            <div class="stat-label">活跃市场</div>
+            <div class="stat-label">{{ $t('dashboard.stats.active_markets') }}</div>
           </div>
         </el-card>
       </el-col>
@@ -44,7 +44,7 @@
           </div>
           <div class="stat-info">
             <div class="stat-value">${{ formatNumber(stats.totalVolume) }}</div>
-            <div class="stat-label">总交易量</div>
+            <div class="stat-label">{{ $t('dashboard.stats.total_volume') }}</div>
           </div>
         </el-card>
       </el-col>
@@ -56,10 +56,10 @@
         <el-card class="chart-card">
           <template #header>
             <div class="card-header">
-              <span>订单趋势</span>
+              <span>{{ $t('dashboard.charts.order_trend') }}</span>
               <el-radio-group v-model="chartRange" size="small">
-                <el-radio-button value="7">近7天</el-radio-button>
-                <el-radio-button value="30">近30天</el-radio-button>
+                <el-radio-button value="7">{{ $t('dashboard.charts.days_7') }}</el-radio-button>
+                <el-radio-button value="30">{{ $t('dashboard.charts.days_30') }}</el-radio-button>
               </el-radio-group>
             </div>
           </template>
@@ -69,7 +69,7 @@
       <el-col :span="8">
         <el-card class="chart-card">
           <template #header>
-            <span>市场分布</span>
+            <span>{{ $t('dashboard.charts.market_dist') }}</span>
           </template>
           <div ref="pieChartRef" class="chart-container"></div>
         </el-card>
@@ -81,17 +81,17 @@
       <el-col :span="12">
         <el-card>
           <template #header>
-            <span>待处理订单</span>
+            <span>{{ $t('dashboard.pending.orders_title') }}</span>
           </template>
-          <el-empty v-if="pendingOrders.length === 0" description="暂无待处理订单" />
+          <el-empty v-if="pendingOrders.length === 0" :description="$t('dashboard.pending.no_orders')" />
           <el-table v-else :data="pendingOrders" size="small">
-            <el-table-column prop="id" label="订单ID" width="80" />
-            <el-table-column prop="user_id" label="用户" width="100" />
-            <el-table-column prop="amount" label="金额" />
-            <el-table-column label="操作" width="80">
+            <el-table-column prop="id" :label="$t('users.detail.order_id')" width="80" />
+            <el-table-column prop="user_id" :label="$t('dashboard.pending.user')" width="100" />
+            <el-table-column prop="amount" :label="$t('dashboard.pending.amount')" />
+            <el-table-column :label="$t('users.table.action')" width="80">
               <template #default="{ row }">
                 <el-button type="primary" link size="small" @click="goToOrder(row.id)">
-                  查看
+                  {{ $t('users.table.detail') }}
                 </el-button>
               </template>
             </el-table-column>
@@ -101,17 +101,18 @@
       <el-col :span="12">
         <el-card>
           <template #header>
-            <span>待结算市场</span>
+
+            <span>{{ $t('dashboard.pending.markets_title') }}</span>
           </template>
-          <el-empty v-if="pendingMarkets.length === 0" description="暂无待结算市场" />
+          <el-empty v-if="pendingMarkets.length === 0" :description="$t('dashboard.pending.no_markets')" />
           <el-table v-else :data="pendingMarkets" size="small">
-            <el-table-column prop="id" label="市场ID" width="80" />
-            <el-table-column prop="home_team" label="主队" />
-            <el-table-column prop="away_team" label="客队" />
-            <el-table-column label="操作" width="80">
+            <el-table-column prop="id" :label="$t('users.detail.market') + ' ID'" width="80" />
+            <el-table-column prop="home_team" :label="$t('dashboard.pending.home_team')" />
+            <el-table-column prop="away_team" :label="$t('dashboard.pending.away_team')" />
+            <el-table-column :label="$t('users.table.action')" width="80">
               <template #default="{ row }">
                 <el-button type="primary" link size="small" @click="goToMarket(row.id)">
-                  查看
+                  {{ $t('users.table.detail') }}
                 </el-button>
               </template>
             </el-table-column>
@@ -125,6 +126,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
 import {
@@ -138,6 +140,7 @@ import {
 } from '@/api/dashboard'
 
 const router = useRouter()
+const { t } = useI18n()
 
 const lineChartRef = ref<HTMLElement>()
 const pieChartRef = ref<HTMLElement>()
@@ -184,7 +187,7 @@ const loadStats = async () => {
       stats.totalVolume = Number(res.data.total_volume || 0)
     }
   } catch (e) {
-    ElMessage.error('加载统计数据失败')
+    ElMessage.error(t('dashboard.errors.load_stats'))
   }
 }
 
@@ -195,8 +198,9 @@ const loadPendingOrders = async () => {
     if (res.data) {
       pendingOrders.value = res.data
     }
+
   } catch (e) {
-    console.error('加载待处理订单失败', e)
+    console.error(t('dashboard.errors.load_orders'), e)
   }
 }
 
@@ -207,8 +211,9 @@ const loadPendingMarkets = async () => {
     if (res.data) {
       pendingMarkets.value = res.data
     }
+
   } catch (e) {
-    console.error('加载待结算市场失败', e)
+    console.error(t('dashboard.errors.load_markets'), e)
   }
 }
 
@@ -226,8 +231,9 @@ const loadOrderTrends = async () => {
         series: [{ data: counts }],
       })
     }
+
   } catch (e) {
-    console.error('加载订单趋势失败', e)
+    console.error(t('dashboard.errors.load_trend'), e)
   }
 }
 
@@ -245,8 +251,9 @@ const loadMarketDistribution = async () => {
         series: [{ data }],
       })
     }
+
   } catch (e) {
-    console.error('加载市场分布失败', e)
+    console.error(t('dashboard.errors.load_dist'), e)
   }
 }
 
@@ -262,7 +269,7 @@ const initCharts = () => {
       yAxis: { type: 'value' },
       series: [
         {
-          name: '订单数',
+          name: t('dashboard.charts.orders'),
           type: 'line',
           smooth: true,
           data: [],
@@ -284,7 +291,7 @@ const initCharts = () => {
       legend: { bottom: '5%', left: 'center' },
       series: [
         {
-          name: '市场分布',
+          name: t('dashboard.charts.market_dist'),
           type: 'pie',
           radius: ['40%', '70%'],
           avoidLabelOverlap: false,

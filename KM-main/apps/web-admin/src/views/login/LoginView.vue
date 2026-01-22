@@ -3,8 +3,8 @@
     <div class="login-card">
       <div class="login-header">
         <img src="@/assets/logo.svg" alt="Logo" class="logo" />
-        <h1>KMarket 管理后台</h1>
-        <p>请使用管理员账号登录</p>
+        <h1>{{ $t('login.title') }}</h1>
+        <p>{{ $t('login.subtitle') }}</p>
       </div>
 
       <el-form
@@ -17,7 +17,7 @@
         <el-form-item prop="email">
           <el-input
             v-model="form.email"
-            placeholder="请输入邮箱"
+            :placeholder="$t('login.email_placeholder')"
             prefix-icon="User"
             size="large"
           />
@@ -27,7 +27,7 @@
           <el-input
             v-model="form.password"
             type="password"
-            placeholder="请输入密码"
+            :placeholder="$t('login.password_placeholder')"
             prefix-icon="Lock"
             size="large"
             show-password
@@ -43,7 +43,7 @@
             class="login-btn"
             @click="handleLogin"
           >
-            {{ loading ? '登录中...' : '登录' }}
+            {{ loading ? $t('login.submitting') : $t('login.submit') }}
           </el-button>
         </el-form-item>
       </el-form>
@@ -54,6 +54,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useAuthStore } from '@/stores'
@@ -61,6 +62,7 @@ import { useAuthStore } from '@/stores'
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+const { t } = useI18n()
 
 const formRef = ref<FormInstance>()
 const loading = ref(false)
@@ -70,16 +72,16 @@ const form = reactive({
   password: '',
 })
 
-const rules: FormRules = {
+const rules = reactive<FormRules>({
   email: [
-    { required: true, message: '请输入邮箱', trigger: 'blur' },
-    { type: 'email', message: '请输入有效的邮箱地址', trigger: 'blur' },
+    { required: true, message: t('login.rules.email_required'), trigger: 'blur' },
+    { type: 'email', message: t('login.rules.email_invalid'), trigger: 'blur' },
   ],
   password: [
-    { required: true, message: '请输入密码', trigger: 'blur' },
-    { min: 6, message: '密码至少6个字符', trigger: 'blur' },
+    { required: true, message: t('login.rules.password_required'), trigger: 'blur' },
+    { min: 6, message: t('login.rules.password_length'), trigger: 'blur' },
   ],
-}
+})
 
 const handleLogin = async () => {
   const valid = await formRef.value?.validate().catch(() => false)
@@ -88,11 +90,11 @@ const handleLogin = async () => {
   loading.value = true
   try {
     await authStore.login(form.email, form.password)
-    ElMessage.success('登录成功')
+    ElMessage.success(t('login.messages.success'))
     const redirect = route.query.redirect as string
     router.push(redirect || '/dashboard')
   } catch (e: unknown) {
-    ElMessage.error((e as Error).message || '登录失败')
+    ElMessage.error((e as Error).message || t('login.messages.failed'))
   } finally {
     loading.value = false
   }
@@ -100,7 +102,7 @@ const handleLogin = async () => {
 
 onMounted(() => {
   if (authStore.token) {
-    ElMessage.success('检测到已登录，自动跳转')
+    ElMessage.success(t('login.messages.auto_redirect'))
     const redirect = route.query.redirect as string
     router.push(redirect || '/dashboard')
   }

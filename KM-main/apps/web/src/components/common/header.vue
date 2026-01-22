@@ -3,15 +3,10 @@
     <!-- 侧边栏导航 -->
     <aside class="sidebar" :class="{ 'collapsed': isSidebarCollapsed }">
       <div class="sidebar-header">
-        <div class="sidebar-logo">
+        <div class="sidebar-logo" @click="toggleSidebar" :title="isSidebarCollapsed ? t('common.expand') : t('common.collapse')">
+          <img :src="logoUrl" alt="KMarket" class="logo-image" />
           <span class="logo-text" v-show="!isSidebarCollapsed">KMarket</span>
-          <span class="logo-text-short" v-show="isSidebarCollapsed">K</span>
         </div>
-        <button class="toggle-btn" @click="toggleSidebar" :title="isSidebarCollapsed ? t('common.expand') : t('common.collapse')">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :class="{ 'rotated': isSidebarCollapsed }">
-            <polyline points="15 18 9 12 15 6"></polyline>
-          </svg>
-        </button>
       </div>
       
       <nav class="sidebar-nav">
@@ -32,16 +27,7 @@
           <span class="nav-text" v-show="!isSidebarCollapsed">{{ t('common.sports') }}</span>
         </router-link>
         
-        <router-link to="/casino" class="sidebar-nav-item" active-class="active" :title="isSidebarCollapsed ? t('common.casino') : ''">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="nav-icon">
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-            <circle cx="8.5" cy="8.5" r="1.5"></circle>
-            <circle cx="15.5" cy="8.5" r="1.5"></circle>
-            <circle cx="8.5" cy="15.5" r="1.5"></circle>
-            <circle cx="15.5" cy="15.5" r="1.5"></circle>
-          </svg>
-          <span class="nav-text" v-show="!isSidebarCollapsed">{{ t('common.casino') }}</span>
-        </router-link>
+
         
         <router-link to="/stats" class="sidebar-nav-item" active-class="active" :title="isSidebarCollapsed ? t('common.stats') : ''">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="nav-icon">
@@ -51,6 +37,29 @@
           </svg>
           <span class="nav-text" v-show="!isSidebarCollapsed">{{ t('common.stats') }}</span>
         </router-link>
+        
+        <router-link to="/rewards" class="sidebar-nav-item" active-class="active" :title="isSidebarCollapsed ? t('common.rewards') : ''">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="nav-icon">
+            <path d="M20 12v10H4V12"></path>
+            <path d="M2 7h20v5H2z"></path>
+            <path d="M12 22V7"></path>
+            <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path>
+            <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path>
+          </svg>
+          <span class="nav-text" v-show="!isSidebarCollapsed">{{ t('common.rewards') }}</span>
+        </router-link>
+        
+        <router-link to="/leaderboard" class="sidebar-nav-item" active-class="active" :title="isSidebarCollapsed ? t('common.leaderboard') : ''">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="nav-icon">
+            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+            <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+            <path d="M4 22h16"></path>
+            <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+            <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+            <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+          </svg>
+          <span class="nav-text" v-show="!isSidebarCollapsed">{{ t('common.leaderboard') }}</span>
+        </router-link>
       </nav>
     </aside>
 
@@ -59,44 +68,7 @@
       <!-- 顶部栏 -->
       <header class="header">
         <div class="user-info">
-          <div class="balance address-display">
-            <span class="balance-label">{{ t('common.contractAddress') }}:</span>
-            <div class="address-container">
-              <span class="balance-amount address-text" :title="contractAddress">{{ formatAddress(contractAddress) }}</span>
-              <button class="action-icon" @click="copyAddress(contractAddress)" title="Copy">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                </svg>
-              </button>
-              <a :href="`https://etherscan.io/address/${contractAddress}`" target="_blank" class="action-icon" title="View on Explorer">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                  <polyline points="15 3 21 3 21 9"></polyline>
-                  <line x1="10" y1="14" x2="21" y2="3"></line>
-                </svg>
-              </a>
-            </div>
-          </div>
-          <div class="balance address-display">
-            <span class="balance-label">{{ t('common.mintAddress') }}:</span>
-            <div class="address-container">
-              <span class="balance-amount address-text" :title="mintAddress">{{ formatAddress(mintAddress) }}</span>
-              <button class="action-icon" @click="copyAddress(mintAddress)" title="Copy">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                </svg>
-              </button>
-              <a :href="`https://etherscan.io/address/${mintAddress}`" target="_blank" class="action-icon" title="View on Explorer">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                  <polyline points="15 3 21 3 21 9"></polyline>
-                  <line x1="10" y1="14" x2="21" y2="3"></line>
-                </svg>
-              </a>
-            </div>
-          </div>
+
           <WalletButton />
           <div class="header-icons">
             <div class="notification-container" @mouseenter="showNotificationDropdown = true" @mouseleave="showNotificationDropdown = false">
@@ -153,7 +125,7 @@
                   <div class="menu-item">
                     <span class="menu-icon">💰</span>
                     <span class="menu-text">{{ t('common.balance') }}</span>
-                    <span class="menu-value">$1,237.50</span>
+                    <span class="menu-value">{{ formatBalance(userStore.balance) }} KMARK</span>
                   </div>
                   <div class="menu-item-address">
                     <div class="menu-item-row">
@@ -170,18 +142,10 @@
                       </button>
                     </div>
                   </div>
-                  <div class="menu-item">
-                    <span class="menu-icon">🎲</span>
-                    <span class="menu-text">{{ t('common.bets') }}</span>
-                  </div>
                   <router-link to="/orders" class="menu-item">
                     <span class="menu-icon">📋</span>
                     <span class="menu-text">{{ t('common.myPredictions') }}</span>
                   </router-link>
-                  <div class="menu-item">
-                    <span class="menu-icon">⭐</span>
-                    <span class="menu-text">{{ t('common.favorites') }}</span>
-                  </div>
                   <div class="menu-divider"></div>
                   <div class="menu-item logout">
                     <span class="menu-icon">🚪</span>
@@ -196,6 +160,24 @@
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
               </svg>
             </router-link>
+            <button class="theme-toggle" @click="themeStore.toggleTheme" :title="themeStore.theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'">
+              <!-- 太阳图标 (暗色模式下显示) -->
+              <svg v-if="themeStore.theme === 'dark'" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="5"></circle>
+                <line x1="12" y1="1" x2="12" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="23"></line>
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                <line x1="1" y1="12" x2="3" y2="12"></line>
+                <line x1="21" y1="12" x2="23" y2="12"></line>
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+              </svg>
+              <!-- 月亮图标 (浅色模式下显示) -->
+              <svg v-else xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+            </button>
             <button class="language-toggle" @click="toggleLanguage">
               <span class="language-text">{{ currentLanguage }}</span>
             </button>
@@ -235,6 +217,8 @@ import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import WalletButton from '../WalletButton.vue';
 import { useUserStore } from '../../stores/user';
+import { useThemeStore } from '../../stores/theme';
+import logoUrl from '../../UI/LOGO.png';
 
 // 国际化
 const { locale, t } = useI18n();
@@ -242,8 +226,23 @@ const route = useRoute();
 const contentRef = ref<HTMLElement | null>(null);
 const userStore = useUserStore();
 
+// 主题
+const themeStore = useThemeStore();
+
 onMounted(() => {
   userStore.init();
+  themeStore.initTheme();
+  // 获取用户余额
+  if (userStore.isLoggedIn) {
+    userStore.fetchBalance();
+  }
+});
+
+// 监听登录状态，登录后获取余额
+watch(() => userStore.isLoggedIn, (isLoggedIn) => {
+  if (isLoggedIn) {
+    userStore.fetchBalance();
+  }
 });
 
 // 监听路由变化，切换页面时滚动到顶部
@@ -266,9 +265,14 @@ const toggleSidebar = () => {
   isSidebarCollapsed.value = !isSidebarCollapsed.value;
 };
 
-// 地址数据
-const contractAddress = '0x1234567890abcdef1234567890abcdef12345678';
-const mintAddress = '0xabcdef1234567890abcdef1234567890abcdef12';
+
+
+// 格式化余额（保留2位小数）
+const formatBalance = (balance: string) => {
+  const num = parseFloat(balance);
+  if (isNaN(num)) return '0.00';
+  return num.toFixed(2);
+};
 
 // 截断地址
 const formatAddress = (addr: string) => {
@@ -336,14 +340,14 @@ const currentLanguage = computed(() => {
   overflow: hidden;
   margin: 0;
   padding: 0;
-  background-color: #000000;
+  background-color: var(--bg-app);
 }
 
 /* 侧边栏样式 */
 .sidebar {
   width: 240px;
-  background-color: #000000;
-  border-right: 1px solid #334155;
+  background-color: var(--bg-app);
+  border-right: 1px solid var(--border-light);
   display: flex;
   flex-direction: column;
   padding: 1.5rem 0;
@@ -363,63 +367,58 @@ const currentLanguage = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 1.5rem 1.5rem 1.5rem;
-  border-bottom: 1px solid #334155;
+  padding: 0 1rem 1.5rem 1rem;
+  border-bottom: 1px solid var(--border-light);
   margin-bottom: 1.5rem;
+  gap: 0.5rem;
 }
 
 .sidebar.collapsed .sidebar-header {
-  padding: 0 1rem 1.5rem 1rem;
+  padding: 0 0.75rem 1.5rem 0.75rem;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.75rem;
 }
 
 .sidebar-logo {
   display: flex;
   align-items: center;
-}
-
-.logo-text {
-  font-size: 1.8rem;
-  font-weight: 700;
-  color: #f97316;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  white-space: nowrap;
-}
-
-.logo-text-short {
-  font-size: 1.8rem;
-  font-weight: 700;
-  color: #f97316;
-  text-transform: uppercase;
-}
-
-.toggle-btn {
-  background: none;
-  border: 1px solid #334155;
-  color: #94a3b8;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
   cursor: pointer;
   padding: 0.5rem;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: var(--radius-md);
   transition: all 0.3s ease;
 }
 
-.toggle-btn:hover {
-  background-color: rgba(249, 115, 22, 0.1);
-  border-color: #f97316;
-  color: #f97316;
+.sidebar-logo:hover {
+  background-color: var(--color-brand-bg);
 }
 
-.toggle-btn svg {
-  transition: transform 0.3s ease;
+.sidebar-logo:hover .logo-image {
+  transform: scale(1.05);
 }
 
-.toggle-btn svg.rotated {
-  transform: rotate(180deg);
+.sidebar.collapsed .sidebar-logo {
+  justify-content: center;
+}
+
+.logo-image {
+  height: 32px;
+  width: auto;
+  flex-shrink: 0;
+  transition: all 0.3s ease;
+}
+
+.logo-text {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--color-brand);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 侧边栏导航 */
@@ -440,10 +439,10 @@ const currentLanguage = computed(() => {
   align-items: center;
   gap: 1rem;
   padding: 1rem 1.25rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
   text-decoration: none;
   transition: all 0.3s ease;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   background: transparent;
   border: 1px solid transparent;
@@ -457,8 +456,8 @@ const currentLanguage = computed(() => {
 }
 
 .sidebar-nav-item:hover {
-  color: #f8fafc;
-  background-color: rgba(249, 115, 22, 0.1);
+  color: var(--text-primary);
+  background-color: var(--color-brand-bg);
 }
 
 .sidebar:not(.collapsed) .sidebar-nav-item:hover {
@@ -466,11 +465,11 @@ const currentLanguage = computed(() => {
 }
 
 .sidebar-nav-item.active {
-  background-color: rgba(249, 115, 22, 0.15);
-  color: #f97316;
+  background-color: var(--color-brand-bg);
+  color: var(--color-brand);
   font-weight: 600;
-  border: 1px solid rgba(249, 115, 22, 0.3);
-  box-shadow: 0 0 20px rgba(249, 115, 22, 0.2);
+  border: 1px solid var(--color-brand);
+  box-shadow: 0 0 12px var(--color-brand-bg);
 }
 
 .nav-icon {
@@ -483,7 +482,7 @@ const currentLanguage = computed(() => {
 }
 
 .sidebar-nav-item.active .nav-icon {
-  color: #f97316;
+  color: var(--color-brand);
 }
 
 .nav-text {
@@ -517,8 +516,8 @@ const currentLanguage = computed(() => {
 /* 顶部栏 */
 .header {
   height: 70px;
-  background-color: #000000;
-  border-bottom: 1px solid #334155;
+  background-color: var(--bg-app);
+  border-bottom: 1px solid var(--border-light);
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -541,7 +540,7 @@ const currentLanguage = computed(() => {
 }
 
 .balance-label {
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .address-container {
@@ -553,18 +552,18 @@ const currentLanguage = computed(() => {
 .action-icon {
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--text-secondary);
   cursor: pointer;
   display: flex;
   align-items: center;
   padding: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   transition: all 0.2s;
 }
 
 .action-icon:hover {
-  color: #f97316;
-  background-color: rgba(249, 115, 22, 0.1);
+  color: var(--color-brand);
+  background-color: var(--color-brand-bg);
 }
 
 .address-display {
@@ -573,7 +572,7 @@ const currentLanguage = computed(() => {
 }
 
 .address-text {
-  color: #f97316;
+  color: var(--color-brand);
   cursor: help;
 }
 
@@ -586,22 +585,22 @@ const currentLanguage = computed(() => {
 .icon {
   font-size: 1.25rem;
   cursor: pointer;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   transition: color 0.2s ease;
   text-decoration: none;
 }
 
 .icon:hover {
-  color: #f8fafc;
+  color: var(--text-primary);
   text-decoration: underline solid 2px;
   text-underline-offset: 4px;
 }
 
 .language-toggle {
-  background-color: #000000;
-  color: #cbd5e1;
-  border: 1px solid #334155;
-  border-radius: 4px;
+  background-color: var(--bg-app);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
   padding: 0.5rem 1rem;
   font-size: 0.875rem;
   font-weight: 500;
@@ -612,7 +611,7 @@ const currentLanguage = computed(() => {
 }
 
 .language-toggle:hover {
-  color: #f8fafc;
+  color: var(--text-primary);
   text-decoration: underline solid 2px;
   text-underline-offset: 4px;
   background-color: transparent;
@@ -620,6 +619,26 @@ const currentLanguage = computed(() => {
 
 .language-text {
   margin-right: 0.25rem;
+}
+
+/* 主题切换按钮 */
+.theme-toggle {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-toggle:hover {
+  color: var(--color-brand);
+  border-color: var(--color-brand);
+  background-color: var(--color-brand-bg);
 }
 
 /* 主内容区域 */
@@ -650,9 +669,9 @@ const currentLanguage = computed(() => {
   right: -2px;
   width: 8px;
   height: 8px;
-  background-color: #f97316;
+  background-color: var(--color-brand);
   border-radius: 50%;
-  border: 2px solid #000000;
+  border: 2px solid var(--bg-app);
 }
 
 /* Notification Dropdown Styles */
@@ -661,10 +680,10 @@ const currentLanguage = computed(() => {
   top: 100%;
   left: 50%;
   transform: translateX(-50%);
-  background-color: #000000;
+  background-color: var(--bg-card);
   width: 300px;
-  border-radius: 8px;
-  border: 1px solid #334155;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
   z-index: 1000;
   overflow: hidden;
@@ -672,10 +691,10 @@ const currentLanguage = computed(() => {
 
 .dropdown-header {
   padding: 0.75rem 1rem;
-  background-color: #000000;
-  border-bottom: 1px solid #334155;
+  background-color: var(--bg-card);
+  border-bottom: 1px solid var(--border-light);
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-size: 0.9rem;
 }
 
@@ -686,7 +705,7 @@ const currentLanguage = computed(() => {
 
 .dropdown-item {
   padding: 0.75rem 1rem;
-  border-bottom: 1px solid #334155;
+  border-bottom: 1px solid var(--border-light);
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -696,18 +715,18 @@ const currentLanguage = computed(() => {
 }
 
 .dropdown-item:hover {
-  background-color: #334155;
+  background-color: var(--bg-card-hover);
 }
 
 .dropdown-title {
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-weight: 600;
   font-size: 0.9rem;
   margin-bottom: 0.25rem;
 }
 
 .dropdown-summary {
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-size: 0.85rem;
   margin-bottom: 0.25rem;
   white-space: nowrap;
@@ -716,7 +735,7 @@ const currentLanguage = computed(() => {
 }
 
 .dropdown-time {
-  color: #94a3b8;
+  color: var(--text-tertiary);
   font-size: 0.75rem;
 }
 
@@ -735,17 +754,17 @@ const currentLanguage = computed(() => {
 }
 
 .notification-modal {
-  background-color: #1e293b;
-  border-radius: 8px;
+  background-color: var(--bg-card);
+  border-radius: var(--radius-md);
   width: 400px;
   max-width: 90%;
-  border: 1px solid #334155;
+  border: 1px solid var(--border-light);
   overflow: hidden;
 }
 
 .modal-header {
   padding: 1rem;
-  border-bottom: 1px solid #334155;
+  border-bottom: 1px solid var(--border-light);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -753,14 +772,14 @@ const currentLanguage = computed(() => {
 
 .modal-header h3 {
   margin: 0;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-size: 1.1rem;
 }
 
 .close-btn {
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--text-tertiary);
   font-size: 1.5rem;
   cursor: pointer;
   padding: 0;
@@ -768,7 +787,7 @@ const currentLanguage = computed(() => {
 }
 
 .close-btn:hover {
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .modal-body {
@@ -778,14 +797,14 @@ const currentLanguage = computed(() => {
 }
 
 .notification-content {
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-size: 1rem;
   line-height: 1.6;
 }
 
 .no-notifications {
   text-align: center;
-  color: #94a3b8;
+  color: var(--text-tertiary);
   padding: 2rem;
 }
 
@@ -802,18 +821,18 @@ const currentLanguage = computed(() => {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background-color: #334155;
+  background-color: var(--border-light);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #e2e8f0;
-  border: 1px solid #475569;
+  color: var(--text-primary);
+  border: 1px solid var(--border-hover);
   transition: all 0.2s;
 }
 
 .user-avatar-icon:hover .avatar-circle {
-  border-color: #f97316;
-  background-color: #1e293b;
+  border-color: var(--color-brand);
+  background-color: var(--bg-card);
 }
 
 .user-dropdown {
@@ -821,10 +840,10 @@ const currentLanguage = computed(() => {
   top: 100%;
   left: 50%;
   transform: translateX(-50%);
-  background-color: #000000;
+  background-color: var(--bg-card);
   width: 250px;
-  border-radius: 8px;
-  border: 1px solid #334155;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
   z-index: 1000;
   overflow: hidden;
@@ -832,23 +851,23 @@ const currentLanguage = computed(() => {
 
 .user-dropdown-header {
   padding: 1rem;
-  background-color: #000000;
-  border-bottom: 1px solid #334155;
+  background-color: var(--bg-card);
+  border-bottom: 1px solid var(--border-light);
   display: flex;
   align-items: center;
   gap: 0.75rem;
 }
 
 .dropdown-avatar {
-  background-color: #334155;
+  background-color: var(--border-light);
   padding: 0.5rem;
   border-radius: 50%;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .dropdown-username {
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-size: 1rem;
 }
 
@@ -860,16 +879,16 @@ const currentLanguage = computed(() => {
   display: flex;
   align-items: center;
   padding: 0.75rem;
-  color: #cbd5e1;
-  border-radius: 4px;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: all 0.2s;
   text-decoration: none;
 }
 
 .menu-item:hover {
-  background-color: #334155;
-  color: #f8fafc;
+  background-color: var(--bg-card-hover);
+  color: var(--text-primary);
 }
 
 .menu-icon {
@@ -883,19 +902,19 @@ const currentLanguage = computed(() => {
 }
 
 .menu-value {
-  color: #f97316;
+  color: var(--color-brand);
   font-weight: 600;
   font-size: 0.9rem;
 }
 
 .menu-divider {
   height: 1px;
-  background-color: #334155;
+  background-color: var(--border-light);
   margin: 0.5rem 0;
 }
 
 .menu-item.logout {
-  color: #ef4444;
+  color: var(--color-error);
 }
 
 .menu-item.logout:hover {
@@ -904,15 +923,15 @@ const currentLanguage = computed(() => {
 
 .menu-item-address {
   padding: 0.75rem;
-  color: #cbd5e1;
-  border-radius: 4px;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
 }
 
 .menu-item-address:hover {
-   background-color: #334155;
+   background-color: var(--bg-card-hover);
 }
 
 .menu-item-row {
@@ -924,23 +943,23 @@ const currentLanguage = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background-color: #000000;
+  background-color: var(--bg-app);
   padding: 0.25rem 0.5rem;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   margin-left: 1.85rem;
-  border: 1px solid #334155;
+  border: 1px solid var(--border-light);
 }
 
 .wallet-address {
   font-family: 'Courier New', monospace;
   font-size: 0.8rem;
-  color: #f97316;
+  color: var(--color-brand);
 }
 
 .copy-btn-small {
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--text-tertiary);
   cursor: pointer;
   padding: 2px;
   display: flex;
@@ -950,7 +969,7 @@ const currentLanguage = computed(() => {
 }
 
 .copy-btn-small:hover {
-  color: #e2e8f0;
+  color: var(--text-primary);
   background-color: rgba(255, 255, 255, 0.1);
 }
 </style>

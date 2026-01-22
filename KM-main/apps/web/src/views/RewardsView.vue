@@ -1,119 +1,126 @@
-<template>
+﻿<template>
   <div class="rewards-view">
+    <!-- Ambient Background Effects -->
+    <div class="ambient-glow glow-1"></div>
+    <div class="ambient-glow glow-2"></div>
+
     <!-- 页面标题 -->
     <div class="page-header">
-      <h1 class="page-title">每日签到</h1>
-      <p class="page-subtitle">坚持签到，赢取更多 KMARK 奖励</p>
+      <h1 class="page-title">Daily Rewards</h1>
+      <p class="page-subtitle">Check in daily to earn KMARK and boost your trading power</p>
     </div>
 
     <!-- 登录提示 -->
-    <div v-if="!isLoggedIn" class="login-prompt">
-      <div class="login-icon">🔐</div>
-      <h2>请先登录</h2>
-      <p>连接钱包并登录后即可参与每日签到</p>
-      <button class="btn-login" @click="handleLogin">连接钱包</button>
+    <div v-if="!isLoggedIn" class="login-prompt glass-panel">
+      <div class="login-content">
+        <div class="login-icon">🔐</div>
+        <h2>Connect to Start</h2>
+        <p>Login with your wallet to track your streak and claim rewards</p>
+        <button class="btn-primary" @click="handleLogin">Connect Wallet</button>
+      </div>
     </div>
 
-    <!-- 已登录内容 -->
+    <!-- 已登录内容-->
     <template v-else>
       <!-- 签到卡片 -->
-      <div class="checkin-card">
-        <div class="card-glow"></div>
+      <div class="checkin-card glass-panel">
         
-        <!-- 连签信息 -->
-        <div class="streak-section">
-          <div class="streak-badge" :class="streakBadgeClass">
-            <span class="streak-icon">🔥</span>
-            <span class="streak-count">{{ currentStreak }}</span>
-            <span class="streak-label">天</span>
-          </div>
-          <div class="streak-info">
-            <div class="streak-title">连续签到</div>
-            <div class="streak-bonus" v-if="multiplier > 1">
-              <span class="bonus-tag">+{{ Math.round((multiplier - 1) * 100) }}%</span>
-              加成中
+        <div class="checkin-content">
+          <!-- 连签信息 -->
+          <div class="streak-section">
+            <div class="streak-display">
+              <div class="streak-ring" :class="streakBadgeClass">
+                <div class="streak-number">{{ currentStreak }}</div>
+                <div class="streak-label">DAY STREAK</div>
+              </div>
+            </div>
+            
+            <div class="streak-milestone" v-if="streakProgress.nextMilestone">
+              <div class="progress-info">
+                <span class="progress-text">Next Milestone: <strong>{{ streakProgress.nextBonus }} Boost</strong></span>
+                <span class="days-left">{{ streakProgress.daysRemaining }} days left</span>
+              </div>
+              <div class="progress-bar-track">
+                <div class="progress-bar-fill" :style="{ width: streakProgressPercent + '%' }"></div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- 奖励展示 -->
-        <div class="reward-display">
-          <div class="reward-amount">
-            <span class="amount-value">{{ todayReward }}</span>
-            <span class="amount-unit">KMARK</span>
+          <!-- 奖励展示 -->
+          <div class="reward-section">
+            <div class="reward-amount-container">
+              <div class="reward-amount">
+                <span class="amount-value">{{ todayReward }}</span>
+                <span class="amount-unit">KMARK</span>
+              </div>
+              <div class="reward-subtitle">Available Today</div>
+            </div>
+
+            <!-- 签到按钮 -->
+            <button 
+              class="btn-checkin-action"
+              :class="checkinButtonClass"
+              :disabled="!canCheckin && !canClaim || loading || claiming"
+              @click="handleAction"
+            >
+              <div class="btn-content">
+                <span v-if="loading || claiming" class="btn-state">
+                  <span class="spinner"></span>
+                  {{ claiming ? 'Claiming...' : 'Checking in...' }}
+                </span>
+                <span v-else-if="claimedToday" class="btn-state done">
+                  <span class="icon">✓</span> Claimed
+                </span>
+                <span v-else-if="checkedToday && canClaim" class="btn-state claim">
+                  <span class="icon">🎁</span> Claim Reward
+                </span>
+                <span v-else-if="checkedToday && claimPolling" class="btn-state processing">
+                  Processing...
+                </span>
+                <span v-else-if="checkedToday" class="btn-state checked">
+                  <span class="icon">✓</span> Checked In
+                </span>
+                <span v-else class="btn-state ready">
+                   Check In Now
+                </span>
+              </div>
+              <div class="btn-glow"></div>
+            </button>
           </div>
-          <div class="reward-label">今日可得奖励</div>
-        </div>
-
-        <!-- 签到按钮 -->
-        <div class="checkin-action">
-          <button 
-            class="btn-checkin"
-            :class="checkinButtonClass"
-            :disabled="!canCheckin && !canClaim || loading || claiming"
-            @click="handleAction"
-          >
-            <span v-if="loading || claiming" class="btn-loading">
-              <span class="spinner"></span>
-              {{ claiming ? '领取中...' : '签到中...' }}
-            </span>
-            <span v-else-if="claimedToday" class="btn-done">
-              ✓ 今日已完成
-            </span>
-            <span v-else-if="checkedToday && canClaim" class="btn-claim">
-              🎁 领取奖励
-            </span>
-            <span v-else-if="checkedToday && claimPolling" class="btn-processing">
-              ⏳ 处理中...
-            </span>
-            <span v-else-if="checkedToday" class="btn-checked">
-              ✓ 已签到
-            </span>
-            <span v-else class="btn-checkin-text">
-              ✨ 立即签到
-            </span>
-          </button>
-        </div>
-
-        <!-- 进度提示 -->
-        <div class="progress-hint" v-if="streakProgress.nextMilestone">
-          <span class="hint-text">
-            再签到 <strong>{{ streakProgress.daysRemaining }}</strong> 天，
-            可解锁 <strong>{{ streakProgress.nextBonus }}</strong> 加成
-          </span>
-        </div>
-        <div class="progress-hint max-bonus" v-else>
-          <span class="hint-text">🎉 已达成最高加成！</span>
         </div>
       </div>
 
       <!-- 连签规则 -->
-      <div class="streak-rules">
-        <h3 class="section-title">连签奖励规则</h3>
+      <div class="rules-section">
+        <h3 class="section-title">Streak Bonuses</h3>
         <div class="rules-grid">
-          <div class="rule-item" :class="{ active: currentStreak >= 7 }">
-            <div class="rule-days">7天</div>
+          <div class="rule-card" :class="{ active: currentStreak >= 7 }">
+            <div class="rule-days">7 Days</div>
             <div class="rule-bonus">+20%</div>
+            <div class="rule-desc">Bonus Multiplier</div>
           </div>
-          <div class="rule-item" :class="{ active: currentStreak >= 14 }">
-            <div class="rule-days">14天</div>
+          <div class="rule-card" :class="{ active: currentStreak >= 14 }">
+            <div class="rule-days">14 Days</div>
             <div class="rule-bonus">+50%</div>
+            <div class="rule-desc">Bonus Multiplier</div>
           </div>
-          <div class="rule-item" :class="{ active: currentStreak >= 30 }">
-            <div class="rule-days">30天</div>
+          <div class="rule-card" :class="{ active: currentStreak >= 30 }">
+            <div class="rule-days">30 Days</div>
             <div class="rule-bonus">+100%</div>
+            <div class="rule-desc">Max Bonus</div>
           </div>
         </div>
       </div>
 
       <!-- 签到日历 -->
-      <div class="calendar-section">
-        <h3 class="section-title">
-          签到日历
-          <span class="calendar-stats" v-if="calendar">
-            共签到 {{ calendar.totalCheckins }} 天
+      <div class="calendar-section glass-panel">
+        <div class="calendar-header">
+          <h3 class="section-title">Check-in History</h3>
+          <span class="total-stats" v-if="calendar">
+            {{ calendar.totalCheckins }} Total Check-ins
           </span>
-        </h3>
+        </div>
+        
         <div class="calendar-grid" v-if="calendar">
           <div 
             v-for="day in calendarDays" 
@@ -125,37 +132,17 @@
               'future': day.isFuture 
             }"
           >
-            <span class="day-number">{{ day.dayNumber }}</span>
-            <span class="check-mark" v-if="day.checked">✓</span>
+            <span class="day-number" v-if="!day.checked">{{ day.dayNumber }}</span>
+            <div class="day-status" v-if="day.checked">
+               <svg viewBox="0 0 24 24" class="check-icon"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </div>
           </div>
         </div>
         <div class="calendar-loading" v-else>
           <span class="spinner"></span>
-          加载中...
         </div>
       </div>
 
-      <!-- 领取记录 -->
-      <div class="claim-history" v-if="latestClaim">
-        <h3 class="section-title">最近领取</h3>
-        <div class="claim-record">
-          <div class="claim-status" :class="latestClaim.status">
-            <span v-if="latestClaim.status === 'succeeded'">✓ 成功</span>
-            <span v-else-if="latestClaim.status === 'pending'">⏳ 处理中</span>
-            <span v-else-if="latestClaim.status === 'processing'">⏳ 处理中</span>
-            <span v-else-if="latestClaim.status === 'failed'">✗ 失败</span>
-          </div>
-          <div class="claim-time">{{ formatTime(latestClaim.createdAt) }}</div>
-          <a 
-            v-if="latestClaim.txHash" 
-            :href="getTxUrl(latestClaim.txHash)" 
-            target="_blank" 
-            class="claim-tx"
-          >
-            查看交易 ↗
-          </a>
-        </div>
-      </div>
     </template>
 
     <!-- 错误提示 -->
@@ -186,13 +173,29 @@ const error = computed(() => rewardsStore.error);
 const canCheckin = computed(() => rewardsStore.canCheckin);
 const checkedToday = computed(() => rewardsStore.checkedToday);
 const currentStreak = computed(() => rewardsStore.currentStreak);
-const multiplier = computed(() => rewardsStore.multiplier);
 const todayReward = computed(() => rewardsStore.todayReward);
 const canClaim = computed(() => rewardsStore.canClaim);
 const claimedToday = computed(() => rewardsStore.claimedToday);
-const latestClaim = computed(() => rewardsStore.latestClaim);
 const streakProgress = computed(() => rewardsStore.streakProgress);
 const calendar = computed(() => rewardsStore.calendar);
+
+// 进度条百分比
+const streakProgressPercent = computed(() => {
+  if (!streakProgress.value.nextMilestone) return 100;
+  // 简单的进度估算：总天数 - 剩余天数 / 总天数 ?? 这里简化处理，可以根据具体 Milestone 逻辑优化
+  // 假设 nextMilestone 是目标天数 (e.g. 7, 14, 30)
+  // 这里暂时用一个 visually pleasing 的 mock 逻辑，或者如果 known currentStreak and next target
+  // 实际上 streakProgress.nextBonus 是 string "+20%"
+  // 我们根据 currentStreak 算一下
+  let nextTarget = 7;
+  if (currentStreak.value >= 7) nextTarget = 14;
+  if (currentStreak.value >= 14) nextTarget = 30;
+  if (currentStreak.value >= 30) return 100;
+  
+  const prevTarget = nextTarget === 7 ? 0 : (nextTarget === 14 ? 7 : 14);
+  const progress = (currentStreak.value - prevTarget) / (nextTarget - prevTarget);
+  return Math.min(Math.max(progress * 100, 5), 100);
+});
 
 // 连签徽章样式
 const streakBadgeClass = computed(() => ({
@@ -238,7 +241,7 @@ async function handleLogin() {
     await rewardsStore.init();
     await rewardsStore.loadCalendar();
   } catch (e) {
-    console.error('登录失败:', e);
+    console.error('Login failed:', e);
   }
 }
 
@@ -254,24 +257,7 @@ function clearError() {
   rewardsStore.error = '';
 }
 
-function formatTime(isoString: string) {
-  const date = new Date(isoString);
-  return date.toLocaleString('zh-CN', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
-function getTxUrl(txHash: string) {
-  // 根据配置返回区块浏览器 URL
-  const chainId = rewardsStore.config?.network || '97';
-  if (chainId === '56') {
-    return `https://bscscan.com/tx/${txHash}`;
-  }
-  return `https://testnet.bscscan.com/tx/${txHash}`;
-}
 
 // 生命周期
 onMounted(async () => {
@@ -288,316 +274,324 @@ onUnmounted(() => {
 
 <style scoped>
 .rewards-view {
-  max-width: 600px;
-  margin: 0 auto;
-  padding: 1.5rem;
-}
-
-/* 页面标题 */
-.page-header {
-  text-align: center;
-  margin-bottom: 2rem;
-}
-
-.page-title {
-  font-size: 2rem;
-  font-weight: 700;
-  color: #f8fafc;
-  margin-bottom: 0.5rem;
-}
-
-.page-subtitle {
-  color: #94a3b8;
-  font-size: 1rem;
-}
-
-/* 登录提示 */
-.login-prompt {
-  text-align: center;
-  padding: 3rem 2rem;
-  background: linear-gradient(135deg, #1e1e2e, #2a2a3e);
-  border-radius: 1rem;
-  border: 1px solid #334155;
-}
-
-.login-icon {
-  font-size: 3rem;
-  margin-bottom: 1rem;
-}
-
-.login-prompt h2 {
-  color: #f8fafc;
-  margin-bottom: 0.5rem;
-}
-
-.login-prompt p {
-  color: #94a3b8;
-  margin-bottom: 1.5rem;
-}
-
-.btn-login {
-  background: linear-gradient(135deg, #3b82f6, #2563eb);
-  color: white;
-  border: none;
-  padding: 0.75rem 2rem;
-  border-radius: 0.5rem;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.3s;
-}
-
-.btn-login:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(59, 130, 246, 0.3);
-}
-
-/* 签到卡片 */
-.checkin-card {
   position: relative;
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-  border-radius: 1.5rem;
-  padding: 2rem;
-  margin-bottom: 2rem;
-  border: 1px solid #334155;
-  overflow: hidden;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 3rem 1.5rem;
+  color: var(--text-primary);
+  font-family: 'Inter', sans-serif;
+  min-height: 80vh;
 }
 
-.card-glow {
-  position: absolute;
-  top: -50%;
-  left: -50%;
-  width: 200%;
-  height: 200%;
-  background: radial-gradient(circle, rgba(59, 130, 246, 0.1) 0%, transparent 60%);
+/* Ambient Glow Effects - Subtle in light mode, more visible in dark */
+.ambient-glow {
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(100px);
+  z-index: -1;
+  opacity: 0.15;
   pointer-events: none;
 }
 
-/* 连签信息 */
+.glow-1 {
+  top: 10%;
+  left: 20%;
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle, var(--color-brand) 0%, transparent 70%);
+}
+
+.glow-2 {
+  bottom: 10%;
+  right: 10%;
+  width: 300px;
+  height: 300px;
+  background: radial-gradient(circle, var(--color-info) 0%, transparent 70%);
+}
+
+/* Page Header */
+.page-header {
+  text-align: center;
+  margin-bottom: 3rem;
+  position: relative;
+  z-index: 2;
+}
+
+.page-title {
+  font-size: 2.5rem;
+  font-weight: 800;
+  margin-bottom: 0.5rem;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+.page-subtitle {
+  color: var(--text-secondary);
+  font-size: 1.125rem;
+}
+
+/* Glass Panel Utility */
+.glass-panel {
+  background: var(--bg-card);
+  /* Add slight transparency if supported by opacity on the color, but standard var is safe */
+  /* For true glass feel without breaking light mode, we can use a very subtle border and shadow */
+  border: 1px solid var(--border-main);
+  border-radius: 24px;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  backdrop-filter: blur(10px); /* Works if bg has transparency, but harmless if solid */
+}
+
+/* Login Prompt */
+.login-prompt {
+  text-align: center;
+  padding: 4rem 2rem;
+}
+
+.login-content {
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+.login-icon {
+  font-size: 3.5rem;
+  margin-bottom: 1.5rem;
+  animation: float 3s ease-in-out infinite;
+}
+
+.login-prompt h2 {
+  font-size: 1.5rem;
+  margin-bottom: 0.75rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.login-prompt p {
+  color: var(--text-secondary);
+  margin-bottom: 2rem;
+  line-height: 1.6;
+}
+
+/* Check-in Card */
+.checkin-card {
+  margin-bottom: 2rem;
+  padding: 2.5rem;
+  /* Use a gradient that respects the theme */
+  background: linear-gradient(145deg, var(--bg-card) 0%, var(--bg-tertiary) 100%);
+  border: 1px solid var(--border-main);
+}
+
+.checkin-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5rem;
+}
+
+/* Streak Section */
 .streak-section {
   display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
   align-items: center;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
 }
 
-.streak-badge {
+.streak-display {
+  position: relative;
+}
+
+.streak-ring {
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  border: 4px solid var(--border-main);
   display: flex;
-  align-items: baseline;
-  gap: 0.25rem;
-  background: linear-gradient(135deg, #374151, #1f2937);
-  padding: 0.75rem 1rem;
-  border-radius: 1rem;
-  border: 1px solid #4b5563;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, var(--color-brand-bg) 0%, transparent 70%);
+  position: relative;
+  box-shadow: var(--shadow-lg);
 }
 
-.streak-badge.level-1 {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  border-color: #f59e0b;
+.streak-ring::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  padding: 2px;
+  background: linear-gradient(180deg, var(--color-brand), transparent);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
 }
 
-.streak-badge.level-2 {
-  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
-  border-color: #8b5cf6;
-}
-
-.streak-badge.level-3 {
-  background: linear-gradient(135deg, #ec4899, #db2777);
-  border-color: #ec4899;
-}
-
-.streak-icon {
-  font-size: 1.25rem;
-}
-
-.streak-count {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: white;
+.streak-number {
+  font-size: 3.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-primary);
+  text-shadow: var(--shadow-sm);
 }
 
 .streak-label {
-  font-size: 0.875rem;
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.streak-info {
-  flex: 1;
-}
-
-.streak-title {
-  color: #e2e8f0;
-  font-weight: 600;
-  font-size: 1rem;
-}
-
-.streak-bonus {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.25rem;
-  color: #94a3b8;
-  font-size: 0.875rem;
-}
-
-.bonus-tag {
-  background: linear-gradient(135deg, #10b981, #059669);
-  color: white;
-  padding: 0.125rem 0.5rem;
-  border-radius: 0.25rem;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--color-brand);
+  letter-spacing: 0.1em;
+  margin-top: 0.25rem;
 }
 
-/* 奖励展示 */
-.reward-display {
-  text-align: center;
-  margin-bottom: 1.5rem;
+/* Milestones */
+.streak-milestone {
+  width: 100%;
+  max-width: 400px;
 }
 
-.reward-amount {
+.progress-info {
   display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.progress-text strong {
+  color: var(--color-brand);
+}
+
+.days-left {
+  color: var(--text-secondary);
+}
+
+.progress-bar-track {
+  height: 6px;
+  background: var(--bg-tertiary);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: var(--color-brand);
+  border-radius: 3px;
+  box-shadow: 0 0 10px var(--color-brand-bg);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Reward Section */
+.reward-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border-main);
+}
+
+.reward-amount-container {
+  text-align: center;
 }
 
 .amount-value {
   font-size: 3rem;
   font-weight: 800;
-  background: linear-gradient(135deg, #f8fafc, #e2e8f0);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--color-brand);
 }
 
 .amount-unit {
   font-size: 1.25rem;
-  color: #94a3b8;
   font-weight: 600;
+  color: var(--text-secondary);
+  margin-left: 0.5rem;
 }
 
-.reward-label {
-  color: #64748b;
+.reward-subtitle {
+  color: var(--text-secondary);
   font-size: 0.875rem;
   margin-top: 0.25rem;
 }
 
-/* 签到按钮 */
-.checkin-action {
-  margin-bottom: 1rem;
-}
-
-.btn-checkin {
+/* Action Button */
+.btn-checkin-action {
+  position: relative;
   width: 100%;
-  padding: 1rem 2rem;
+  max-width: 360px;
+  height: 60px;
   border: none;
-  border-radius: 1rem;
-  font-size: 1.125rem;
-  font-weight: 700;
+  background: var(--color-brand);
+  border-radius: 16px;
   cursor: pointer;
-  transition: all 0.3s;
-  background: linear-gradient(135deg, #3b82f6, #2563eb);
-  color: white;
-  box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3);
+  overflow: hidden;
+  transition: all 0.3s ease;
+  transform: translateY(0);
+  box-shadow: var(--shadow-md);
 }
 
-.btn-checkin:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 25px rgba(59, 130, 246, 0.4);
-}
-
-.btn-checkin:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-  transform: none;
-}
-
-.btn-checkin.checked {
-  background: linear-gradient(135deg, #10b981, #059669);
-  box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3);
-}
-
-.btn-checkin.can-claim {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  box-shadow: 0 4px 15px rgba(245, 158, 11, 0.3);
-  animation: pulse 2s infinite;
-}
-
-.btn-checkin.done {
-  background: linear-gradient(135deg, #6b7280, #4b5563);
-  box-shadow: none;
-}
-
-.btn-checkin.processing {
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.85; }
-}
-
-/* 加载动画 */
-.spinner {
-  display: inline-block;
-  width: 1rem;
-  height: 1rem;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  margin-right: 0.5rem;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.btn-loading {
+.btn-content {
+  position: relative;
+  z-index: 2;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #fff; /* Always white for primary button text */
+  gap: 0.5rem;
 }
 
-/* 进度提示 */
-.progress-hint {
-  text-align: center;
-  color: #94a3b8;
-  font-size: 0.875rem;
+.btn-glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+  transform: skewX(-20deg) translateX(-150%);
+  transition: transform 0.5s;
 }
 
-.progress-hint strong {
-  color: #f8fafc;
+.btn-checkin-action:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+  background: var(--color-brand-hover);
 }
 
-.progress-hint.max-bonus {
-  color: #f59e0b;
+.btn-checkin-action:hover .btn-glow {
+  transform: skewX(-20deg) translateX(150%);
+  transition: transform 0.8s ease-in-out;
 }
 
-/* 连签规则 */
-.streak-rules {
-  background: #1e1e2e;
-  border-radius: 1rem;
-  padding: 1.5rem;
+.btn-checkin-action:disabled {
+  background: var(--border-main);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.btn-state.done, .btn-state.checked {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.btn-checkin-action.checked {
+  background: var(--color-success);
+}
+
+.btn-checkin-action.can-claim {
+  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-dark));
+  animation: pulse 2s infinite;
+}
+
+/* Rules Grid */
+.rules-section {
   margin-bottom: 2rem;
-  border: 1px solid #334155;
 }
 
 .section-title {
-  color: #e2e8f0;
-  font-size: 1.125rem;
-  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 1.25rem;
+  font-weight: 700;
   margin-bottom: 1rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.calendar-stats {
-  font-size: 0.875rem;
-  color: #64748b;
-  font-weight: 400;
 }
 
 .rules-grid {
@@ -606,158 +600,179 @@ onUnmounted(() => {
   gap: 1rem;
 }
 
-.rule-item {
+.rule-card {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-main);
+  border-radius: 16px;
+  padding: 1.25rem 1rem;
   text-align: center;
-  padding: 1rem;
-  background: #16213e;
-  border-radius: 0.75rem;
-  border: 1px solid #334155;
-  transition: all 0.3s;
+  transition: all 0.3s ease;
 }
 
-.rule-item.active {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(5, 150, 105, 0.1));
-  border-color: #10b981;
+.rule-card.active {
+  background: var(--color-success-bg);
+  border-color: var(--color-success);
+  box-shadow: 0 0 10px var(--color-success-bg);
 }
 
 .rule-days {
-  color: #94a3b8;
   font-size: 0.875rem;
-  margin-bottom: 0.25rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.5rem;
 }
 
 .rule-bonus {
-  color: #f8fafc;
-  font-size: 1.25rem;
-  font-weight: 700;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 0.25rem;
 }
 
-.rule-item.active .rule-bonus {
-  color: #10b981;
+.rule-desc {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
 }
 
-/* 签到日历 */
+.rule-card.active .rule-bonus {
+  color: var(--color-success);
+}
+
+/* Calendar */
 .calendar-section {
-  background: #1e1e2e;
-  border-radius: 1rem;
-  padding: 1.5rem;
-  margin-bottom: 2rem;
-  border: 1px solid #334155;
+  padding: 2rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
+}
+
+.calendar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1.5rem;
+}
+
+.total-stats {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
 }
 
 .calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 0.5rem;
+  gap: 0.75rem;
 }
 
 .calendar-day {
   aspect-ratio: 1;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #16213e;
-  border-radius: 0.5rem;
-  border: 1px solid #334155;
+  border-radius: 12px;
+  background: var(--bg-tertiary);
+  border: 1px solid transparent;
   position: relative;
-  font-size: 0.875rem;
-  color: #94a3b8;
+  transition: all 0.2s;
 }
 
-.calendar-day.today {
-  border-color: #3b82f6;
-  color: #3b82f6;
-}
-
-.calendar-day.checked {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.3), rgba(5, 150, 105, 0.2));
-  border-color: #10b981;
-  color: #10b981;
-}
-
-.calendar-day.future {
-  opacity: 0.5;
+.calendar-day:hover {
+  background: var(--bg-card-hover);
+  transform: scale(1.05);
+  box-shadow: var(--shadow-sm);
 }
 
 .day-number {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
   font-weight: 500;
+  z-index: 1;
 }
 
-.check-mark {
+.calendar-day.today {
+  border-color: var(--color-brand);
+  background: var(--bg-card);
+}
+
+.calendar-day.today .day-number {
+  color: var(--color-brand);
+  font-weight: 700;
+}
+
+.calendar-day.checked {
+  background: var(--color-success-bg);
+  border-color: transparent;
+}
+
+.calendar-day.checked .day-number {
+  color: var(--color-success);
+}
+
+.day-status {
   position: absolute;
-  top: 2px;
-  right: 4px;
-  font-size: 0.625rem;
-  color: #10b981;
-}
-
-.calendar-loading {
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  padding: 2rem;
-  color: #94a3b8;
 }
 
-/* 领取记录 */
-.claim-history {
-  background: #1e1e2e;
-  border-radius: 1rem;
-  padding: 1.5rem;
-  border: 1px solid #334155;
+.check-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  stroke: var(--color-success);
+  stroke-width: 3;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
 }
 
-.claim-record {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem;
-  background: #16213e;
-  border-radius: 0.75rem;
+/* Animations */
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 var(--color-warning-bg); }
+  70% { box-shadow: 0 0 0 15px rgba(0, 0, 0, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); }
 }
 
-.claim-status {
-  padding: 0.25rem 0.75rem;
-  border-radius: 0.375rem;
-  font-size: 0.875rem;
-  font-weight: 500;
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
 }
 
-.claim-status.succeeded {
-  background: rgba(16, 185, 129, 0.2);
-  color: #10b981;
+/* Mobile Responsive */
+@media (max-width: 640px) {
+  .rewards-view {
+    padding: 2rem 1rem;
+  }
+
+  .checkin-card {
+    padding: 1.5rem;
+  }
+  
+  .streak-ring {
+    width: 120px;
+    height: 120px;
+  }
+  
+  .streak-number {
+    font-size: 2.5rem;
+  }
+  
+  .rules-grid {
+    gap: 0.5rem;
+  }
+  
+  .calendar-grid {
+    gap: 0.5rem;
+  }
+  
+  .calendar-day {
+    border-radius: 8px;
+  }
 }
 
-.claim-status.pending,
-.claim-status.processing {
-  background: rgba(99, 102, 241, 0.2);
-  color: #6366f1;
-}
-
-.claim-status.failed {
-  background: rgba(239, 68, 68, 0.2);
-  color: #ef4444;
-}
-
-.claim-time {
-  flex: 1;
-  color: #94a3b8;
-  font-size: 0.875rem;
-}
-
-.claim-tx {
-  color: #3b82f6;
-  font-size: 0.875rem;
-  text-decoration: none;
-}
-
-.claim-tx:hover {
-  text-decoration: underline;
-}
-
-/* 错误提示 */
+/* Error Toast */
 .error-toast {
   position: fixed;
   bottom: 2rem;
@@ -766,57 +781,21 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  background: rgba(239, 68, 68, 0.9);
-  color: white;
+  background: var(--bg-card);
+  color: var(--color-error);
   padding: 1rem 1.5rem;
-  border-radius: 0.75rem;
+  border-radius: var(--border-radius-lg);
   font-size: 0.875rem;
-  box-shadow: 0 4px 20px rgba(239, 68, 68, 0.3);
-  z-index: 1000;
-}
-
-.error-icon {
-  font-size: 1.25rem;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--color-error);
+  z-index: 100;
 }
 
 .error-close {
   background: none;
   border: none;
-  color: white;
+  color: var(--text-secondary);
   font-size: 1.25rem;
   cursor: pointer;
-  margin-left: 0.5rem;
-  opacity: 0.8;
-}
-
-.error-close:hover {
-  opacity: 1;
-}
-
-/* 响应式 */
-@media (max-width: 480px) {
-  .rewards-view {
-    padding: 1rem;
-  }
-  
-  .checkin-card {
-    padding: 1.5rem;
-  }
-  
-  .amount-value {
-    font-size: 2.5rem;
-  }
-  
-  .rules-grid {
-    gap: 0.5rem;
-  }
-  
-  .rule-item {
-    padding: 0.75rem 0.5rem;
-  }
-  
-  .rule-bonus {
-    font-size: 1rem;
-  }
 }
 </style>

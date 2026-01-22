@@ -266,7 +266,7 @@ onMounted(() => {
   gap: 0.5rem;
   font-size: 2rem;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
   margin-bottom: 0.5rem;
 }
 
@@ -276,7 +276,7 @@ onMounted(() => {
 
 .page-header p {
   font-size: 1rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 /* 时间筛选 */
@@ -290,9 +290,9 @@ onMounted(() => {
 .period-btn {
   padding: 0.5rem 1.25rem;
   background-color: transparent;
-  border: 1px solid #334155;
-  border-radius: 9999px;
-  color: #94a3b8;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
@@ -300,21 +300,22 @@ onMounted(() => {
 }
 
 .period-btn:hover {
-  border-color: #475569;
-  color: #e2e8f0;
+  border-color: var(--border-hover);
+  color: var(--text-primary);
 }
 
 .period-btn.active {
-  background-color: #3b82f6;
-  border-color: #3b82f6;
+  background: linear-gradient(135deg, var(--color-brand) 0%, var(--color-brand-dark) 100%);
+  border-color: var(--color-brand);
   color: white;
+  box-shadow: 0 0 15px rgba(221, 150, 86, 0.3);
 }
 
 /* 表格容器 */
 .leaderboard-table-container {
-  background-color: #0a0a0a;
-  border: 1px solid #334155;
-  border-radius: 0.75rem;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
@@ -348,16 +349,16 @@ onMounted(() => {
   text-align: left;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #64748b;
+  color: var(--text-tertiary);
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  border-bottom: 1px solid #334155;
-  background-color: #111111;
+  border-bottom: 1px solid var(--border-light);
+  background-color: var(--bg-card);
 }
 
 .leaderboard-table td {
   padding: 1rem;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--border-main);
 }
 
 .trader-row {
@@ -365,7 +366,7 @@ onMounted(() => {
 }
 
 .trader-row:hover {
-  background-color: #111111;
+  background-color: var(--bg-card-hover);
 }
 
 .trader-row:last-child td {
@@ -385,12 +386,12 @@ onMounted(() => {
   height: 32px;
   font-size: 0.875rem;
   font-weight: 600;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .rank.gold { color: #fbbf24; font-size: 1.25rem; }
-.rank.silver { color: #94a3b8; font-size: 1.25rem; }
-.rank.bronze { color: #cd7f32; font-size: 1.25rem; }
+.rank.silver { color: var(--text-secondary); font-size: 1.25rem; }
+.rank.bronze { color: var(--color-brand); font-size: 1.25rem; }
 
 /* 地址单元格 */
 .address-cell {
@@ -402,7 +403,7 @@ onMounted(() => {
 .address {
   font-family: 'Courier New', monospace;
   font-size: 0.875rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .copy-btn {
@@ -424,8 +425,8 @@ onMounted(() => {
   font-weight: 600;
 }
 
-.pnl.positive { color: #10b981; }
-.pnl.negative { color: #ef4444; }
+.pnl.positive { color: var(--color-positive); }
+.pnl.negative { color: var(--color-negative); }
 
 /* 胜率单元格 */
 .winrate-cell {
@@ -438,29 +439,29 @@ onMounted(() => {
   flex: 1;
   max-width: 100px;
   height: 6px;
-  background-color: #1e293b;
-  border-radius: 9999px;
+  background-color: var(--border-main);
+  border-radius: var(--radius-full);
   overflow: hidden;
 }
 
 .winrate-fill {
   height: 100%;
-  background: linear-gradient(90deg, #3b82f6, #60a5fa);
-  border-radius: 9999px;
+  background: linear-gradient(90deg, var(--color-brand-dark), var(--color-brand));
+  border-radius: var(--radius-full);
   transition: width 0.3s ease;
 }
 
 .winrate-text {
   font-size: 0.875rem;
   font-weight: 500;
-  color: #e2e8f0;
+  color: var(--text-primary);
   min-width: 45px;
 }
 
 /* 交易数单元格 */
 .trades-cell {
   font-size: 0.875rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 /* 趋势单元格 */
@@ -475,17 +476,17 @@ onMounted(() => {
 }
 
 .trend.up {
-  color: #10b981;
+  color: var(--color-positive);
   background-color: rgba(16, 185, 129, 0.1);
 }
 
 .trend.down {
-  color: #ef4444;
+  color: var(--color-negative);
   background-color: rgba(239, 68, 68, 0.1);
 }
 
 .trend.stable {
-  color: #64748b;
+  color: var(--text-tertiary);
   background-color: rgba(100, 116, 139, 0.1);
 }
 
@@ -501,24 +502,25 @@ onMounted(() => {
   min-width: 36px;
   height: 36px;
   padding: 0 0.75rem;
-  background-color: #111111;
-  border: 1px solid #334155;
-  border-radius: 0.375rem;
-  color: #94a3b8;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
   font-size: 0.875rem;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .page-btn:hover:not(:disabled) {
-  border-color: #475569;
-  color: #e2e8f0;
+  border-color: var(--border-hover);
+  color: var(--text-primary);
 }
 
 .page-btn.active {
-  background-color: #3b82f6;
-  border-color: #3b82f6;
+  background: linear-gradient(135deg, var(--color-brand) 0%, var(--color-brand-dark) 100%);
+  border-color: var(--color-brand);
   color: white;
+  box-shadow: 0 0 15px rgba(221, 150, 86, 0.3);
 }
 
 .page-btn:disabled {
@@ -527,7 +529,7 @@ onMounted(() => {
 }
 
 .page-ellipsis {
-  color: #64748b;
+  color: var(--text-tertiary);
   padding: 0 0.5rem;
 }
 

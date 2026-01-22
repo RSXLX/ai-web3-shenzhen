@@ -259,7 +259,7 @@ onMounted(() => {
     closeWebSocket = createLiveWebSocket(
       props.market.marketId,
       handleWebSocketMessage,
-      (error) => console.error('WebSocket error:', error)
+      (_error: any) => {} // console.error('WebSocket error:', error)
     );
   }
 });

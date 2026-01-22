@@ -336,6 +336,30 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
     let resolved_at = p.resolved_at.unwrap_or_else(|| chrono::Utc::now());
     tracing::info!(target: "kmarket_backend", "[settle_market] start id={} actor_id={} winning_option={} resolved_at={}", id, actor_id, p.winning_option, resolved_at);
     let mut tx = state.db_pool.begin().await.map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算市场] 开启事务失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
+    
+    // 重入检查：验证市场是否已结算
+    let market_check = sqlx::query("SELECT status FROM markets WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    if let Some(row) = market_check {
+        let current_status: String = row.try_get("status").unwrap_or_default();
+        if current_status == "settled" {
+            tracing::warn!(target: "kmarket_backend", "[settle_market] Market {} already settled, skipping", id);
+            tx.rollback().await.ok();
+            return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+                "MARKET_ALREADY_SETTLED", "This market has already been settled"
+            )));
+        }
+    } else {
+        tx.rollback().await.ok();
+        return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error(
+            "MARKET_NOT_FOUND", "Market not found"
+        )));
+    }
+    
     tracing::info!(target: "kmarket_backend", "[settle_market] update market id={}", id);
     let _ = sqlx::query("UPDATE markets SET status = 'settled', winning_option = $1, resolved_at = $2 WHERE id = $3")
         .bind(p.winning_option)
@@ -345,7 +369,9 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
 
-    tracing::info!(target: "kmarket_backend", "[结算市场] 加载待结算订单 local_id={}", id);
+    // 注意: orders.market_id 存储的是 markets.id (DB ID)，不是 markets.market_id (业务ID)
+    // 所以这里直接用 id 查询订单
+    tracing::info!(target: "kmarket_backend", "[结算市场] 加载待结算订单 db_id={}", id);
     let ords = sqlx::query("SELECT id, user_id, amount, odds, option FROM orders WHERE market_id = $1 AND status = 'placed'")
         .bind(id)
         .fetch_all(&mut *tx)
@@ -362,8 +388,11 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
         let odds_dec: bigdecimal::BigDecimal = r.try_get("odds").unwrap_or_else(|_| bigdecimal::BigDecimal::from(1));
         let odds = odds_dec.to_f64().unwrap_or(1.0);
         let option: i16 = r.try_get("option").unwrap_or(0);
+        // winning_option: 0 = 主队赢, 1 = 客队赢
+        // order.option: 1 = 主队, 2 = 客队
         let is_draw = !(p.winning_option == 0 || p.winning_option == 1);
-        let is_win = !is_draw && (p.winning_option == option);
+        // 映射转换: winning_option=0 对应 option=1, winning_option=1 对应 option=2
+        let is_win = !is_draw && ((p.winning_option == 0 && option == 1) || (p.winning_option == 1 && option == 2));
         let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
         let close_pnl = if is_draw { 0.0 } else { close_price - amount };
         tracing::info!(target: "kmarket_backend", "[settle_market] order id={} user_id={} option={} is_draw={} is_win={} close_price={} close_pnl={}", oid, uid, option, is_draw, is_win, close_price, close_pnl);
@@ -381,6 +410,18 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
             .execute(&mut *tx)
             .await
             .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        // 返还结算金额到用户余额（胜利返还 amount*odds，平局返还 amount，失败返还 0）
+        // close_price 已经包含了正确的返还金额
+        if close_price > 0.0 {
+            let refund_wei = format!("{:.0}", close_price * 1e18);
+            let _ = sqlx::query("UPDATE users SET kmark_balance = COALESCE(kmark_balance, 0) + $1::NUMERIC WHERE id = $2")
+                .bind(&refund_wei)
+                .bind(uid)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+            tracing::info!(target: "kmarket_backend", "[settle_market] Refunded {} KMARK to user {}", close_price, uid);
+        }
         let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
             .bind(actor_id)
             .bind("admin.order_settle_batch")
@@ -524,12 +565,32 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
     let id = path.into_inner();
     let p = payload.into_inner();
     let mut tx = state.db_pool.begin().await.map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 开启事务失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
-    let market_row = sqlx::query("SELECT winning_option FROM markets WHERE id = $1")
+    
+    // 重入检查：验证市场是否已结算
+    let market_row = sqlx::query("SELECT status, winning_option FROM markets WHERE id = $1 FOR UPDATE")
         .bind(id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
-    let mut winning = market_row.and_then(|r| r.try_get::<Option<i16>, _>("winning_option").ok()).flatten();
+    
+    let mut winning: Option<i16> = None;
+    if let Some(row) = market_row {
+        let current_status: String = row.try_get("status").unwrap_or_default();
+        if current_status == "settled" {
+            tracing::warn!(target: "kmarket_backend", "[结算+订单] Market {} already settled, skipping", id);
+            tx.rollback().await.ok();
+            return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+                "MARKET_ALREADY_SETTLED", "This market has already been settled"
+            )));
+        }
+        winning = row.try_get::<Option<i16>, _>("winning_option").ok().flatten();
+    } else {
+        tx.rollback().await.ok();
+        return Ok(HttpResponse::NotFound().json(ApiResponse::<()>::error(
+            "MARKET_NOT_FOUND", "Market not found"
+        )));
+    }
+    
     if winning.is_none() { winning = p.winning_option; }
     let resolved_at = p.resolved_at.unwrap_or_else(|| chrono::Utc::now());
     let _ = sqlx::query("UPDATE markets SET status = 'settled', winning_option = $1, resolved_at = $2 WHERE id = $3")
@@ -539,7 +600,10 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
         .execute(&mut *tx)
         .await
         .map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 更新市场失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
-    tracing::info!(target: "kmarket_backend", "[结算+订单] 加载待结算订单 market_id={}", id);
+    
+    // 注意: orders.market_id 存储的是 markets.id (DB ID)，不是 markets.market_id (业务ID)
+    // 所以这里直接用 id 查询订单
+    tracing::info!(target: "kmarket_backend", "[结算+订单] 加载待结算订单 db_id={}", id);
     let ords = sqlx::query("SELECT id, user_id, amount, odds, option FROM orders WHERE market_id = $1 AND status = 'placed'")
         .bind(id)
         .fetch_all(&mut *tx)
@@ -555,8 +619,11 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
         let odds_dec: bigdecimal::BigDecimal = r.try_get("odds").unwrap_or_else(|_| bigdecimal::BigDecimal::from(1));
         let odds = odds_dec.to_f64().unwrap_or(1.0);
         let option: i16 = r.try_get("option").unwrap_or(0);
+        // winning_option: 0 = 主队赢, 1 = 客队赢
+        // order.option: 1 = 主队, 2 = 客队
         let is_draw = winning.map(|w| !(w == 0 || w == 1)).unwrap_or(false);
-        let is_win = !is_draw && winning.map(|w| w == option).unwrap_or(false);
+        // 映射转换: winning_option=0 对应 option=1, winning_option=1 对应 option=2
+        let is_win = !is_draw && winning.map(|w| (w == 0 && option == 1) || (w == 1 && option == 2)).unwrap_or(false);
         let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
         let close_pnl = if is_draw { 0.0 } else { close_price - amount };
         let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
@@ -573,6 +640,17 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
             .execute(&mut *tx)
             .await
             .map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 更新用户盈亏失败 uid={} err={:?}", uid, e); actix_web::error::ErrorInternalServerError(e) })?;
+        // 返还结算金额到用户余额
+        if close_price > 0.0 {
+            let refund_wei = format!("{:.0}", close_price * 1e18);
+            let _ = sqlx::query("UPDATE users SET kmark_balance = COALESCE(kmark_balance, 0) + $1::NUMERIC WHERE id = $2")
+                .bind(&refund_wei)
+                .bind(uid)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 返还余额失败 uid={} err={:?}", uid, e); actix_web::error::ErrorInternalServerError(e) })?;
+            tracing::info!(target: "kmarket_backend", "[结算+订单] Refunded {} KMARK to user {}", close_price, uid);
+        }
         let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")
             .bind(actor_id)
             .bind("admin.order_settle_batch")

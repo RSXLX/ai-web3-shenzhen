@@ -211,7 +211,7 @@ export async function getStats(address: string, token?: string): Promise<UserSta
 }
 
 /**
- * 获取用户余额
+ * 获取用户余额（链上 KMARK 余额）
  */
 export async function getBalance(address: string, token?: string): Promise<string> {
   const headers: Record<string, string> = {};
@@ -219,7 +219,8 @@ export async function getBalance(address: string, token?: string): Promise<strin
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE}/users/${address}/balance`, {
+  // 使用链上余额 API（读取 BSC 链上 KMARK 代币真实余额）
+  const response = await fetch(`${API_BASE}/wallets/${address}/kmark_balance`, {
     headers,
     credentials: 'include',
   });
@@ -230,7 +231,8 @@ export async function getBalance(address: string, token?: string): Promise<strin
   }
 
   const result = await response.json();
-  return result.data?.balance || '0';
+  // 链上余额 API 返回 { amount: "123.45", rawWei: "...", decimals: 18 }
+  return result.data?.amount || '0';
 }
 
 export interface UserOrdersResponse {

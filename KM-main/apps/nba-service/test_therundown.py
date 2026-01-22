@@ -27,15 +27,24 @@ def test_environment():
     """检查环境变量配置"""
     print_section("1. 环境变量检查")
     
-    api_key = os.environ.get('THERUNDOWN_API_KEY', '')
+    # 支持新的 API 池配置
+    api_keys = os.environ.get('THERUNDOWN_API_KEYS', '')
+    # 兼容旧的单 key 配置
+    if not api_keys:
+        api_keys = os.environ.get('THERUNDOWN_API_KEY', '')
+    
     enabled = os.environ.get('THERUNDOWN_ENABLED', 'false')
     
-    print(f"✓ THERUNDOWN_API_KEY: {'已配置' if api_key else '❌ 未配置'}")
-    if api_key:
-        print(f"  密钥: {api_key[:20]}...")
+    # 解析 API keys
+    keys_list = [k.strip() for k in api_keys.split(',') if k.strip()]
+    
+    print(f"✓ API Pool: {len(keys_list)} key(s) 已配置" if keys_list else "✓ THERUNDOWN_API_KEYS: ❌ 未配置")
+    if keys_list:
+        for i, key in enumerate(keys_list, 1):
+            print(f"  Key #{i}: {key[:15]}...{key[-6:]}")
     print(f"✓ THERUNDOWN_ENABLED: {enabled}")
     
-    return bool(api_key)
+    return len(keys_list) > 0
 
 def test_api_connection():
     """测试API连接"""
@@ -213,7 +222,7 @@ def main():
     results['env'] = test_environment()
     if not results['env']:
         print("\n❌ 环境变量未配置，无法继续测试")
-        print("请设置 THERUNDOWN_API_KEY 环境变量")
+        print("请设置 THERUNDOWN_API_KEYS 环境变量 (多个 key 用逗号分隔)")
         sys.exit(1)
     
     # 2. 测试API连接

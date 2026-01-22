@@ -290,4 +290,40 @@ impl OddsValidator {
             Ok(None)
         }
     }
+
+    /// 获取平仓赔率（带时效性验证）
+    /// 用于 Cash-Out 功能，确保赔率数据新鲜
+    /// 
+    /// 返回: Ok(Some((home_odds, away_odds, tick_ts))) 或 Err/None
+    pub async fn get_cash_out_odds(&self, market_id: i64) -> Result<Option<(f64, f64, DateTime<Utc>)>> {
+        let latest_tick = self.get_latest_odds_tick(market_id).await?;
+        
+        if let Some((_tick_id, tick_ts, home_odds, away_odds)) = latest_tick {
+            let now = Utc::now();
+            let odds_age = (now - tick_ts).num_seconds();
+            
+            // 使用与下注相同的时效性配置
+            // 注意: 如果 MAX_ODDS_AGE_SEC 为 0 则跳过时效性检查
+            if self.max_odds_age_sec > 0 && odds_age > self.max_odds_age_sec {
+                tracing::warn!(
+                    "Cash-Out odds too old: {} seconds > {} seconds max",
+                    odds_age, self.max_odds_age_sec
+                );
+                return Ok(None);
+            }
+            
+            // 验证赔率合理性 (必须 > 1.0)
+            if home_odds <= 1.0 || away_odds <= 1.0 {
+                tracing::warn!(
+                    "Cash-Out odds invalid: home={}, away={} (must be > 1.0)",
+                    home_odds, away_odds
+                );
+                return Ok(None);
+            }
+            
+            Ok(Some((home_odds, away_odds, tick_ts)))
+        } else {
+            Ok(None)
+        }
+    }
 }

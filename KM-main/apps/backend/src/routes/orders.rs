@@ -15,6 +15,21 @@ use ethers::abi::AbiEncode;
 use ethers::types::Bytes;
 use std::str::FromStr;
 
+/// 安全地将 KMARK 金额转换为 wei (18 位小数)
+/// 避免 f64 * 1e18 转 u64 时溢出（u64 最大约 18.4 KMARK）
+fn safe_amount_to_wei(amount: f64) -> U256 {
+    if amount <= 0.0 {
+        return U256::zero();
+    }
+    // 使用字符串格式化，避免浮点数精度问题
+    let amount_str = format!("{:.0}", amount * 1e18);
+    U256::from_dec_str(&amount_str).unwrap_or_else(|_| {
+        // 如果解析失败，尝试使用 u128 作为中转（最大约 340 undecillion）
+        let amount_u128 = (amount * 1e18) as u128;
+        U256::from(amount_u128)
+    })
+}
+
 #[derive(Deserialize)]
 pub struct CreateOrderBody {
     pub order_id: i64,
@@ -43,6 +58,8 @@ pub struct CreateOrderByAddressBody {
     pub limit_odds: Option<f64>,
     pub leverage: Option<i32>,          // 杠杆倍数 (1-10)
     pub margin: Option<f64>,            // 保证金（用户实际投入）
+    pub take_profit_odds: Option<f64>,  // 止盈目标赔率
+    pub stop_loss_odds: Option<f64>,    // 止损目标赔率
 }
 
 /// 签名消息模板请求
@@ -87,7 +104,7 @@ pub async fn create_order(
     let user_addr = ethers::types::Address::from_str(&user_addr_str)
         .map_err(|_| actix_web::error::ErrorInternalServerError("Invalid user address in DB"))?;
 
-    let amount_wei = U256::from((body.amount * 1e18) as u64);
+    let amount_wei = safe_amount_to_wei(body.amount);
     if let Err(e) = state.chain_service.verify_user_funds(user_addr, amount_wei).await {
         tracing::warn!("Order rejected due to insufficient funds: {:?}", e);
         return Err(actix_web::error::ErrorBadRequest(format!("Insufficient funds: {}", e)));
@@ -136,6 +153,8 @@ pub async fn create_order(
         signature: body.signature.clone(),
         leverage: None,
         margin: None,
+        take_profit_odds: None,
+        stop_loss_odds: None,
     }).await.map_err(|e| actix_web::error::ErrorBadRequest(e))?;
     
     // 4. 更新订单的赔率校验字段
@@ -166,15 +185,15 @@ pub async fn create_order(
     let signature_bytes = Bytes::from_str(&body.signature)
         .map_err(|_| actix_web::error::ErrorBadRequest("Invalid signature format"))?;
 
-    // placeOrder(marketId, option, amount, odds, signature)
+    // placeBet(marketId, amount, option, currentOdds, maxSlippage)
     // Scale amount by 1e18 (assuming KMARK has 18 decimals)
-    // Scale odds by 100 (assuming 2 decimals)
-    let call = PredictionMarketCalls::PlaceOrder(crate::onchain::eth::PlaceOrderCall {
+    // Scale odds by 100 (assuming 2 decimals, 150 = 1.5x)
+    let call = PredictionMarketCalls::PlaceBet(crate::onchain::eth::PlaceBetCall {
         market_id: U256::from(body.market_id),
-        option: body.option as u8,
-        amount: U256::from((body.amount * 1e18) as u64),
-        odds: U256::from((body.odds * 100.0) as u64),
-        signature: signature_bytes,
+        amount: safe_amount_to_wei(body.amount),
+        option: (body.option - 1) as u8,  // 后端 1/2 → 合约 0/1
+        current_odds: U256::from((body.odds * 100.0) as u64),
+        max_slippage: U256::from(5u64),  // Default 5% slippage
     });
 
     let data_vec = call.encode();
@@ -413,9 +432,11 @@ pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>,
         return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_ARGS", "wallet_address required")));
     }
     
-    // 1. 查询订单信息
+    // 1. 查询订单信息（包含 close_price 用于返还总金额）
     let row = sqlx::query(
-        r#"SELECT o.id, o.status, o.close_pnl::DOUBLE PRECISION AS close_pnl, 
+        r#"SELECT o.id, o.status::TEXT as status, 
+                  o.close_price::DOUBLE PRECISION AS close_price,
+                  o.close_pnl::DOUBLE PRECISION AS close_pnl, 
                   o.is_claimed, u.address AS user_address 
            FROM orders o 
            JOIN users u ON u.id = o.user_id 
@@ -432,7 +453,8 @@ pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>,
     
     let r = row.unwrap();
     let status: String = r.try_get("status").unwrap_or_else(|_| "placed".to_string());
-    let close_pnl: f64 = r.try_get("close_pnl").unwrap_or(0.0);
+    let close_price: f64 = r.try_get("close_price").unwrap_or(0.0);  // 返还总额（本金+盈利）
+    let close_pnl: f64 = r.try_get("close_pnl").unwrap_or(0.0);      // 盈利部分（仅用于显示）
     let claimed: Option<bool> = r.try_get("is_claimed").ok();
     let owner_wallet: String = r.try_get("user_address").unwrap_or_else(|_| String::new());
     
@@ -450,9 +472,9 @@ pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>,
         return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("INVALID_STATUS", "Order must be settled first")));
     }
     
-    // 4. 验证：必须有盈利
-    if close_pnl <= 0.0 {
-        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("NO_PROFIT", "No profit to claim")));
+    // 4. 验证：必须有可领取金额（close_price > 0，胜利或平局）
+    if close_price <= 0.0 {
+        return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("NO_PAYOUT", "No payout to claim (order lost)")));
     }
     
     // 5. 验证：钱包地址匹配
@@ -474,17 +496,18 @@ pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>,
         }))));
     }
     
-    // 7. 创建 payout_claim 记录
-    let amount_wei = ((close_pnl * 1e18) as u128).to_string();
+    // 7. 创建 payout_claim 记录（使用 close_price 作为返还金额，包含本金+盈利）
+    let amount_wei = format!("{:.0}", close_price * 1e18);
     
     let claim = payout_repo::create_claim(&state.db_pool, id, &requested_wallet, &amount_wei)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to create payout claim: {}", e)))?;
     
     tracing::info!(
-        "Created payout claim {} for order {} (amount: {} KMARK)",
+        "Created payout claim {} for order {} (close_price: {} KMARK, pnl: {} KMARK)",
         claim.id,
         id,
+        close_price,
         close_pnl
     );
     
@@ -492,6 +515,8 @@ pub async fn claim_order(state: web::Data<AppState>, path: web::Path<OrderPath>,
     Ok(HttpResponse::Accepted().json(ApiResponse::success(serde_json::json!({
         "claimId": claim.id,
         "status": "pending",
+        "closePrice": close_price,
+        "pnl": close_pnl,
         "message": "Claim request submitted successfully. Processing in background.",
         "estimatedTime": "30-60 seconds"
     }))))
@@ -701,7 +726,7 @@ pub async fn create_order_by_address(
         }
         tracing::info!("[LOCAL_BALANCE] Balance check passed for {}", wallet_address);
     } else {
-        // 生产模式：使用链上ABI查询余额
+        // 生产模式：使用 KmarkTokenService 查询 KMARK 代币余额
         let user_addr = ethers::types::Address::from_str(&wallet_address)
             .map_err(|_| actix_web::error::ErrorBadRequest(ApiErrorCode::InvalidAddress.message()))?;
         
@@ -714,14 +739,38 @@ pub async fn create_order_by_address(
             U256::from(amount_f64 as u64)
         };
         
-        if let Err(e) = state.chain_service.verify_user_funds(user_addr, amount_wei).await {
-            tracing::warn!("[ONCHAIN] Order rejected due to insufficient funds: {:?}", e);
+        // 使用 KmarkTokenService 查询 KMARK 代币余额（而非原生代币）
+        use crate::utils::env_config;
+        let token_addr = env_config::require_token_address().map_err(|e| {
+            tracing::error!("[ONCHAIN] TOKEN_ADDRESS not configured: {}", e);
+            actix_web::error::ErrorInternalServerError("Token address not configured")
+        })?;
+        
+        let cfg = EthConfig::from_env_for(&token_addr).map_err(|e| {
+            tracing::error!("[ONCHAIN] EthConfig error: {}", e);
+            actix_web::error::ErrorInternalServerError(format!("Chain config error: {}", e))
+        })?;
+        
+        let kmark_svc = KmarkTokenService::new(cfg).await.map_err(|e| {
+            tracing::error!("[ONCHAIN] KmarkTokenService init error: {}", e);
+            actix_web::error::ErrorInternalServerError("Failed to init token service")
+        })?;
+        
+        let kmark_balance = kmark_svc.balance_of(user_addr).await.map_err(|e| {
+            tracing::error!("[ONCHAIN] balance_of failed: {}", e);
+            actix_web::error::ErrorInternalServerError("Failed to check KMARK balance")
+        })?;
+        
+        tracing::info!("[ONCHAIN] KMARK balance for {}: {} wei", wallet_address, kmark_balance);
+        
+        if kmark_balance < amount_wei {
+            tracing::warn!("[ONCHAIN] Order rejected: required={}, available={}", amount_wei, kmark_balance);
             return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
                 ApiErrorCode::InsufficientFunds.code(),
-                &format!("{}: {}", ApiErrorCode::InsufficientFunds.message(), e),
+                &format!("{}: required {}, available {}", ApiErrorCode::InsufficientFunds.message(), amount_wei, kmark_balance),
             )));
         }
-        tracing::info!("[ONCHAIN] Balance check passed for {}", wallet_address);
+        tracing::info!("[ONCHAIN] KMARK balance check passed for {}", wallet_address);
     }
     
     // 7. 赔率校验
@@ -754,17 +803,20 @@ pub async fn create_order_by_address(
         body.odds, validation_result.validated_odds, validation_result.deviation_bps
     );
     
-    // 7.5. 查询市场的数据库ID（外键）和业务ID（链上结算）
-    let market_row: Option<(i64, i64)> = sqlx::query_as(
-        "SELECT id, market_id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1"
+    // 7.5. 查询市场的数据库ID（外键）、业务ID 和链上ID
+    let market_row: Option<(i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT id, market_id, onchain_market_id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1"
     )
     .bind(body.market_id)
     .fetch_optional(&state.db_pool)
     .await
     .map_err(|e| actix_web::error::ErrorInternalServerError(format!("Failed to query market: {}", e)))?;
     
-    let (db_market_id, fixture_id) = match market_row {
-        Some((db_id, mkt_id)) => (db_id, mkt_id),
+    let (db_market_id, fixture_id, onchain_market_id) = match market_row {
+        Some((db_id, mkt_id, chain_id)) => {
+            tracing::info!("[OrderDebug] Resolved market: db_id={}, fixture={}, onchain_id={:?}", db_id, mkt_id, chain_id);
+            (db_id, mkt_id, chain_id)
+        },
         None => {
             tracing::warn!("Market not found: {}", body.market_id);
             return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
@@ -789,14 +841,128 @@ pub async fn create_order_by_address(
         signature: body.signature.clone(),
         leverage: body.leverage.map(|l| l as i16),
         margin: body.margin,
+        take_profit_odds: body.take_profit_odds,
+        stop_loss_odds: body.stop_loss_odds,
     }).await.map_err(|e| actix_web::error::ErrorBadRequest(format!("{}", e)))?;
     
-    // 8.5. 扣减本地KMARK余额（仅测试模式）
+    // 8.5. 扣减余额
     if use_local_balance {
+        // 测试模式：扣减本地数据库余额
         if let Err(e) = deduct_kmark_balance(&state.db_pool, &wallet_address, &amount_wei_str).await {
             tracing::error!("[LOCAL_BALANCE] Failed to deduct balance: {}", e);
+            // 扣款失败，取消订单
+            if let Err(db_err) = sqlx::query("UPDATE orders SET status = 'cancelled', error_msg = $1 WHERE id = $2")
+                .bind(format!("Local balance deduction failed: {}", e))
+                .bind(order.id)
+                .execute(&state.db_pool)
+                .await
+            {
+                tracing::error!("Critical: Failed to cancel order {}: {}", order.id, db_err);
+            }
+            return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+                "DEDUCTION_FAILED",
+                &format!("Failed to deduct balance: {}", e),
+            )));
         } else {
             tracing::info!("[LOCAL_BALANCE] Deducted {} KMARK from user {}", body.amount, wallet_address);
+        }
+    } else {
+        // 生产模式：执行链上 transferFrom 扣款
+        let enable_onchain_deduction = std::env::var("ENABLE_ONCHAIN_DEDUCTION")
+            .map(|v| v.to_lowercase() == "true" || v == "1")
+            .unwrap_or(false);
+        
+        if enable_onchain_deduction {
+            use crate::utils::env_config;
+            
+            // 获取平台金库地址（默认使用 TOKEN_ADDRESS 对应的管理员地址）
+            let token_addr = match env_config::require_token_address() {
+                Ok(addr) => addr,
+                Err(e) => {
+                    tracing::error!("[ONCHAIN_DEDUCT] TOKEN_ADDRESS not configured: {}", e);
+                    return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error(
+                        "CONFIG_ERROR",
+                        "Token address not configured",
+                    )));
+                }
+            };
+            
+            let cfg = match EthConfig::from_env_for(&token_addr) {
+                Ok(c) => c,
+                Err(e) => {
+                    tracing::error!("[ONCHAIN_DEDUCT] EthConfig error: {}", e);
+                    return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error(
+                        "CONFIG_ERROR",
+                        &format!("Chain config error: {}", e),
+                    )));
+                }
+            };
+            
+            // 从管理员私钥推导出金库地址（管理员钱包地址）
+            let vault_address = {
+                use ethers::signers::Signer;
+                let wallet: ethers::signers::LocalWallet = cfg.admin_private_key.parse()
+                    .map_err(|_| actix_web::error::ErrorInternalServerError("Invalid admin private key"))?;
+                wallet.address()
+            };
+            tracing::info!("[ONCHAIN_DEDUCT] Vault address (from admin key): {:?}", vault_address);
+            
+            match KmarkTokenService::new(cfg).await {
+                Ok(svc) => {
+                    let user_addr = ethers::types::Address::from_str(&wallet_address)
+                        .map_err(|_| actix_web::error::ErrorBadRequest("Invalid wallet address"))?;
+                    
+                    let amount_wei = U256::from_dec_str(&amount_wei_str).unwrap_or(U256::zero());
+                    let gas_limit = U256::from(100000u64);
+                    let gas_price = U256::from(5000000000u64); // 5 Gwei
+                    
+                    match svc.transfer_from(user_addr, vault_address, amount_wei, gas_limit, gas_price).await {
+                        Ok(receipt) => {
+                            tracing::info!(
+                                "[ONCHAIN_DEDUCT] Success! tx_hash={:?}, from={}, amount={}",
+                                receipt.transaction_hash,
+                                wallet_address,
+                                body.amount
+                            );
+                        }
+                        Err(e) => {
+                            tracing::error!("[ONCHAIN_DEDUCT] TransferFrom failed: {}", e);
+                            // 扣款失败，取消订单
+                            if let Err(db_err) = sqlx::query("UPDATE orders SET status = 'cancelled', error_msg = $1 WHERE id = $2")
+                                .bind(format!("Onchain deduction failed: {}", e))
+                                .bind(order.id)
+                                .execute(&state.db_pool)
+                                .await
+                            {
+                                tracing::error!("Critical: Failed to cancel order {} after deduction failure: {}", order.id, db_err);
+                            }
+                            
+                            return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+                                "DEDUCTION_FAILED",
+                                &format!("Failed to deduct KMARK from wallet: {}. Please ensure you have approved the platform to spend your tokens.", e),
+                            )));
+                        }
+                    }
+                }
+                Err(e) => {
+                    tracing::error!("[ONCHAIN_DEDUCT] KmarkTokenService init error: {}", e);
+                    // 订单已创建但服务初始化失败，取消订单
+                    if let Err(db_err) = sqlx::query("UPDATE orders SET status = 'cancelled', error_msg = $1 WHERE id = $2")
+                        .bind(format!("Token service init failed: {}", e))
+                        .bind(order.id)
+                        .execute(&state.db_pool)
+                        .await
+                    {
+                        tracing::error!("Critical: Failed to cancel order {} after service init failure: {}", order.id, db_err);
+                    }
+                    return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error(
+                        "SERVICE_ERROR",
+                        &format!("Failed to init token service: {}", e),
+                    )));
+                }
+            }
+        } else {
+            tracing::info!("[ONCHAIN] Skipping actual deduction (ENABLE_ONCHAIN_DEDUCTION=false)");
         }
     }
     
@@ -826,15 +992,32 @@ pub async fn create_order_by_address(
     let contract_addr = std::env::var("CONTRACT_ADDRESS")
         .unwrap_or_else(|_| "0x0000000000000000000000000000000000000000".to_string());
     
-    let signature_bytes = Bytes::from_str(&body.signature)
-        .map_err(|_| actix_web::error::ErrorBadRequest(ApiErrorCode::InvalidSignature.message()))?;
+    // 确保有链上市场ID
+    let chain_market_id = match onchain_market_id {
+        Some(id) => id,
+        None => {
+            tracing::error!("Market {} has no onchain_market_id, cannot place bet on-chain", body.market_id);
+            // 取消订单
+            let _ = sqlx::query("UPDATE orders SET status = 'cancelled', error_msg = 'Market not created on-chain' WHERE id = $1")
+                .bind(order.id)
+                .execute(&state.db_pool)
+                .await;
+            return Ok(HttpResponse::UnprocessableEntity().json(ApiResponse::<()>::error(
+                "MARKET_NOT_ONCHAIN",
+                "Market has not been created on-chain yet",
+            )));
+        }
+    };
     
-    let call = PredictionMarketCalls::PlaceOrder(crate::onchain::eth::PlaceOrderCall {
-        market_id: U256::from(body.market_id),
-        option: body.option as u8,
-        amount: U256::from((body.amount * 1e18) as u64),
-        odds: U256::from((body.odds * 100.0) as u64),
-        signature: signature_bytes,
+    tracing::info!("Using onchain_market_id={} for placeBet (fixture_id={})", chain_market_id, fixture_id);
+    
+    // placeBet(marketId, amount, option, currentOdds, maxSlippage)
+    let call = PredictionMarketCalls::PlaceBet(crate::onchain::eth::PlaceBetCall {
+        market_id: U256::from(chain_market_id as u64),  // 使用链上市场ID
+        amount: safe_amount_to_wei(body.amount),
+        option: (body.option - 1) as u8,  // 后端 1/2 → 合约 0/1
+        current_odds: U256::from((body.odds * 100.0) as u64),
+        max_slippage: U256::from(5u64),  // Default 5% slippage
     });
     
     let data_vec = call.encode();
@@ -857,9 +1040,68 @@ pub async fn create_order_by_address(
     // 11. 推送到交易队列
     if let Err(e) = state.tx_sender.send(task).await {
         tracing::error!("Failed to send task to channel: {}", e);
+        
+        // 回滚：取消订单
+        if let Err(db_err) = sqlx::query(
+            "UPDATE orders SET status = 'cancelled', error_msg = $1 WHERE id = $2"
+        )
+            .bind(format!("Queue submission failed: {}", e))
+            .bind(order.id)
+            .execute(&state.db_pool)
+            .await
+        {
+            tracing::error!("Critical: Failed to cancel order {}: {}", order.id, db_err);
+        }
+        
+        // 回滚：返还本地余额（仅本地模式）
+        if use_local_balance {
+            if let Err(refund_err) = sqlx::query(
+                "UPDATE users SET kmark_balance = kmark_balance + $1 WHERE LOWER(address) = LOWER($2)"
+            )
+                .bind(&amount_wei_str)
+                .bind(&wallet_address)
+                .execute(&state.db_pool)
+                .await
+            {
+                tracing::error!("Critical: Failed to refund balance for {}: {}", wallet_address, refund_err);
+            } else {
+                tracing::info!("[REFUND] Refunded {} wei to {}", amount_wei_str, wallet_address);
+            }
+        }
+        // 链上模式的退款：记录到 audit_logs 以便后续异步补偿
+        if !use_local_balance {
+            let enable_onchain_deduction = std::env::var("ENABLE_ONCHAIN_DEDUCTION")
+                .map(|v| v.to_lowercase() == "true" || v == "1")
+                .unwrap_or(false);
+            
+            if enable_onchain_deduction {
+                // 记录待退款信息到 audit_logs
+                let _ = sqlx::query(
+                    "INSERT INTO audit_logs (action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4)"
+                )
+                    .bind("system.pending_refund")
+                    .bind("orders")
+                    .bind(order.id)
+                    .bind(serde_json::json!({
+                        "wallet_address": wallet_address,
+                        "amount_wei": amount_wei_str,
+                        "amount": body.amount,
+                        "reason": "queue_submission_failed",
+                        "status": "pending",
+                        "created_at": chrono::Utc::now().to_rfc3339()
+                    }))
+                    .execute(&state.db_pool)
+                    .await;
+                tracing::warn!(
+                    "[PENDING_REFUND] Logged pending refund for {}: {} KMARK (order {})",
+                    wallet_address, body.amount, order.id
+                );
+            }
+        }
+        
         return Ok(HttpResponse::InternalServerError().json(ApiResponse::<()>::error(
-            ApiErrorCode::InternalError.code(),
-            "Failed to submit order task",
+            "QUEUE_FAILED",
+            "Order submission failed, funds will be refunded",
         )));
     }
     
@@ -948,39 +1190,36 @@ pub async fn get_cash_out_quote(
         }
     }
     
-    // 4. 获取当前实时赔率
+    // 4. 获取当前实时赔率（使用 OddsValidator，与下注保持一致）
     let market_id: i64 = row.try_get("market_id").unwrap_or(0);
     let option: i16 = row.try_get("option").unwrap_or(0);
     
-    // 从 markets 表获取最新实时赔率（更可靠，模拟时已更新）
-    let live_odds: Option<(i32, i32)> = sqlx::query_as(r#"
-        SELECT live_odds_home_bps, live_odds_away_bps 
-        FROM markets WHERE id = $1
-    "#)
-    .bind(market_id)
-    .fetch_optional(&state.db_pool)
-    .await
-    .ok()
-    .flatten();
+    // 从 odds_ticks 表获取最新赔率（带时效性验证）
+    let odds_validator = OddsValidator::new(state.db_pool.clone());
+    let cash_out_odds = odds_validator.get_cash_out_odds(market_id).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     
-    let current_odds: f64 = if let Some((home_bps, away_bps)) = live_odds {
-        // 使用市场表中的实时赔率
-        if option == 0 {
-            home_bps as f64 / 10000.0
-        } else {
-            away_bps as f64 / 10000.0
+    let current_odds: f64 = if let Some((home_odds, away_odds, _tick_ts)) = cash_out_odds {
+        match option {
+            1 => home_odds,
+            2 => away_odds,
+            _ => return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+                "INVALID_OPTION", "Invalid betting option for cash out"
+            ))),
         }
     } else {
-        // 回退到入场赔率
-        row.try_get::<f64, _>("odds").unwrap_or(1.0)
+        // 赔率数据不可用或过期，禁止平仓
+        return Ok(HttpResponse::ServiceUnavailable().json(ApiResponse::<()>::error(
+            "LIVE_ODDS_UNAVAILABLE", "Live odds currently unavailable or expired, cash out suspended"
+        )));
     };
     
-    // 如果实时赔率为0或无效，使用入场赔率
-    let current_odds = if current_odds <= 0.0 {
-        row.try_get::<f64, _>("odds").unwrap_or(1.0)
-    } else {
-        current_odds
-    };
+    if current_odds <= 1.0 {
+        // 赔率异常低（<= 1.0 通常意味着数据错误或即将结算），暂停平仓
+        return Ok(HttpResponse::ServiceUnavailable().json(ApiResponse::<()>::error(
+            "ODDS_SUSPENDED", "Market odds suspended"
+        )));
+    }
     
     // 5. 计算平仓价值
     let amount: f64 = row.try_get("amount").unwrap_or(0.0);
@@ -990,9 +1229,9 @@ pub async fn get_cash_out_quote(
     
     let fee_rate = 0.02;  // 2% 手续费
     
-    // 平仓价值 = 保证金 × (当前赔率 / 入场赔率) × (1 - 手续费率)
-    // 对于杠杆订单，盈亏按保证金计算
-    let odds_ratio = current_odds / entry_odds;
+    // 平仓价值 = 保证金 × (入场赔率 / 当前赔率) × (1 - 手续费率)
+    // 注：使用欧式赔率公式，当前赔率越低（胜算越高），平仓价值越高
+    let odds_ratio = entry_odds / current_odds;
     let raw_cash_out = margin * odds_ratio;
     let fee_amount = raw_cash_out * fee_rate;
     let cash_out_value = raw_cash_out - fee_amount;
@@ -1026,6 +1265,7 @@ pub struct ExecuteCashOutRequest {
     pub wallet_address: String,
     pub expected_value: f64,   // 预期平仓价值
     pub slippage_bps: i32,     // 滑点容忍度 (基点, 100 = 1%)
+    pub quote_timestamp: Option<i64>,  // 报价时间戳（Unix秒），用于有效期验证
 }
 
 /// Cash-Out 执行响应
@@ -1089,6 +1329,23 @@ pub async fn execute_cash_out(
         )));
     }
     
+    // 3.5. 验证报价有效期（如果提供了 quote_timestamp）
+    // 有效期为 10 秒（给网络延迟留余量）
+    if let Some(quote_ts) = req.quote_timestamp {
+        let now = chrono::Utc::now().timestamp();
+        let age_seconds = now - quote_ts;
+        if age_seconds > 10 || age_seconds < -5 {  // 允许 5 秒时钟偏差
+            tracing::warn!(
+                "[CashOut] Quote expired: quote_ts={}, now={}, age={}s",
+                quote_ts, now, age_seconds
+            );
+            return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+                "QUOTE_EXPIRED", 
+                &format!("Quote has expired (age: {}s). Please request a new quote.", age_seconds)
+            )));
+        }
+    }
+    
     // 4. 获取当前赔率并计算实际平仓价值
     let market_id: i64 = row.try_get("market_id").unwrap_or(0);
     let option: i16 = row.try_get("option").unwrap_or(0);
@@ -1098,51 +1355,51 @@ pub async fn execute_cash_out(
     let version: i32 = row.try_get("version").unwrap_or(0);
     let user_id: i64 = row.try_get("user_id").unwrap_or(0);
     
-    // 从 markets 表获取最新实时赔率
-    let live_odds: Option<(i32, i32)> = sqlx::query_as(r#"
-        SELECT live_odds_home_bps, live_odds_away_bps 
-        FROM markets WHERE id = $1
-    "#)
-    .bind(market_id)
-    .fetch_optional(&state.db_pool)
-    .await
-    .ok()
-    .flatten();
+    // 从 odds_ticks 表获取最新赔率（带时效性验证，与下注保持一致）
+    let odds_validator = OddsValidator::new(state.db_pool.clone());
+    let cash_out_odds = odds_validator.get_cash_out_odds(market_id).await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     
-    let current_odds: f64 = if let Some((home_bps, away_bps)) = live_odds {
-        if option == 0 {
-            home_bps as f64 / 10000.0
-        } else {
-            away_bps as f64 / 10000.0
+    let current_odds: f64 = if let Some((home_odds, away_odds, _tick_ts)) = cash_out_odds {
+        match option {
+            1 => home_odds,
+            2 => away_odds,
+            _ => return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+                "INVALID_OPTION", "Invalid betting option for cash out"
+            ))),
         }
     } else {
-        entry_odds
+        return Ok(HttpResponse::ServiceUnavailable().json(ApiResponse::<()>::error(
+            "LIVE_ODDS_UNAVAILABLE", "Live odds currently unavailable or expired"
+        )));
     };
     
-    // 如果实时赔率为0或无效，使用入场赔率
-    let current_odds = if current_odds <= 0.0 {
-        entry_odds
-    } else {
-        current_odds
+    if current_odds <= 1.0 {
+        return Ok(HttpResponse::ServiceUnavailable().json(ApiResponse::<()>::error(
+            "ODDS_SUSPENDED", "Market odds suspended"
+        )));
     };
     
     let fee_rate = 0.02;
-    let odds_ratio = current_odds / entry_odds;
+    // 公式修正：Margin * (Entry / Current)
+    let odds_ratio = entry_odds / current_odds;
     let raw_cash_out = margin * odds_ratio;
     let fee_amount = raw_cash_out * fee_rate;
     let actual_value = raw_cash_out - fee_amount;
     
-    // 5. 滑点检查
-    let slippage = (req.expected_value - actual_value).abs();
-    let max_slippage = req.expected_value * (req.slippage_bps as f64 / 10000.0);
+    // 5. 滑点检查 (仅检查负向滑点)
+    let min_acceptable = req.expected_value * (1.0 - req.slippage_bps as f64 / 10000.0);
     
-    if slippage > max_slippage {
+    if actual_value < min_acceptable {
         return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
             "SLIPPAGE_EXCEEDED",
-            &format!("Price moved beyond tolerance. Expected: {:.2}, Actual: {:.2}, Slippage: {:.2} > Max: {:.2}",
-                req.expected_value, actual_value, slippage, max_slippage)
+            &format!("Price moved unfavorably. Expected: {:.2}, Actual: {:.2}, Min: {:.2}",
+                req.expected_value, actual_value, min_acceptable)
         )));
     }
+
+    // 记录滑点信息供审计（保留绝对值供参考）
+    let slippage = (req.expected_value - actual_value).abs();
     
     // 6. 执行平仓（更新订单状态）
     let profit = actual_value - margin;
@@ -1170,17 +1427,63 @@ pub async fn execute_cash_out(
     
     // 退还平仓价值到用户余额
     let refund_wei = (actual_value * 1e18) as u128;
-    sqlx::query(r#"
-        UPDATE users 
-        SET kmark_balance = COALESCE(kmark_balance, 0) + $2::NUMERIC,
-            updated_at = NOW()
-        WHERE id = $1
-    "#)
-    .bind(user_id)
-    .bind(refund_wei.to_string())
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    // 根据模式选择返还方式
+    let use_local_balance = std::env::var("USE_LOCAL_BALANCE")
+        .map(|v| v.to_lowercase() == "true" || v == "1")
+        .unwrap_or(false);
+    
+    if use_local_balance {
+        // 测试模式：更新数据库余额
+        sqlx::query(r#"
+            UPDATE users 
+            SET kmark_balance = COALESCE(kmark_balance, 0) + $2::NUMERIC,
+                updated_at = NOW()
+            WHERE id = $1
+        "#)
+        .bind(user_id)
+        .bind(refund_wei.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    } else {
+        // 生产模式：执行链上 transfer 返还
+        let enable_onchain_deduction = std::env::var("ENABLE_ONCHAIN_DEDUCTION")
+            .map(|v| v.to_lowercase() == "true" || v == "1")
+            .unwrap_or(false);
+        
+        if enable_onchain_deduction {
+            use crate::utils::env_config;
+            
+            if let Ok(token_addr) = env_config::require_token_address() {
+                if let Ok(cfg) = EthConfig::from_env_for(&token_addr) {
+                    if let Ok(svc) = KmarkTokenService::new(cfg).await {
+                        let user_addr = ethers::types::Address::from_str(&req.wallet_address)
+                            .unwrap_or(ethers::types::Address::zero());
+                        
+                        let amount_wei = U256::from_dec_str(&refund_wei.to_string()).unwrap_or(U256::zero());
+                        let gas_limit = U256::from(100000u64);
+                        let gas_price = U256::from(5000000000u64); // 5 Gwei
+                        
+                        match svc.transfer(user_addr, amount_wei, gas_limit, gas_price).await {
+                            Ok(receipt) => {
+                                tracing::info!(
+                                    "[ONCHAIN_REFUND] Cash-out success! tx_hash={:?}, to={}, amount={}",
+                                    receipt.transaction_hash,
+                                    req.wallet_address,
+                                    actual_value
+                                );
+                            }
+                            Err(e) => {
+                                tracing::error!("[ONCHAIN_REFUND] Transfer failed: {}", e);
+                                // 链上返还失败但数据库已提交，记录错误
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     
     // 写入审计日志
     sqlx::query(r#"

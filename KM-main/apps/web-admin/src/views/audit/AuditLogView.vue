@@ -1,40 +1,40 @@
 <template>
   <div class="audit-log">
-    <div class="page-header"><h2>审计日志</h2></div>
+    <div class="page-header"><h2>{{ $t('audit.title') }}</h2></div>
 
     <el-card class="search-card">
       <el-form :inline="true" :model="searchForm">
-        <el-form-item label="操作者ID">
-          <el-input v-model="searchForm.actor" placeholder="数字ID" clearable @keyup.enter="handleSearch" />
+        <el-form-item :label="$t('audit.search.actor')">
+          <el-input v-model="searchForm.actor" :placeholder="$t('audit.search.actor_placeholder')" clearable @keyup.enter="handleSearch" />
         </el-form-item>
-        <el-form-item label="资源类型">
-          <el-select v-model="searchForm.resource" placeholder="全部" clearable style="width: 140px">
-            <el-option label="用户" value="users" />
-            <el-option label="订单" value="orders" />
-            <el-option label="市场" value="markets" />
-            <el-option label="管理员" value="admin_users" />
+        <el-form-item :label="$t('audit.search.resource')">
+          <el-select v-model="searchForm.resource" :placeholder="$t('audit.search.all')" clearable style="width: 140px">
+            <el-option :label="$t('audit.search.users')" value="users" />
+            <el-option :label="$t('audit.search.orders')" value="orders" />
+            <el-option :label="$t('audit.search.markets')" value="markets" />
+            <el-option :label="$t('audit.search.admins')" value="admin_users" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :loading="loading" @click="handleSearch">搜索</el-button>
-          <el-button @click="resetSearch">重置</el-button>
+          <el-button type="primary" :loading="loading" @click="handleSearch">{{ $t('users.search.submit') }}</el-button>
+          <el-button @click="resetSearch">{{ $t('users.search.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </el-card>
 
     <el-card>
       <el-table :data="logs" v-loading="loading" stripe>
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="actor_id" label="操作者" width="100" />
-        <el-table-column prop="action" label="操作" width="180" />
-        <el-table-column prop="resource" label="资源" width="120" />
-        <el-table-column prop="resource_id" label="资源ID" width="100" />
-        <el-table-column label="详情">
+        <el-table-column prop="id" :label="$t('audit.table.id')" width="80" />
+        <el-table-column prop="actor_id" :label="$t('audit.table.actor')" width="100" />
+        <el-table-column prop="action" :label="$t('audit.table.action')" width="180" />
+        <el-table-column prop="resource" :label="$t('audit.table.resource')" width="120" />
+        <el-table-column prop="resource_id" :label="$t('audit.table.resource_id')" width="100" />
+        <el-table-column :label="$t('audit.table.detail')">
           <template #default="{ row }">
-            <el-button type="primary" link @click="showPayload(row)">查看</el-button>
+            <el-button type="primary" link @click="showPayload(row)">{{ $t('audit.table.view') }}</el-button>
           </template>
         </el-table-column>
-        <el-table-column prop="created_at" label="时间" width="180">
+        <el-table-column prop="created_at" :label="$t('audit.table.time')" width="180">
           <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
         </el-table-column>
       </el-table>
@@ -48,7 +48,7 @@
       />
     </el-card>
 
-    <el-dialog v-model="dialogVisible" title="操作详情" width="600">
+    <el-dialog v-model="dialogVisible" :title="$t('audit.dialog.title')" width="600">
       <pre>{{ JSON.stringify(selectedPayload, null, 2) }}</pre>
     </el-dialog>
   </div>

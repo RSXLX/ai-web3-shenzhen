@@ -1,6 +1,8 @@
-<template>
+﻿<template>
   <div class="profile-view">
-    <h1>{{ t('common.profile') }}</h1>
+    <div class="profile-header">
+      <h1>{{ t('common.profile') }}</h1>
+    </div>
     
     <!-- 未登录状态 -->
     <div v-if="!userStore.isLoggedIn" class="not-logged-in">
@@ -16,86 +18,152 @@
 
     <!-- 已登录状态 -->
     <div v-else class="profile-content">
-      <div class="profile-card">
-        <div class="avatar-section">
-          <div class="avatar-placeholder">
-            {{ avatarInitial }}
+      <!-- 顶部用户卡片 -->
+      <div class="user-card">
+        <div class="user-card-left">
+          <div class="avatar-wrapper">
+            <img v-if="userStore.userProfile?.avatar_url" :src="userStore.userProfile.avatar_url" class="avatar-img" />
+            <div v-else class="avatar-placeholder">{{ avatarInitial }}</div>
+          </div>
+          <div class="user-info">
+            <h2 class="username">{{ displayName }}</h2>
+            <div class="wallet-address">
+              <code>{{ userStore.displayAddress }}</code>
+              <button class="copy-btn" @click="copyAddress" :title="t('common.copy')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"></path>
+                </svg>
+              </button>
+            </div>
+            <div v-if="userStore.userProfile?.email" class="user-email">
+              📧 {{ userStore.userProfile.email }}
+            </div>
           </div>
         </div>
-        
-        <div class="user-details">
-          <h2>{{ displayName }}</h2>
-          <p class="wallet-address">
-            <span class="address-label">{{ t('common.wallet') }}:</span>
-            <code>{{ userStore.displayAddress }}</code>
-            <button class="copy-btn" @click="copyAddress" :title="t('common.copy')">📋</button>
-          </p>
+        <div class="user-card-right">
+          <router-link to="/settings" class="edit-profile-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"></path>
+              <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+            </svg>
+            {{ t('common.settings') }}
+          </router-link>
+        </div>
+      </div>
+
+      <!-- 余额卡片 -->
+      <div class="balance-section">
+        <div class="balance-card">
+          <div class="balance-icon">💰</div>
+          <div class="balance-content">
+            <span class="balance-label">{{ t('wallet.balance') || 'Balance' }}</span>
+            <div class="balance-value">
+              <span class="balance-amount">{{ formattedBalance }}</span>
+              <span class="balance-unit">KMARK</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 统计概览 -->
+      <div class="stats-section">
+        <h3 class="section-title">📊 {{ t('stats.title') || 'Trading Statistics' }}</h3>
+        <div class="stats-grid" v-if="stats">
+          <!-- 胜率环形图 -->
+          <div class="stat-card highlight">
+            <div class="win-rate-ring">
+              <svg viewBox="0 0 120 120">
+                <circle class="ring-bg" cx="60" cy="60" r="50" />
+                <circle 
+                  class="ring-progress" 
+                  cx="60" cy="60" r="50" 
+                  :stroke-dasharray="`${winRateCircle} 314`"
+                />
+              </svg>
+              <div class="ring-center">
+                <span class="rate-value">{{ winRate }}%</span>
+                <span class="rate-label">{{ t('stats.winRate') || 'Win Rate' }}</span>
+              </div>
+            </div>
+          </div>
           
-          <div v-if="userStore.userProfile" class="profile-info">
-            <div v-if="userStore.userProfile.email" class="info-row">
-              <span class="label">{{ t('settings.emailAddress') }}:</span>
-              <span class="value">{{ userStore.userProfile.email }}</span>
+          <!-- 交易数据 -->
+          <div class="stat-card">
+            <div class="stat-icon">📈</div>
+            <div class="stat-info">
+              <span class="stat-label">{{ t('order.totalOrders') || 'Total Trades' }}</span>
+              <span class="stat-value">{{ totalTrades }}</span>
             </div>
-            <div v-if="userStore.userProfile.twitter_username" class="info-row">
-              <span class="label">Twitter:</span>
-              <span class="value">@{{ userStore.userProfile.twitter_username }}</span>
+          </div>
+          
+          <div class="stat-card">
+            <div class="stat-icon success">✅</div>
+            <div class="stat-info">
+              <span class="stat-label">{{ t('order.wins') || 'Wins' }}</span>
+              <span class="stat-value success">{{ stats.won_positions || 0 }}</span>
             </div>
-            <div class="info-row">
-              <span class="label">{{ t('settings.loginStatus') }}:</span>
-              <span class="value status-active">{{ userStore.userProfile.status }}</span>
+          </div>
+          
+          <div class="stat-card">
+            <div class="stat-icon error">❌</div>
+            <div class="stat-info">
+              <span class="stat-label">{{ t('order.losses') || 'Losses' }}</span>
+              <span class="stat-value error">{{ stats.lost_positions || 0 }}</span>
+            </div>
+          </div>
+          
+          <div class="stat-card wide">
+            <div class="stat-icon" :class="totalPnL >= 0 ? 'success' : 'error'">💵</div>
+            <div class="stat-info">
+              <span class="stat-label">{{ t('order.totalPnL') || 'Total P&L' }}</span>
+              <span class="stat-value" :class="totalPnL >= 0 ? 'success' : 'error'">
+                {{ totalPnL >= 0 ? '+' : '' }}${{ totalPnL.toFixed(2) }}
+              </span>
+            </div>
+          </div>
+          
+          <div class="stat-card wide">
+            <div class="stat-icon">📊</div>
+            <div class="stat-info">
+              <span class="stat-label">{{ t('stats.volume') || 'Total Volume' }}</span>
+              <span class="stat-value">${{ Number(stats.total_volume || 0).toFixed(2) }}</span>
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- 账户余额卡片 -->
-      <div class="balance-card">
-        <div class="balance-header">
-          <span class="balance-label">{{ t('wallet.balance') || '账户余额' }}</span>
-        </div>
-        <div class="balance-value">
-          <span class="currency">$</span>
-          <span class="amount">{{ formattedBalance }}</span>
-          <span class="unit">KMARK</span>
+        <div v-else class="stats-loading">
+          <span class="spinner"></span>
+          {{ t('common.loading') || 'Loading...' }}
         </div>
       </div>
 
-      <!-- 订单统计摘要 -->
-      <div class="stats-summary" v-if="stats">
-        <div class="stat-item">
-          <div class="stat-value">{{ stats.placed || 0 }}</div>
-          <div class="stat-label">{{ t('order.totalOrders') || '总订单' }}</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-value profit">{{ stats.won_positions || 0 }}</div>
-          <div class="stat-label">{{ t('order.wins') || '盈利订单' }}</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-value loss">{{ stats.lost_positions || 0 }}</div>
-          <div class="stat-label">{{ t('order.losses') || '亏损订单' }}</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-value" :class="Number(stats.total_pnl || 0) >= 0 ? 'profit' : 'loss'">
-            {{ Number(stats.total_pnl || 0) >= 0 ? '+' : '' }}${{ Number(stats.total_pnl || 0).toFixed(2) }}
-          </div>
-          <div class="stat-label">{{ t('order.totalPnL') || '总盈亏' }}</div>
-        </div>
-      </div>
+      <!-- 盈亏走势图 -->
+      <ProfileTrendChart />
+      
+      <!-- 最近交易 -->
+      <RecentOrdersList :limit="5" />
 
       <!-- 快捷操作 -->
-      <div class="quick-actions">
-        <router-link to="/orders" class="action-card">
-          <span class="icon">📊</span>
-          <span class="label">{{ t('wallet.orders') }}</span>
-        </router-link>
-        <router-link to="/settings" class="action-card">
-          <span class="icon">⚙️</span>
-          <span class="label">{{ t('common.settings') }}</span>
-        </router-link>
-        <router-link to="/rewards" class="action-card">
-          <span class="icon">🎁</span>
-          <span class="label">{{ t('common.rewards') || '奖励中心' }}</span>
-        </router-link>
+      <div class="actions-section">
+        <h3 class="section-title">⚡ {{ t('common.quickActions') || 'Quick Actions' }}</h3>
+        <div class="actions-grid">
+          <router-link to="/orders" class="action-card">
+            <span class="action-icon">📋</span>
+            <span class="action-label">{{ t('wallet.orders') }}</span>
+          </router-link>
+          <router-link to="/rewards" class="action-card">
+            <span class="action-icon">🎁</span>
+            <span class="action-label">{{ t('common.rewards') || 'Rewards' }}</span>
+          </router-link>
+          <router-link to="/leaderboard" class="action-card">
+            <span class="action-icon">🏆</span>
+            <span class="action-label">{{ t('common.leaderboard') || 'Leaderboard' }}</span>
+          </router-link>
+          <router-link to="/sport" class="action-card primary">
+            <span class="action-icon">🎯</span>
+            <span class="action-label">{{ t('common.startTrading') || 'Start Trading' }}</span>
+          </router-link>
+        </div>
       </div>
     </div>
   </div>
@@ -106,6 +174,8 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useUserStore } from '../stores/user';
 import WalletButton from '../components/WalletButton.vue';
+import ProfileTrendChart from '../components/profile/ProfileTrendChart.vue';
+import RecentOrdersList from '../components/profile/RecentOrdersList.vue';
 import { getStats } from '../api/user';
 
 const { t } = useI18n();
@@ -117,7 +187,6 @@ onMounted(async () => {
   if (userStore.isLoggedIn) {
     userStore.fetchProfile();
     userStore.fetchBalance();
-    // 获取用户统计
     if (userStore.walletAddress) {
       try {
         const data = await getStats(userStore.walletAddress, userStore.token || undefined);
@@ -149,44 +218,63 @@ const avatarInitial = computed(() => {
 const formattedBalance = computed(() => {
   const balance = userStore.balance;
   if (!balance) return '0.00';
-  // 如果是大数字（Wei单位），转换为可读格式
+  // 链上 API 返回的余额已经是人类可读格式（如 "123.45"），直接格式化
   const num = Number(balance);
-  if (num > 1e18) {
-    return (num / 1e18).toFixed(2);
-  }
+  if (isNaN(num)) return '0.00';
   return num.toFixed(2);
+});
+
+const totalTrades = computed(() => {
+  if (!stats.value) return 0;
+  return (stats.value.won_positions || 0) + (stats.value.lost_positions || 0);
+});
+
+const winRate = computed(() => {
+  if (!stats.value || totalTrades.value === 0) return 0;
+  return Math.round((stats.value.won_positions / totalTrades.value) * 100);
+});
+
+const winRateCircle = computed(() => {
+  return (winRate.value / 100) * 314;
+});
+
+const totalPnL = computed(() => {
+  return Number(stats.value?.total_pnl || 0);
 });
 
 async function copyAddress() {
   if (userStore.walletAddress) {
     await navigator.clipboard.writeText(userStore.walletAddress);
-    alert('地址已复制');
+    alert('Address copied!');
   }
 }
 </script>
 
 <style scoped>
 .profile-view {
-  padding: 2rem;
-  max-width: 800px;
+  padding: 1.5rem;
+  max-width: 900px;
   margin: 0 auto;
 }
 
-h1 {
-  color: #f97316;
-  margin-bottom: 2rem;
+.profile-header h1 {
+  color: var(--text-primary);
+  margin-bottom: 1.5rem;
+  font-size: 1.75rem;
+  font-weight: 700;
 }
 
+/* 未登录 */
 .not-logged-in {
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 300px;
+  min-height: 400px;
 }
 
 .login-prompt {
   text-align: center;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .login-prompt svg {
@@ -198,67 +286,83 @@ h1 {
   margin-bottom: 1.5rem;
 }
 
+/* 主内容 */
 .profile-content {
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
 }
 
-.profile-card {
+/* 用户卡片 */
+.user-card {
   display: flex;
-  align-items: flex-start;
-  gap: 2rem;
-  background-color: #0f172a;
-  padding: 2rem;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
-  border: 1px solid #334155;
+  padding: 1.5rem;
+  box-shadow: var(--shadow-card);
 }
 
-.avatar-section {
+.user-card-left {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.avatar-wrapper {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  overflow: hidden;
   flex-shrink: 0;
 }
 
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .avatar-placeholder {
-  width: 100px;
-  height: 100px;
-  background: linear-gradient(135deg, #f97316, #ea580c);
-  border-radius: 50%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-dark, #b87333));
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 2.5rem;
+  font-size: 2rem;
   font-weight: 700;
   color: white;
 }
 
-.user-details {
-  flex: 1;
+.user-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
 }
 
-.user-details h2 {
-  color: #e2e8f0;
-  margin: 0 0 0.5rem 0;
-  font-size: 1.5rem;
+.username {
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
 }
 
 .wallet-address {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: #94a3b8;
-  margin-bottom: 1.5rem;
-}
-
-.address-label {
-  color: #64748b;
 }
 
 .wallet-address code {
-  background-color: #1e293b;
+  background: var(--bg-tertiary);
   padding: 0.25rem 0.5rem;
-  border-radius: 0.25rem;
+  border-radius: 0.375rem;
   font-family: monospace;
-  color: #e2e8f0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
 }
 
 .copy-btn {
@@ -266,117 +370,223 @@ h1 {
   border: none;
   cursor: pointer;
   padding: 0.25rem;
-  opacity: 0.7;
-  transition: opacity 0.2s;
+  color: var(--text-tertiary);
+  transition: color 0.2s;
 }
 
 .copy-btn:hover {
-  opacity: 1;
+  color: var(--color-brand);
 }
 
-.profile-info {
+.user-email {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.edit-profile-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-main);
+  border-radius: 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: all 0.2s;
+}
+
+.edit-profile-btn:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+
+/* 余额 */
+.balance-section {
+  display: flex;
+}
+
+.balance-card {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-dark, #b87333));
+  border-radius: 1rem;
+  padding: 1.5rem;
+  color: white;
+  box-shadow: 0 4px 20px rgba(221, 150, 86, 0.3);
+}
+
+.balance-icon {
+  font-size: 2.5rem;
+}
+
+.balance-content {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-}
-
-.info-row {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.info-row .label {
-  color: #64748b;
-}
-
-.info-row .value {
-  color: #e2e8f0;
-}
-
-.status-active {
-  color: #10b981;
-}
-
-/* 余额卡片 */
-.balance-card {
-  background: linear-gradient(135deg, #1e3a5f 0%, #0f172a 100%);
-  padding: 1.5rem;
-  border-radius: 1rem;
-  border: 1px solid #334155;
-}
-
-.balance-header {
-  margin-bottom: 0.5rem;
 }
 
 .balance-label {
-  color: #94a3b8;
   font-size: 0.875rem;
+  opacity: 0.9;
 }
 
 .balance-value {
   display: flex;
   align-items: baseline;
-  gap: 0.25rem;
+  gap: 0.5rem;
 }
 
-.balance-value .currency {
-  color: #f97316;
-  font-size: 1.5rem;
-  font-weight: 600;
-}
-
-.balance-value .amount {
-  color: #e2e8f0;
+.balance-amount {
   font-size: 2rem;
   font-weight: 700;
 }
 
-.balance-value .unit {
-  color: #64748b;
+.balance-unit {
   font-size: 0.875rem;
-  margin-left: 0.5rem;
+  opacity: 0.9;
 }
 
-/* 统计摘要 */
-.stats-summary {
+/* 统计 */
+.section-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 1rem 0;
+}
+
+.stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 1rem;
-  background-color: #0f172a;
-  padding: 1.5rem;
-  border-radius: 1rem;
-  border: 1px solid #334155;
 }
 
-.stat-item {
+.stat-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  transition: all 0.2s;
+}
+
+.stat-card:hover {
+  border-color: var(--border-hover);
+}
+
+.stat-card.highlight {
+  grid-row: span 2;
+  justify-content: center;
+}
+
+.stat-card.wide {
+  grid-column: span 1;
+}
+
+.stat-icon {
+  font-size: 1.5rem;
+}
+
+.stat-icon.success { color: var(--color-success); }
+.stat-icon.error { color: var(--color-error); }
+
+.stat-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.stat-label {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  margin-bottom: 0.25rem;
+}
+
+.stat-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.stat-value.success { color: var(--color-success); }
+.stat-value.error { color: var(--color-error); }
+
+/* 胜率环形图 */
+.win-rate-ring {
+  position: relative;
+  width: 120px;
+  height: 120px;
+}
+
+.win-rate-ring svg {
+  transform: rotate(-90deg);
+}
+
+.ring-bg {
+  fill: none;
+  stroke: var(--bg-tertiary);
+  stroke-width: 8;
+}
+
+.ring-progress {
+  fill: none;
+  stroke: var(--color-success);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.5s ease;
+}
+
+.ring-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   text-align: center;
 }
 
-.stat-item .stat-value {
+.rate-value {
+  display: block;
   font-size: 1.5rem;
   font-weight: 700;
-  color: #e2e8f0;
+  color: var(--color-success);
 }
 
-.stat-item .stat-label {
+.rate-label {
+  display: block;
   font-size: 0.75rem;
-  color: #64748b;
-  margin-top: 0.25rem;
+  color: var(--text-tertiary);
 }
 
-.stat-item .stat-value.profit {
-  color: #10b981;
+.stats-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 2rem;
+  color: var(--text-secondary);
 }
 
-.stat-item .stat-value.loss {
-  color: #ef4444;
+.spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--border-main);
+  border-top-color: var(--color-brand);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 /* 快捷操作 */
-.quick-actions {
+.actions-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(4, 1fr);
   gap: 1rem;
 }
 
@@ -384,27 +594,67 @@ h1 {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
-  padding: 1.5rem;
-  background-color: #0f172a;
-  border: 1px solid #334155;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.75rem;
   text-decoration: none;
   transition: all 0.2s;
 }
 
 .action-card:hover {
-  border-color: #f97316;
+  border-color: var(--color-brand);
   transform: translateY(-2px);
 }
 
-.action-card .icon {
-  font-size: 2rem;
+.action-card.primary {
+  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-dark, #b87333));
+  border-color: transparent;
+  color: white;
 }
 
-.action-card .label {
-  color: #e2e8f0;
-  font-weight: 600;
+.action-card.primary .action-label {
+  color: white;
+}
+
+.action-icon {
+  font-size: 1.75rem;
+}
+
+.action-label {
   font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* 响应式 */
+@media (max-width: 768px) {
+  .user-card {
+    flex-direction: column;
+    gap: 1rem;
+    text-align: center;
+  }
+  
+  .user-card-left {
+    flex-direction: column;
+  }
+  
+  .stats-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  
+  .stat-card.highlight {
+    grid-column: span 2;
+    grid-row: span 1;
+  }
+  
+  .stat-card.wide {
+    grid-column: span 2;
+  }
+  
+  .actions-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 </style>

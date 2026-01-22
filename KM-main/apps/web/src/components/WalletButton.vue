@@ -26,6 +26,18 @@
         <span class="network-name">{{ networkShort }}</span>
       </div>
 
+      <!-- 授权状态指示器 -->
+      <div 
+        v-if="userStore.isLoggedIn" 
+        class="approval-indicator" 
+        :class="approvalClass"
+        :title="approvalTitle"
+        @click="handleApprovalClick"
+      >
+        <span class="approval-icon">{{ approvalIcon }}</span>
+        <span class="approval-text">{{ approvalText }}</span>
+      </div>
+
       <!-- 地址显示 -->
       <div class="address-pill" @click="copyAddress">
         <span class="address-text">{{ displayAddress }}</span>
@@ -100,6 +112,7 @@ const { disconnect: web3Disconnect } = useDisconnect();
 
 const showCopied = ref(false);
 const isLoggingIn = ref(false);
+const isManuallyLoggedOut = ref(false);  // 防止登出后自动重新登录
 
 // 同步 Web3Modal 状态到 userStore，并在连接成功后自动签名登录
 watch([isConnected, address, walletProvider], async ([connected, addr, provider]) => {
@@ -117,12 +130,15 @@ watch([isConnected, address, walletProvider], async ([connected, addr, provider]
     }
     
     // 连接成功但尚未登录且无保存 token 时，自动触发签名登录
-    if (!userStore.isLoggedIn && !savedToken && provider && !isLoggingIn.value) {
+    // 注意：用户手动登出时不自动重新登录
+    if (!userStore.isLoggedIn && !savedToken && provider && !isLoggingIn.value && !isManuallyLoggedOut.value) {
       await performLogin();
     }
   } else {
     userStore.walletAddress = '';
     localStorage.removeItem('walletAddress');
+    // 钱包断开时重置标志，允许下次连接时自动登录
+    isManuallyLoggedOut.value = false;
   }
 }, { immediate: true });
 
@@ -167,8 +183,44 @@ const displayAddress = computed(() => {
 // 是否正在加载
 const isLoading = computed(() => userStore.isLoading || isLoggingIn.value);
 
+// 授权状态显示
+const approvalClass = computed(() => {
+  if (userStore.isApproved === null) return 'unknown';
+  return userStore.isApproved ? 'approved' : 'not-approved';
+});
+
+const approvalIcon = computed(() => {
+  if (userStore.isApproved === null) return '•';
+  return userStore.isApproved ? '✓' : '⚠';
+});
+
+const approvalText = computed(() => {
+  if (userStore.isApproved === null) return '检查中';
+  return userStore.isApproved ? '已授权' : '未授权';
+});
+
+const approvalTitle = computed(() => {
+  if (userStore.isApproved === null) return '正在检查授权状态...';
+  return userStore.isApproved 
+    ? '已授权平台扣款，可正常下注' 
+    : '未授权，首次下注时需要授权';
+});
+
+// 点击授权状态时的处理
+async function handleApprovalClick() {
+  if (userStore.isApproved === false) {
+    // 未授权时，引导用户去下注页面
+    const { ElMessage } = await import('element-plus');
+    ElMessage.info('请在下注时完成授权');
+  } else {
+    // 已授权或未知状态时，刷新授权状态
+    await userStore.fetchApprovalStatus();
+  }
+}
+
 // 打开 Web3Modal 连接界面
 function handleConnect() {
+  isManuallyLoggedOut.value = false;  // 用户主动连接，允许自动登录
   open();
 }
 
@@ -208,6 +260,9 @@ async function performLogin() {
 
     // 5. 获取用户信息
     await userStore.fetchProfile();
+    
+    // 6. 获取授权状态
+    await userStore.fetchApprovalStatus();
   } catch (e: any) {
     console.error('登录失败:', e);
     userStore.error = e.message || '登录失败';
@@ -223,12 +278,14 @@ function handleLogin() {
 
 // 断开钱包连接
 function handleDisconnect() {
+  isManuallyLoggedOut.value = true;  // 标记为手动断开
   web3Disconnect();
   userStore.disconnect();
 }
 
 // 登出（保持钱包连接）
 function handleLogout() {
+  isManuallyLoggedOut.value = true;  // 标记为手动登出，阻止自动重新登录
   userStore.logout();
 }
 
@@ -255,29 +312,29 @@ onMounted(() => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
 }
 
-/* 连接按钮 - 现代渐变风格 */
+/* 连接按钮 - 品牌风格 */
 .connect-btn {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   padding: 0.625rem 1.25rem;
-  background: linear-gradient(135deg, #f97316, #ea580c);
+  background: var(--color-brand);
   border: none;
-  border-radius: 12px;
-  color: white;
+  border-radius: var(--border-radius);
+  color: #FFFFFF;
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 4px 14px rgba(249, 115, 22, 0.4);
+  transition: all 0.2s ease;
+  box-shadow: var(--shadow-sm);
 }
 
 .connect-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(249, 115, 22, 0.5);
+  background: var(--color-brand-hover);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
 }
 
 .connect-btn:active:not(:disabled) {
@@ -287,6 +344,8 @@ onMounted(() => {
 .connect-btn:disabled {
   opacity: 0.7;
   cursor: not-allowed;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
 }
 
 .wallet-icon {
@@ -294,22 +353,21 @@ onMounted(() => {
   align-items: center;
 }
 
-/* 钱包卡片 - 玻璃态效果 */
+/* 钱包卡片 - 扁平化风格 */
 .wallet-card {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.375rem 0.5rem;
-  background: rgba(30, 41, 59, 0.8);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(71, 85, 105, 0.5);
-  border-radius: 14px;
-  transition: all 0.3s;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-main);
+  border-radius: var(--border-radius);
+  transition: all 0.2s ease;
 }
 
 .wallet-card.logged-in {
-  border-color: rgba(16, 185, 129, 0.5);
-  box-shadow: 0 0 20px rgba(16, 185, 129, 0.15);
+  border-color: var(--color-brand);
+  background: var(--color-brand-bg);
 }
 
 /* 网络指示器 */
@@ -317,9 +375,10 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.25rem 0.625rem;
-  background: rgba(51, 65, 85, 0.6);
-  border-radius: 8px;
+  padding: 0.375rem 0.625rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
+  border-radius: var(--border-radius-sm);
   font-size: 0.75rem;
   font-weight: 500;
 }
@@ -328,28 +387,64 @@ onMounted(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  animation: pulse 2s infinite;
+  background: var(--color-warning); /* Default/Unknown */
 }
 
+/* 主网 - 品牌色或特定色 */
 .network-indicator.bsc-mainnet .network-dot {
-  background: #f0b90b;
+  background: #f0b90b; /* BSC Yellow serves as brand logic for network */
 }
 
+/* 测试网 - 绿色 */
 .network-indicator.bsc-testnet .network-dot {
-  background: #10b981;
-}
-
-.network-indicator.unknown .network-dot {
-  background: #f59e0b;
+  background: var(--color-success);
 }
 
 .network-name {
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+/* 授权状态指示器 */
+.approval-indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.375rem 0.625rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
+  border-radius: var(--border-radius-sm);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.approval-indicator:hover {
+  border-color: var(--border-hover);
+}
+
+.approval-indicator.approved {
+  background: var(--color-success-bg, rgba(34, 197, 94, 0.1));
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.approval-indicator.not-approved {
+  background: var(--color-warning-bg, rgba(245, 158, 11, 0.1));
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.approval-indicator.unknown {
+  color: var(--text-tertiary);
+}
+
+.approval-icon {
+  font-size: 0.875rem;
+}
+
+.approval-text {
+  white-space: nowrap;
 }
 
 /* 地址显示 */
@@ -357,38 +452,41 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.375rem 0.625rem;
-  background: rgba(15, 23, 42, 0.6);
-  border-radius: 8px;
+  padding: 0.375rem 0.75rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
+  border-radius: var(--border-radius-sm);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.2s ease;
 }
 
 .address-pill:hover {
-  background: rgba(51, 65, 85, 0.6);
+  background: var(--bg-card-hover);
+  border-color: var(--border-hover);
 }
 
 .address-text {
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 0.85rem;
-  color: #e2e8f0;
-  letter-spacing: 0.02em;
+  font-family: 'Inter', monospace;
+  font-size: 0.875rem;
+  color: var(--text-primary);
+  font-weight: 500;
 }
 
 .copy-icon {
-  color: #64748b;
+  color: var(--text-tertiary);
   transition: color 0.2s;
 }
 
 .address-pill:hover .copy-icon {
-  color: #f97316;
+  color: var(--color-brand);
 }
 
 /* 操作按钮 */
 .wallet-actions {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.25rem;
+  margin-left: 0.25rem;
 }
 
 .action-btn {
@@ -396,41 +494,40 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--border-radius-sm);
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .action-btn.sign-in {
-  padding: 0.375rem 0.875rem;
-  background: linear-gradient(135deg, #3b82f6, #2563eb);
-  color: white;
+  padding: 0.375rem 0.75rem;
+  background: var(--color-brand);
+  color: #FFFFFF;
   font-weight: 600;
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
 }
 
 .action-btn.sign-in:hover:not(:disabled) {
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
-  transform: scale(1.02);
+  background: var(--color-brand-hover);
 }
 
 .action-btn.disconnect {
   padding: 0.375rem;
   background: transparent;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .action-btn.disconnect:hover {
-  color: #ef4444;
-  background: rgba(239, 68, 68, 0.1);
+  color: var(--color-error);
+  background: var(--color-error-bg);
 }
 
 /* 加载动画 */
 .loading-spinner {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
+  border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -454,66 +551,65 @@ onMounted(() => {
   align-items: center;
   gap: 0.5rem;
   padding: 0.75rem 1rem;
-  background: linear-gradient(135deg, #7f1d1d, #991b1b);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  border-radius: 10px;
-  box-shadow: 0 4px 20px rgba(239, 68, 68, 0.3);
+  background: var(--bg-card);
+  border: 1px solid var(--color-error);
+  border-radius: var(--border-radius);
+  box-shadow: var(--shadow-md);
   z-index: 100;
-  max-width: 320px;
+  min-width: 200px;
 }
 
 .error-icon {
   flex-shrink: 0;
-  color: #fca5a5;
+  color: var(--color-error);
 }
 
 .error-text {
-  color: #fecaca;
-  font-size: 0.85rem;
-  line-height: 1.4;
+  color: var(--text-primary);
+  font-size: 0.8125rem;
 }
 
 .close-error {
   flex-shrink: 0;
   background: none;
   border: none;
-  color: #fca5a5;
+  color: var(--text-secondary);
   font-size: 1.25rem;
   cursor: pointer;
-  padding: 0 0.25rem;
-  opacity: 0.7;
-  transition: opacity 0.2s;
+  padding: 0;
+  margin-left: auto;
 }
 
 .close-error:hover {
-  opacity: 1;
+  color: var(--text-primary);
 }
 
 /* 复制成功提示 */
 .copied-toast {
   position: absolute;
-  top: 100%;
+  top: 120%;
   left: 50%;
   transform: translateX(-50%);
-  margin-top: 0.5rem;
-  padding: 0.5rem 1rem;
-  background: rgba(16, 185, 129, 0.9);
+  padding: 0.375rem 0.75rem;
+  background: var(--color-success);
   color: white;
-  border-radius: 6px;
-  font-size: 0.85rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
   font-weight: 500;
   white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+  z-index: 101;
 }
 
 /* 过渡动画 */
 .fade-enter-active,
 .fade-leave-active {
-  transition: all 0.3s ease;
+  transition: all 0.2s ease;
 }
 
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(-4px);
 }
 </style>

@@ -843,24 +843,186 @@ class LiveSyncService:
         except Exception as e:
             logger.error(f"LiveSyncService fetch failed: {e}")
             return []
+    def _validate_odds(self, home_odds: float, away_odds: float) -> bool:
+        """验证赔率合理性"""
+        # 规则1: 赔率 >= 1.01
+        if home_odds < 1.01 or away_odds < 1.01:
+            return False
+        
+        # 规则2: 隐含概率和不超过115% (含博彩公司利润)
+        implied_sum = (1/home_odds) + (1/away_odds)
+        if implied_sum > 1.15 or implied_sum < 0.85:
+            logger.debug(f"赔率验证失败: 隐含概率和={implied_sum:.2%}")
+            return False
+        
+        # 规则3: NBA赔率一般不超过20
+        if home_odds > 20 or away_odds > 20:
+            logger.debug(f"赔率验证失败: 赔率超出合理范围 H={home_odds} A={away_odds}")
+            return False
+        
+        return True
+    
     def _fetch_odds(self):
-        """获取赔率数据 - 优先使用 TheRundown，回退到 NBA API"""
-        # 优先尝试 TheRundown
+        """获取赔率数据 - 多源聚合策略"""
+        odds_data = {}
+        
+        # 1. 优先尝试 TheRundown
         therundown_odds = self._fetch_therundown_odds()
         if therundown_odds:
-            logger.info(f"使用 TheRundown 赔率数据: {len(therundown_odds)} 场比赛")
-            return therundown_odds
+            logger.info(f"✓ TheRundown 赔率: {len(therundown_odds)} 场")
+            odds_data.update(therundown_odds)
         
-        # 回退到 NBA API
+        # 2. 尝试 Polymarket (预测市场)
+        if not odds_data:
+            polymarket_odds = self._fetch_polymarket_odds()
+            if polymarket_odds:
+                logger.info(f"✓ Polymarket 赔率: {len(polymarket_odds)} 场")
+                odds_data.update(polymarket_odds)
+        
+        # 3. 回退到 NBA API (官方)
+        if not odds_data:
+            try:
+                from nba_api.live.nba.endpoints import Odds
+                raw_odds = Odds().get_dict().get('games', [])
+                
+                # 解析 NBA API 格式 (markets 结构)
+                for g in raw_odds:
+                    game_id = g.get('gameId')
+                    if not game_id:
+                        continue
+                    
+                    # NBA API 的 markets 包含赔率信息
+                    markets = g.get('markets', [])
+                    for market in markets:
+                        if market.get('marketType') == 'MONEYLINE':
+                            outcomes = market.get('outcomes', [])
+                            if len(outcomes) >= 2:
+                                home_outcome = next((o for o in outcomes if o.get('teamId') == g.get('homeTeamId')), None)
+                                away_outcome = next((o for o in outcomes if o.get('teamId') == g.get('awayTeamId')), None)
+                                
+                                if home_outcome and away_outcome:
+                                    # NBA API 返回美式赔率，需要转换
+                                    home_american = home_outcome.get('odds', 0)
+                                    away_american = away_outcome.get('odds', 0)
+                                    
+                                    # 转换为欧洲盘
+                                    from therundown_client import american_to_european_odds
+                                    home_odds = american_to_european_odds(float(home_american)) if home_american else 0
+                                    away_odds = american_to_european_odds(float(away_american)) if away_american else 0
+                                    
+                                    if self._validate_odds(home_odds, away_odds):
+                                        odds_data[game_id] = {
+                                            'home': home_odds,
+                                            'away': away_odds,
+                                            'source': 'nba_api',
+                                            'homeName': '',
+                                            'awayName': '',
+                                            'homeTeamId': g.get('homeTeamId'),
+                                            'awayTeamId': g.get('awayTeamId'),
+                                        }
+                                        break
+                
+                if odds_data:
+                    logger.info(f"✓ NBA API 赔率: {len(odds_data)} 场")
+            except Exception as e:
+                logger.debug(f"NBA API 赔率获取失败: {e}")
+        
+        # 4. 最后回退: 使用历史赔率/默认赔率
+        if not odds_data:
+            logger.warning("所有赔率来源均不可用，使用默认赔率")
+            odds_data = self._get_fallback_odds()
+        
+        return odds_data
+    
+    def _fetch_polymarket_odds(self) -> Dict[str, Dict[str, float]]:
+        """从 Polymarket 获取预测市场赔率"""
         try:
-            from nba_api.live.nba.endpoints import Odds
-            nba_odds = {g['gameId']: g for g in Odds().get_dict().get('games', [])}
-            if nba_odds:
-                logger.info(f"使用 NBA API 赔率数据: {len(nba_odds)} 场比赛")
-            return nba_odds
+            from polymarket_client import PolymarketClient
+            client = PolymarketClient()
+            events = client.get_nba_events(limit=30)
+            
+            odds_map = {}
+            for event in events:
+                title = event.get('title', '')
+                markets = event.get('markets', [])
+                
+                for market in markets:
+                    outcomes = market.get('outcomes', '')
+                    prices = market.get('outcomePrices', '')
+                    
+                    # 解析 outcomes 和 prices
+                    if isinstance(outcomes, str):
+                        import json
+                        try:
+                            outcomes = json.loads(outcomes)
+                        except:
+                            outcomes = outcomes.split(',')
+                    if isinstance(prices, str):
+                        prices = [float(p.strip('" ')) for p in prices.split(',') if p.strip()]
+                    
+                    if len(outcomes) >= 2 and len(prices) >= 2:
+                        home_price, away_price = prices[0], prices[1]
+                        
+                        # 跳过已结束的市场
+                        if home_price in [0, 1] or away_price in [0, 1]:
+                            continue
+                        
+                        # 价格转赔率
+                        home_odds = round(1/home_price, 2) if home_price > 0.01 else 0
+                        away_odds = round(1/away_price, 2) if away_price > 0.01 else 0
+                        
+                        if self._validate_odds(home_odds, away_odds):
+                            # 使用事件ID作为临时key
+                            event_id = event.get('id', title)
+                            home_name = outcomes[0].strip('"') if isinstance(outcomes[0], str) else str(outcomes[0])
+                            away_name = outcomes[1].strip('"') if isinstance(outcomes[1], str) else str(outcomes[1])
+                            
+                            odds_map[event_id] = {
+                                'home': home_odds,
+                                'away': away_odds,
+                                'source': 'polymarket',
+                                'homeName': home_name,
+                                'awayName': away_name,
+                                'homeMascot': home_name,
+                                'awayMascot': away_name,
+                            }
+            
+            return odds_map
         except Exception as e:
-            logger.debug(f"NBA API 赔率获取失败: {e}")
+            logger.debug(f"Polymarket 赔率获取失败: {e}")
             return {}
+    
+    def _get_fallback_odds(self) -> Dict[str, Dict[str, float]]:
+        """获取回退赔率 - 基于历史数据库或默认均衡赔率"""
+        try:
+            db_url = os.environ.get('DATABASE_URL')
+            if db_url:
+                import psycopg2
+                conn = psycopg2.connect(db_url)
+                cur = conn.cursor()
+                # 获取最近的有效赔率作为参考
+                cur.execute("""
+                    SELECT DISTINCT ON (match_id) match_id, home_odds, away_odds 
+                    FROM odds_ticks 
+                    WHERE home_odds > 1.01 AND away_odds > 1.01 
+                    AND source IN ('therundown', 'sse', 'polymarket')
+                    ORDER BY match_id, ts DESC
+                    LIMIT 50
+                """)
+                rows = cur.fetchall()
+                conn.close()
+                
+                return {
+                    str(row[0]): {
+                        'home': float(row[1]),
+                        'away': float(row[2]),
+                        'source': 'fallback_db'
+                    } for row in rows
+                }
+        except Exception as e:
+            logger.debug(f"数据库回退赔率获取失败: {e}")
+        
+        return {}
     
     def _fetch_therundown_odds(self) -> Dict[str, Dict[str, float]]:
         """从 TheRundown API 获取赔率数据（已转换为欧洲赔率）"""
@@ -1195,10 +1357,15 @@ class LiveSyncService:
                     source = game_odds.get('source', 'nba_api')
                     affiliate = game_odds.get('affiliate', '')
                     
-                    if home_odds > 1.0 and away_odds > 1.0:
+                    # 验证赔率合理性
+                    if self._validate_odds(home_odds, away_odds):
                         meta = {'source': source}
                         if affiliate:
                             meta['affiliate'] = affiliate
+                        
+                        # 添加隐含概率信息用于调试
+                        implied_sum = (1/home_odds) + (1/away_odds)
+                        meta['implied_probability_sum'] = round(implied_sum, 4)
                         
                         payload = {
                             'market_id': str(mid),
@@ -1213,9 +1380,11 @@ class LiveSyncService:
                         resp = requests.post(f"{BASE_URL}/sports/live/odds", json=payload, timeout=5)
                         
                         if resp.ok:
-                            logger.info(f"Posted odds SUCCESS for {mid}: H {home_odds:.2f} A {away_odds:.2f} (source: {source}) Status={resp.status_code}")
+                            logger.info(f"Posted odds SUCCESS for {mid}: H {home_odds:.2f} A {away_odds:.2f} (source: {source}, implied: {implied_sum:.2%})")
                         else:
-                            logger.error(f"Posted odds FAILED for {mid}: Status={resp.status_code} Body={resp.text} Payload={payload}")
+                            logger.error(f"Posted odds FAILED for {mid}: Status={resp.status_code} Body={resp.text}")
+                    else:
+                        logger.warning(f"Skipped invalid odds for {mid}: H={home_odds:.2f} A={away_odds:.2f} (source: {source})")
             except Exception as e:
                 logger.error(f"Error posting odds: {e}")
 
@@ -1589,6 +1758,74 @@ def sync_status():
         return jsonify({'success': True, 'data': status})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)}), 500
+
+# ==========================================
+# Polymarket API Endpoints
+# ==========================================
+
+@app.get('/api/polymarket/events')
+def get_polymarket_events():
+    """
+    Fetch Polymarket sports events.
+    Query params:
+      - sport: sport tag slug (default "nba", can be "nfl", "mlb", etc.)
+      - limit: max results (default 10)
+    """
+    try:
+        from polymarket_client import PolymarketClient
+        
+        sport = request.args.get('sport', 'nba')
+        limit = int(request.args.get('limit', 10))
+        
+        client = PolymarketClient()
+        
+        # Use tag_slug to get proper sports events
+        events = client.get_sports_events(tag_slug=sport, limit=limit)
+        
+        # Format response for frontend
+        result = []
+        for event in events[:limit]:
+            markets = event.get('markets', [])
+            formatted_markets = []
+            for m in markets:
+                outcomes = m.get('outcomes', [])
+                outcome_prices = m.get('outcomePrices', [])
+                clob_token_ids = m.get('clobTokenIds', [])
+                
+                formatted_markets.append({
+                    'id': m.get('id', ''),
+                    'question': m.get('question', ''),
+                    'outcomes': outcomes if isinstance(outcomes, list) else [],
+                    'outcomePrices': outcome_prices if isinstance(outcome_prices, list) else [],
+                    'clobTokenIds': clob_token_ids if isinstance(clob_token_ids, list) else []
+                })
+            
+            result.append({
+                'id': event.get('id', ''),
+                'title': event.get('title', ''),
+                'description': event.get('description', ''),
+                'markets': formatted_markets
+            })
+        
+        return jsonify({
+            'success': True,
+            'data': result,
+            'source': 'polymarket_gamma_api'
+        })
+    except ImportError:
+        logger.error("polymarket_client module not found")
+        return jsonify({
+            'success': False,
+            'message': 'Polymarket client not available',
+            'data': []
+        }), 500
+    except Exception as e:
+        logger.error(f"Polymarket API error: {e}")
+        return jsonify({
+            'success': False,
+            'message': str(e),
+            'data': []
+        }), 500
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', '5005'))

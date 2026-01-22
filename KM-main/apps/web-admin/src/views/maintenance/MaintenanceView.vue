@@ -1,35 +1,35 @@
 <template>
   <div class="maintenance-view">
-    <div class="page-header"><h2>系统维护</h2></div>
+    <div class="page-header"><h2>{{ $t('maintenance.title') }}</h2></div>
 
     <el-row :gutter="20">
       <el-col :span="12">
         <el-card>
-          <template #header>市场去重</template>
+          <template #header>{{ $t('maintenance.dedupe.title') }}</template>
           <el-form :inline="true">
-            <el-form-item label="市场ID">
-              <el-input v-model="dedupeId" placeholder="输入市场ID" />
+            <el-form-item :label="$t('maintenance.dedupe.market_id')">
+              <el-input v-model="dedupeId" :placeholder="$t('maintenance.dedupe.placeholder')" />
             </el-form-item>
             <el-form-item>
-              <el-button type="warning" @click="handleDedupe">执行去重</el-button>
+              <el-button type="warning" @click="handleDedupe">{{ $t('maintenance.dedupe.btn') }}</el-button>
             </el-form-item>
           </el-form>
           <div v-if="dedupeResult" class="result">
-            <p>保留ID: {{ dedupeResult.kept }}</p>
-            <p>删除ID: {{ dedupeResult.deleted?.join(', ') || '无' }}</p>
+            <p>{{ $t('maintenance.dedupe.kept') }}: {{ dedupeResult.kept }}</p>
+            <p>{{ $t('maintenance.dedupe.deleted') }}: {{ dedupeResult.deleted?.join(', ') || $t('maintenance.dedupe.none') }}</p>
           </div>
         </el-card>
       </el-col>
 
       <el-col :span="12">
         <el-card>
-          <template #header>市场检查</template>
+          <template #header>{{ $t('maintenance.inspect.title') }}</template>
           <el-form :inline="true">
-            <el-form-item label="市场ID">
-              <el-input v-model="inspectId" placeholder="输入市场ID" />
+            <el-form-item :label="$t('maintenance.dedupe.market_id')">
+              <el-input v-model="inspectId" :placeholder="$t('maintenance.dedupe.placeholder')" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="handleInspect">检查</el-button>
+              <el-button type="primary" @click="handleInspect">{{ $t('maintenance.inspect.btn') }}</el-button>
             </el-form-item>
           </el-form>
           <div v-if="inspectResult" class="result">
@@ -43,6 +43,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { dedupeMarkets, inspectMarkets } from '@/api/maintenance'
 
@@ -50,11 +51,12 @@ const dedupeId = ref('')
 const inspectId = ref('')
 const dedupeResult = ref<{ kept: number | null; deleted: number[] } | null>(null)
 const inspectResult = ref<unknown>(null)
+const { t } = useI18n()
 
 const handleDedupe = async () => {
   const res = await dedupeMarkets(Number(dedupeId.value))
   dedupeResult.value = res.data || null
-  ElMessage.success('去重完成')
+  ElMessage.success(t('maintenance.dedupe.success'))
 }
 
 const handleInspect = async () => {

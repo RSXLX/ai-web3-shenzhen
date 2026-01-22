@@ -17,6 +17,19 @@ use std::str::FromStr;
 use ethers::core::types::U256;
 use crate::onchain::eth::PredictionMarketCalls;
 
+/// 安全地将 KMARK 金额转换为 wei (18 位小数)
+/// 避免 f64 * 1e18 转 u64 时溢出（u64 最大约 18.4 KMARK）
+fn safe_amount_to_wei(amount: f64) -> U256 {
+    if amount <= 0.0 {
+        return U256::zero();
+    }
+    let amount_str = format!("{:.0}", amount * 1e18);
+    U256::from_dec_str(&amount_str).unwrap_or_else(|_| {
+        let amount_u128 = (amount * 1e18) as u128;
+        U256::from(amount_u128)
+    })
+}
+
 #[derive(Deserialize)]
 pub struct GetMarketsQuery { pub page: Option<i64>, pub page_size: Option<i64> }
 
@@ -332,7 +345,7 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
     let mut odds = (req.multiplier_bps as f64) / 10000.0;
     if req.selected_team == 1 { if let Some(bps) = req.odds_home_bps { odds = (bps as f64) / 10000.0; }}
     if req.selected_team == 2 { if let Some(bps) = req.odds_away_bps { odds = (bps as f64) / 10000.0; }}
-    let option: i16 = if req.selected_team == 1 { 0 } else { 1 };
+    let option: i16 = if req.selected_team == 1 { 1 } else { 2 };  // 1=主队(Home), 2=客队(Away)
     // 幂等：优先使用 idempotency_key，其次使用交易签名；否则退化为当前时间戳
     let order_id: i64 = if let Some(key) = &req.idempotency_key {
         (xxhash_rust::xxh3::xxh3_64(key.as_bytes()) as i64).abs()
@@ -382,6 +395,8 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
         signature: req.transaction_signature.clone().unwrap_or_default(),
         leverage: None,
         margin: None,
+        take_profit_odds: None,
+        stop_loss_odds: None,
     }, audit_detail).await {
         Ok(order) => {
             tracing::info!(target: "kmarket_backend", "create_frontend_position: order created successfully, id={}, order_id={}", order.id, order.order_id);
@@ -400,15 +415,16 @@ pub async fn create_frontend_position(state: web::Data<AppState>, http_req: Http
                 let signature_bytes = Bytes::from_str("0x").unwrap(); // Empty signature for x402/Relayer flow (assuming contract supports it or admin override)
                 
                 // Calculate values
-                let amount_wei = U256::from((req.amount * 1e18) as u64);
+                let amount_wei = safe_amount_to_wei(req.amount);
                 let odds_val = U256::from((odds * 100.0) as u64); // 2.0 -> 200
 
-                let call = PredictionMarketCalls::PlaceOrder(crate::onchain::eth::PlaceOrderCall {
+                // placeBet(marketId, amount, option, currentOdds, maxSlippage)
+                let call = PredictionMarketCalls::PlaceBet(crate::onchain::eth::PlaceBetCall {
                     market_id: U256::from(market_id),
-                    option: option as u8,
                     amount: amount_wei,
-                    odds: odds_val,
-                    signature: signature_bytes,
+                    option: (option - 1) as u8,  // 后端 1/2 → 合约 0/1
+                    current_odds: odds_val,
+                    max_slippage: U256::from(5u64),  // Default 5% slippage
                 });
 
                 let data_vec = call.encode();
@@ -557,6 +573,24 @@ pub async fn resolve_market_compat(state: web::Data<AppState>, body: web::Json<R
     // 直接执行结算与批量订单结算（兼容端，无需管理员认证）
     let resolved_at = req.resolved_at.unwrap_or_else(|| chrono::Utc::now());
     let mut tx = state.db_pool.begin().await.map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    // 重入检查
+    let market_check = sqlx::query("SELECT status FROM markets WHERE id = $1 FOR UPDATE")
+        .bind(internal_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    if let Some(row) = market_check {
+        let current_status: String = row.try_get("status").unwrap_or_default();
+        if current_status == "settled" {
+            tx.rollback().await.ok();
+            return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error(
+                "MARKET_ALREADY_SETTLED", "This market has already been settled"
+            )));
+        }
+    }
+    
     let _ = sqlx::query("UPDATE markets SET status = 'settled', winning_option = $1, resolved_at = $2 WHERE id = $3")
         .bind(req.result)
         .bind(resolved_at)
@@ -579,9 +613,11 @@ pub async fn resolve_market_compat(state: web::Data<AppState>, body: web::Json<R
         let odds_dec: bigdecimal::BigDecimal = r.try_get("odds").unwrap_or_else(|_| bigdecimal::BigDecimal::from(1));
         let odds = odds_dec.to_f64().unwrap_or(1.0);
         let option: i16 = r.try_get("option").unwrap_or(0);
-        let is_win = req.result == option;
-        let close_price = if is_win { amount * odds } else { 0.0 };
-        let close_pnl = close_price - amount;
+        // 修复映射: req.result (0=主队,1=客队) vs option (1=主队,2=客队)
+        let is_draw = !(req.result == 0 || req.result == 1);
+        let is_win = !is_draw && ((req.result == 0 && option == 1) || (req.result == 1 && option == 2));
+        let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
+        let close_pnl = if is_draw { 0.0 } else { close_price - amount };
         let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
             .bind(resolved_at)
             .bind(close_price)
@@ -596,6 +632,16 @@ pub async fn resolve_market_compat(state: web::Data<AppState>, body: web::Json<R
             .execute(&mut *tx)
             .await
             .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        // 返还结算金额到用户余额
+        if close_price > 0.0 {
+            let refund_wei = format!("{:.0}", close_price * 1e18);
+            let _ = sqlx::query("UPDATE users SET kmark_balance = COALESCE(kmark_balance, 0) + $1::NUMERIC WHERE id = $2")
+                .bind(&refund_wei)
+                .bind(uid)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+        }
         settled_count += 1;
         total_pnl += close_pnl;
     }
@@ -653,7 +699,7 @@ mod integration_tests {
 
         // Create an order
         let ord_repo = crate::repository::order_repo::OrderRepository::new(state.db_pool.clone());
-        let req = crate::repository::order_repo::CreateOrderRequest { order_id: chrono::Utc::now().timestamp_millis(), user_id: user.id, market_id, fixture_id: None, amount: 10.0, odds: 1.85, option: 0, signature: String::new(), leverage: None, margin: None };
+        let req = crate::repository::order_repo::CreateOrderRequest { order_id: chrono::Utc::now().timestamp_millis(), user_id: user.id, market_id, fixture_id: None, amount: 10.0, odds: 1.85, option: 1, signature: String::new(), leverage: None, margin: None, take_profit_odds: None, stop_loss_odds: None };  // option: 1=主队
         let _order = ord_repo.create(req).await.expect("create order");
 
         // Call handler

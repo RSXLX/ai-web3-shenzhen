@@ -4,69 +4,54 @@
     <div class="stats-overview">
       <h2 class="page-title">{{ t('order.tradingStats') }}</h2>
       <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-icon">📊</div>
-          <div class="stat-content">
-            <div class="stat-label">{{ t('order.totalOrders') }}</div>
-            <div class="stat-value">{{ tradingStats.totalOrders }}</div>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon">📈</div>
-          <div class="stat-content">
-            <div class="stat-label">{{ t('order.openPositions') }}</div>
-            <div class="stat-value">{{ tradingStats.openPositions }}</div>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon">✅</div>
-          <div class="stat-content">
-            <div class="stat-label">{{ t('order.closedOrders') }}</div>
-            <div class="stat-value">{{ tradingStats.closedOrders }}</div>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon">🎯</div>
-          <div class="stat-content">
-            <div class="stat-label">{{ t('order.winRate') }}</div>
-            <div class="stat-value">{{ tradingStats.winRate }}%</div>
-          </div>
-        </div>
-        <div class="stat-card" :class="Number(tradingStats.totalPnL) >= 0 ? 'profit' : 'loss'">
-          <div class="stat-icon">💰</div>
-          <div class="stat-content">
-            <div class="stat-label">{{ t('order.totalPnL') }}</div>
-            <div class="stat-value">${{ tradingStats.totalPnL }}</div>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon">📦</div>
-          <div class="stat-content">
-            <div class="stat-label">{{ t('order.totalVolume') }}</div>
-            <div class="stat-value">${{ tradingStats.totalVolume }}</div>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon">💳</div>
-          <div class="stat-content">
-            <div class="stat-label">{{ t('order.totalFees') }}</div>
-            <div class="stat-value">${{ tradingStats.totalFees }}</div>
-          </div>
-        </div>
-        <div class="stat-card profit">
-          <div class="stat-icon">🏆</div>
-          <div class="stat-content">
-            <div class="stat-label">{{ t('order.profitTrades') }}</div>
-            <div class="stat-value">{{ tradingStats.profitTrades }}</div>
-          </div>
-        </div>
-        <div class="stat-card loss">
-          <div class="stat-icon">📉</div>
-          <div class="stat-content">
-            <div class="stat-label">{{ t('order.lossTrades') }}</div>
-            <div class="stat-value">{{ tradingStats.lossTrades }}</div>
-          </div>
-        </div>
+        <StatsCard
+          icon="📊"
+          :label="t('order.totalOrders')"
+          :value="String(tradingStats.totalOrders)"
+        />
+        <StatsCard
+          icon="📈"
+          :label="t('order.openPositions')"
+          :value="String(tradingStats.openPositions)"
+        />
+        <StatsCard
+          icon="✅"
+          :label="t('order.closedOrders')"
+          :value="String(tradingStats.closedOrders)"
+        />
+        <StatsCard
+          icon="🎯"
+          :label="t('order.winRate')"
+          :value="`${tradingStats.winRate}%`"
+        />
+        <StatsCard
+          icon="💰"
+          :label="t('order.totalPnL')"
+          :value="`$${tradingStats.totalPnL}`"
+          :variant="Number(tradingStats.totalPnL) >= 0 ? 'profit' : 'loss'"
+        />
+        <StatsCard
+          icon="📦"
+          :label="t('order.totalVolume')"
+          :value="`$${tradingStats.totalVolume}`"
+        />
+        <StatsCard
+          icon="💳"
+          :label="t('order.totalFees')"
+          :value="`$${tradingStats.totalFees}`"
+        />
+        <StatsCard
+          icon="🏆"
+          :label="t('order.profitTrades')"
+          :value="String(tradingStats.profitTrades)"
+          variant="profit"
+        />
+        <StatsCard
+          icon="📉"
+          :label="t('order.lossTrades')"
+          :value="String(tradingStats.lossTrades)"
+          variant="loss"
+        />
       </div>
     </div>
 
@@ -259,6 +244,7 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import * as echarts from 'echarts';
 import { useUserStore } from '../../stores/user';
+import StatsCard from '../../components/stats/StatsCard.vue';
 
 const { t } = useI18n();
 const userStore = useUserStore();
@@ -569,27 +555,27 @@ const initPnLChart = () => {
       data: dates,
       axisLine: {
         lineStyle: {
-          color: '#334155'
+          color: 'var(--border-main)'
         }
       },
       axisLabel: {
-        color: '#94a3b8'
+        color: 'var(--text-secondary)'
       }
     },
     yAxis: {
       type: 'value',
       axisLine: {
         lineStyle: {
-          color: '#334155'
+          color: 'var(--border-main)'
         }
       },
       axisLabel: {
-        color: '#94a3b8',
+        color: 'var(--text-secondary)',
         formatter: '${value}'
       },
       splitLine: {
         lineStyle: {
-          color: '#1e293b'
+          color: 'var(--border-main)'
         }
       }
     },
@@ -600,12 +586,12 @@ const initPnLChart = () => {
         smooth: true,
         data: pnlData,
         itemStyle: {
-          color: '#f97316'
+          color: 'var(--color-brand)'
         },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(249, 115, 22, 0.3)' },
-            { offset: 1, color: 'rgba(249, 115, 22, 0.05)' }
+            { offset: 0, color: 'rgba(221, 150, 86, 0.3)' },
+            { offset: 1, color: 'rgba(221, 150, 86, 0.05)' }
           ])
         }
       }
@@ -639,13 +625,13 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
   padding: 2rem;
   max-width: 1400px;
   margin: 0 auto;
-  background-color: #000000;
+  background-color: var(--bg-app);
 }
 
 .page-title {
   font-size: 2rem;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
   margin-bottom: 2rem;
 }
 
@@ -660,73 +646,12 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
   gap: 1.5rem;
 }
 
-.stat-card {
-  background: linear-gradient(145deg, #1e293b, #0f172a);
-  border: 1px solid #334155;
-  border-radius: 1rem;
-  padding: 1.5rem;
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  transition: all 0.3s;
-}
 
-.stat-card:hover {
-  transform: translateY(-4px);
-  border-color: #f97316;
-  box-shadow: 0 8px 16px rgba(249, 115, 22, 0.2);
-}
-
-.stat-card.profit {
-  border-color: #10b981;
-}
-
-.stat-card.profit:hover {
-  border-color: #10b981;
-  box-shadow: 0 8px 16px rgba(16, 185, 129, 0.2);
-}
-
-.stat-card.loss {
-  border-color: #ef4444;
-}
-
-.stat-card.loss:hover {
-  border-color: #ef4444;
-  box-shadow: 0 8px 16px rgba(239, 68, 68, 0.2);
-}
-
-.stat-icon {
-  font-size: 2.5rem;
-}
-
-.stat-content {
-  flex: 1;
-}
-
-.stat-label {
-  font-size: 0.9rem;
-  color: #94a3b8;
-  margin-bottom: 0.5rem;
-}
-
-.stat-value {
-  font-size: 1.75rem;
-  font-weight: 700;
-  color: #f1f5f9;
-}
-
-.stat-card.profit .stat-value {
-  color: #10b981;
-}
-
-.stat-card.loss .stat-value {
-  color: #ef4444;
-}
 
 /* 盈亏图表 */
 .pnl-chart-section {
-  background: linear-gradient(145deg, #1e293b, #0f172a);
-  border: 1px solid #334155;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   padding: 2rem;
   margin-bottom: 3rem;
@@ -735,7 +660,7 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
 .section-title {
   font-size: 1.5rem;
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--text-primary);
   margin-bottom: 1.5rem;
 }
 
@@ -746,8 +671,8 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
 
 /* 订单模块 */
 .orders-section {
-  background: linear-gradient(145deg, #1e293b, #0f172a);
-  border: 1px solid #334155;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   padding: 2rem;
 }
@@ -756,14 +681,14 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
   display: flex;
   gap: 1rem;
   margin-bottom: 2rem;
-  border-bottom: 2px solid #334155;
+  border-bottom: 2px solid var(--border-main);
   padding-bottom: 0;
 }
 
 .order-tab {
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 1rem;
   font-weight: 600;
   padding: 1rem 1.5rem;
@@ -774,12 +699,12 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
 }
 
 .order-tab:hover {
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .order-tab.active {
-  color: #f97316;
-  border-bottom-color: #f97316;
+  color: var(--color-brand);
+  border-bottom-color: var(--color-brand);
 }
 
 /* 筛选栏 */
@@ -789,56 +714,49 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
   align-items: center;
   padding: 1rem;
   margin-bottom: 1.5rem;
-  background-color: rgba(0, 0, 0, 0.3);
-  border-radius: 0.75rem;
-  border: 1px solid #1e293b;
+  background-color: var(--bg-tertiary);
+  border: 1px solid var(--border-main);
 }
 
 .filter-item {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-}
-
-.filter-item label {
-  color: #94a3b8;
-  font-size: 0.9rem;
+  color: var(--text-secondary);
 }
 
 .filter-info {
-  color: #64748b;
-  font-size: 0.85rem;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
 }
 
-.loading-text {
-  color: #f97316;
-}
-
+/* 订单卡片 */
 .orders-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-  gap: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }
 
 .no-orders {
-  grid-column: 1 / -1;
   text-align: center;
-  padding: 4rem;
-  color: #64748b;
-  font-size: 1.1rem;
+  padding: 3rem;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  border-radius: 0.5rem;
 }
 
 .order-card {
-  background-color: #000000;
-  border: 1px solid #334155;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.75rem;
-  padding: 1.5rem;
+  padding: 1.25rem;
   transition: all 0.2s;
+  position: relative;
 }
 
 .order-card:hover {
-  border-color: #f97316;
-  transform: translateY(-2px);
+  border-color: var(--border-hover);
+  background-color: var(--bg-card-hover);
 }
 
 .order-header {
@@ -846,152 +764,152 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 1rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid #1e293b;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border-main);
 }
 
 .order-type {
-  font-weight: 600;
-  color: #e2e8f0;
+  font-weight: 700;
+  color: var(--text-primary);
   font-size: 1.1rem;
 }
 
 .order-status {
   padding: 0.25rem 0.75rem;
   border-radius: 1rem;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 600;
+  text-transform: uppercase;
 }
 
 .order-status.active {
-  background-color: #3b82f6;
-  color: white;
+  background-color: var(--color-info-bg);
+  color: var(--color-info);
 }
 
 .order-status.won {
-  background-color: #10b981;
-  color: white;
+  background-color: var(--color-success-bg);
+  color: var(--color-success);
 }
 
 .order-status.lost {
-  background-color: #ef4444;
-  color: white;
+  background-color: var(--color-error-bg);
+  color: var(--color-error);
 }
 
 .order-details {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1rem;
   margin-bottom: 1rem;
 }
 
 .detail-row {
   display: flex;
-  justify-content: space-between;
-  color: #94a3b8;
-  font-size: 0.95rem;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.detail-row span:first-child {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
 }
 
 .detail-row .value {
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-weight: 600;
+  font-size: 1.1rem;
 }
 
-.detail-row .profit {
-  color: #10b981;
+.detail-row .value.profit {
+  color: var(--color-positive);
 }
 
-.detail-row .loss {
-  color: #ef4444;
+.detail-row .value.loss {
+  color: var(--color-negative);
 }
 
 .order-time {
-  font-size: 0.85rem;
-  color: #64748b;
-  margin-bottom: 1rem;
+  font-size: 0.8rem;
+  color: var(--text-tertiary);
+  text-align: right;
+  margin-top: 0.5rem;
 }
 
 .close-order-btn {
   width: 100%;
+  margin-top: 1rem;
   padding: 0.75rem;
-  background-color: #ef4444;
-  border: none;
+  background-color: transparent;
+  border: 1px solid var(--border-light);
+  color: var(--text-secondary);
   border-radius: 0.5rem;
-  color: white;
-  font-weight: 600;
   cursor: pointer;
+  font-weight: 600;
   transition: all 0.2s;
 }
 
 .close-order-btn:hover {
-  background-color: #dc2626;
-  transform: translateY(-2px);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.05);
 }
 
 .claim-reward-btn {
+  margin-top: 1rem;
   width: 100%;
   padding: 0.75rem;
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: linear-gradient(135deg, var(--color-positive), #059669);
   border: none;
   border-radius: 0.5rem;
   color: white;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
-  margin-top: 0.5rem;
 }
 
 .claim-reward-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, #059669, #047857);
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
 }
 
 .claim-reward-btn:disabled {
-  opacity: 0.6;
+  opacity: 0.7;
   cursor: not-allowed;
 }
 
 .claimed-badge {
+  margin-top: 1rem;
   text-align: center;
-  padding: 0.5rem;
-  color: #10b981;
+  color: var(--color-positive);
   font-weight: 600;
-  font-size: 0.9rem;
-  margin-top: 0.5rem;
+  padding: 0.5rem;
+  background-color: rgba(16, 185, 129, 0.1);
+  border-radius: 0.5rem;
 }
 
 .pagination-container {
   display: flex;
   justify-content: center;
   margin-top: 2rem;
-  padding: 1rem;
 }
 
-/* 覆盖 Element Plus 分页样式以适应深色主题 */
-:deep(.el-pagination.is-background .el-pager li:not(.is-disabled)) {
-  background-color: #1e293b;
-  color: #94a3b8;
+/* Element UI 覆盖 */
+:deep(.el-input__wrapper) {
+  background-color: var(--bg-card) !important;
+  box-shadow: 0 0 0 1px var(--border-light) inset !important;
+}
+
+:deep(.el-input__inner) {
+  color: var(--text-primary) !important;
 }
 
 :deep(.el-pagination.is-background .el-pager li:not(.is-disabled).is-active) {
-  background-color: #f97316;
-  color: white;
+  background-color: var(--color-brand) !important;
 }
 
-:deep(.el-pagination.is-background .btn-prev),
-:deep(.el-pagination.is-background .btn-next) {
-  background-color: #1e293b;
-  color: #94a3b8;
-}
-
-:deep(.el-pagination .el-input__wrapper) {
-  background-color: #1e293b;
-  box-shadow: none;
-  border: 1px solid #334155;
-}
-
-:deep(.el-pagination .el-input__inner) {
-  color: #e2e8f0;
+:deep(.el-pagination.is-background .el-pager li) {
+  background-color: var(--bg-card) !important;
+  color: var(--text-secondary) !important;
 }
 </style>

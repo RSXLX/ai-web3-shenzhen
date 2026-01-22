@@ -2,139 +2,148 @@
   <div class="settings-view">
     <!-- 页面标题 -->
     <div class="page-header">
-      <h1>{{ t('settings.settings') }}</h1>
-      <p>{{ t('settings.manageAccount') }}</p>
+      <h1 class="page-title">{{ t('settings.settings') }}</h1>
+      <p class="page-subtitle">{{ t('settings.manageAccount') }}</p>
     </div>
 
     <!-- 设置选项卡 -->
     <div class="settings-tabs">
       <button 
+        v-for="tab in ['profile', 'preferences', 'notifications']"
+        :key="tab"
         class="settings-tab" 
-        :class="{ active: activeTab === 'profile' }"
-        @click="activeTab = 'profile'"
-      >{{ t('settings.profile') }}</button>
-      <button 
-        class="settings-tab"
-        :class="{ active: activeTab === 'account' }"
-        @click="activeTab = 'account'"
-      >{{ t('settings.account') }}</button>
-      <button 
-        class="settings-tab"
-        :class="{ active: activeTab === 'notifications' }"
-        @click="activeTab = 'notifications'"
-      >{{ t('settings.notifications') }}</button>
+        :class="{ active: activeTab === tab }"
+        @click="activeTab = tab"
+      >
+        {{ t(`settings.${tab}`) }}
+      </button>
     </div>
 
-    <!-- 设置内容 -->
+    <!-- 设置内容区域 -->
     <div class="settings-content">
-      <!-- Profile Section -->
-      <div v-show="activeTab === 'profile'" class="settings-section">
-        <h2 class="section-title">{{ t('settings.personalInformation') }}</h2>
+      
+      <!-- 个人资料设置 -->
+      <div v-if="activeTab === 'profile'" class="settings-card">
+        <h2 class="card-title">{{ t('settings.personalInformation') }}</h2>
         
-        <!-- Avatar Upload -->
         <div class="avatar-upload-section">
-          <div class="avatar-preview">
+          <div class="avatar-preview" @click="triggerFileInput">
             <img :src="avatarPreview || userStore.userProfile?.avatar_url || '/images/default-avatar.png'" alt="Avatar" class="avatar-img" />
-            <div class="avatar-overlay" @click="triggerFileInput">
+            <div class="avatar-overlay">
               <span class="upload-icon">📷</span>
             </div>
+          </div>
+          <div class="avatar-info">
+            <p class="avatar-help">点击上传新头像</p>
+            <p class="avatar-format">支持 JPG, PNG (最大 2MB)</p>
           </div>
           <input 
             type="file" 
             ref="fileInput" 
-            accept="image/*" 
             class="hidden-input" 
+            accept="image/jpeg,image/png" 
             @change="handleFileChange"
           />
-          <div class="avatar-info">
-            <p class="avatar-help">Click to upload new avatar</p>
-            <p class="avatar-format">JPG, PNG, GIF max 2MB</p>
-          </div>
         </div>
 
-        <div class="settings-form">
+        <div class="form-grid">
           <div class="form-group">
             <label for="username">{{ t('settings.username') }}</label>
             <input 
-              type="text" 
               id="username" 
-              v-model="formData.username"
+              type="text" 
+              class="input"
+              v-model="formData.username" 
               placeholder="Enter your username"
             />
           </div>
+          
           <div class="form-group">
             <label for="email">{{ t('settings.emailAddress') }}</label>
             <input 
-              type="email" 
               id="email" 
-              v-model="formData.email"
+              type="email" 
+              class="input"
+              v-model="formData.email" 
               placeholder="Enter your email"
             />
-            <span class="form-hint">Email is optional but recommended for notifications</span>
+            <p class="form-hint">Email is optional but recommended for notifications.</p>
           </div>
         </div>
       </div>
 
-      <!-- Account Settings -->
-      <div v-show="activeTab === 'account'" class="settings-section">
-        <h2 class="section-title">{{ t('settings.accountSettings') }}</h2>
-        <div class="settings-form">
+      <!-- 偏好设置 -->
+      <div v-if="activeTab === 'preferences'" class="settings-card">
+        <h2 class="card-title">{{ t('settings.preferences') }}</h2>
+        
+        <div class="form-grid">
           <div class="form-group">
-            <label>{{ t('settings.language') }}</label>
-            <select v-model="preferences.language" class="form-select" @change="savePreferences">
+            <label for="language">{{ t('settings.language') }}</label>
+            <select id="language" class="select" v-model="preferences.language">
               <option value="en">English</option>
-              <option value="zh">中文</option>
+              <option value="zh">简体中文</option>
             </select>
           </div>
+
           <div class="form-group">
-            <label>{{ t('settings.oddsFormat') }}</label>
-            <select v-model="preferences.oddsFormat" class="form-select" @change="savePreferences">
+            <label for="oddsFormat">{{ t('settings.oddsFormat') }}</label>
+            <select id="oddsFormat" class="select" v-model="preferences.oddsFormat">
               <option value="decimal">Decimal (2.50)</option>
               <option value="american">American (+150)</option>
+              <option value="percentage">Percentage (40%)</option>
             </select>
           </div>
+
           <div class="form-group">
-            <label>{{ t('settings.timezone') }}</label>
-            <select v-model="preferences.timezone" class="form-select" @change="savePreferences">
+            <label for="timezone">{{ t('settings.timezone') }}</label>
+            <select id="timezone" class="select" v-model="preferences.timezone">
               <option value="UTC">UTC</option>
               <option value="Asia/Shanghai">Asia/Shanghai (GMT+8)</option>
-              <option value="America/New_York">America/New_York (EST)</option>
-              <option value="Europe/London">Europe/London (GMT)</option>
+              <option value="America/New_York">America/New_York (GMT-5)</option>
             </select>
           </div>
         </div>
       </div>
 
       <!-- 通知设置 -->
-      <div v-show="activeTab === 'notifications'" class="settings-section">
-        <h2 class="section-title">{{ t('settings.notificationSettings') }}</h2>
-        <div class="settings-form">
-          <div class="form-group checkbox">
-            <input type="checkbox" id="emailNotifications" v-model="notifications.email" />
-            <label for="emailNotifications">{{ t('settings.emailNotifications') }}</label>
-          </div>
-          <div class="form-group checkbox">
-            <input type="checkbox" id="betNotifications" v-model="notifications.bets" />
-            <label for="betNotifications">{{ t('settings.betNotifications') }}</label>
-          </div>
-          <div class="form-group checkbox">
-            <input type="checkbox" id="resultNotifications" v-model="notifications.results" />
-            <label for="resultNotifications">{{ t('settings.resultNotifications') }}</label>
-          </div>
+      <div v-if="activeTab === 'notifications'" class="settings-card">
+        <h2 class="card-title">{{ t('settings.notifications') }}</h2>
+        
+        <div class="notification-list">
+          <label class="checkbox-item">
+            <div class="checkbox-info">
+              <span class="checkbox-label">{{ t('settings.emailNotifications') }}</span>
+              <span class="checkbox-desc">Receive updates via email</span>
+            </div>
+            <div class="toggle-switch" :class="{ active: notifications.email }" @click="notifications.email = !notifications.email"></div>
+          </label>
+
+          <label class="checkbox-item">
+            <div class="checkbox-info">
+              <span class="checkbox-label">{{ t('settings.betNotifications') }}</span>
+              <span class="checkbox-desc">Notify when orders are matched</span>
+            </div>
+            <div class="toggle-switch" :class="{ active: notifications.bets }" @click="notifications.bets = !notifications.bets"></div>
+          </label>
+
+          <label class="checkbox-item">
+            <div class="checkbox-info">
+              <span class="checkbox-label">{{ t('settings.resultNotifications') }}</span>
+              <span class="checkbox-desc">Notify when markets are resolved</span>
+            </div>
+            <div class="toggle-switch" :class="{ active: notifications.results }" @click="notifications.results = !notifications.results"></div>
+          </label>
         </div>
       </div>
 
-      <!-- 保存按钮 -->
+      <!-- 底部操作栏 -->
       <div class="settings-actions">
-        <button 
-          class="btn-primary" 
-          @click="handleSave"
-          :disabled="isSaving"
-        >
-          {{ isSaving ? 'Saving...' : t('settings.saveChanges') }}
-        </button>
         <button class="btn-secondary" @click="handleReset">{{ t('settings.cancel') }}</button>
+        <button class="btn-primary" :disabled="isSaving" @click="handleSave">
+          {{ isSaving ? t('common.saving') : t('settings.saveChanges') }}
+        </button>
       </div>
+
     </div>
   </div>
 </template>
@@ -149,6 +158,7 @@ import { ElMessage } from 'element-plus';
 const { t, locale } = useI18n();
 const userStore = useUserStore();
 
+// 状态
 const activeTab = ref('profile');
 const fileInput = ref<HTMLInputElement | null>(null);
 const avatarPreview = ref<string | null>(null);
@@ -175,7 +185,7 @@ const notifications = reactive({
   results: false
 });
 
-// 从 userProfile 加载表单数据
+// 加载表单数据
 function loadFormData() {
   if (userStore.userProfile) {
     formData.username = userStore.userProfile.username || '';
@@ -192,7 +202,6 @@ watch(() => userStore.userProfile, (newProfile) => {
 }, { immediate: true });
 
 onMounted(async () => {
-  // 确保加载用户数据
   if (userStore.isLoggedIn && !userStore.userProfile) {
     await userStore.fetchProfile();
   }
@@ -206,23 +215,20 @@ function triggerFileInput() {
 async function handleFileChange(event: Event) {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
-  
+
   if (!file) return;
-  
-  // Validate size (2MB)
+
   if (file.size > 2 * 1024 * 1024) {
     ElMessage.error('File size too large (max 2MB)');
     return;
   }
 
-  // Preview
   const reader = new FileReader();
   reader.onload = (e) => {
     avatarPreview.value = e.target?.result as string;
   };
   reader.readAsDataURL(file);
 
-  // Upload
   try {
     await userStore.uploadUserAvatar(file);
     await userStore.fetchProfile();
@@ -233,15 +239,19 @@ async function handleFileChange(event: Event) {
   }
 }
 
-// 保存个人设置
 async function handleSave() {
+  if (activeTab.value === 'preferences') {
+    savePreferences();
+    return;
+  }
+  
   if (!userStore.walletAddress) {
     ElMessage.warning('Please connect your wallet first');
     return;
   }
 
   isSaving.value = true;
-  
+
   try {
     await updateProfile(
       userStore.walletAddress,
@@ -252,10 +262,8 @@ async function handleSave() {
       },
       userStore.token || undefined
     );
-    
-    // 刷新 profile 获取最新数据（包括新的 version）
+
     await userStore.fetchProfile();
-    
     ElMessage.success('Settings saved successfully');
   } catch (e: any) {
     console.error('Save failed:', e);
@@ -265,7 +273,6 @@ async function handleSave() {
   }
 }
 
-// 重置表单
 function handleReset() {
   loadFormData();
   ElMessage.info('Changes discarded');
@@ -275,12 +282,11 @@ function savePreferences() {
   localStorage.setItem('kmarket_language', preferences.language);
   localStorage.setItem('kmarket_odds_format', preferences.oddsFormat);
   localStorage.setItem('kmarket_timezone', preferences.timezone);
-  
-  // Apply language change
+
   if (preferences.language !== locale.value) {
     locale.value = preferences.language;
   }
-  
+
   ElMessage.success('Preferences saved');
 }
 </script>
@@ -290,44 +296,47 @@ function savePreferences() {
   display: flex;
   flex-direction: column;
   gap: 2rem;
-  padding: 2rem;
+  padding: 2rem 1.5rem;
   max-width: 800px;
   margin: 0 auto;
+  color: var(--text-primary);
 }
 
 /* 页面标题 */
 .page-header {
   text-align: center;
-  margin-bottom: 1rem;
+  margin-bottom: 2rem;
 }
 
-.page-header h1 {
+.page-title {
   font-size: 2rem;
+  font-weight: 700;
+  color: var(--text-primary);
   margin-bottom: 0.5rem;
-  color: #e2e8f0;
+  font-family: 'Inter', sans-serif;
 }
 
-.page-header p {
+.page-subtitle {
   font-size: 1rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 /* 设置选项卡 */
 .settings-tabs {
   display: flex;
-  gap: 0.5rem;
+  gap: 1rem;
+  padding-bottom: 1px;
+  border-bottom: 1px solid var(--border-main);
   overflow-x: auto;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid #334155;
 }
 
 .settings-tab {
-  background-color: transparent;
+  background: transparent;
   border: none;
-  color: #94a3b8;
-  padding: 0.75rem 1.5rem;
+  color: var(--text-secondary);
+  padding: 0.75rem 1rem;
   border-bottom: 2px solid transparent;
-  font-size: 0.9rem;
+  font-size: 1rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -335,40 +344,42 @@ function savePreferences() {
 }
 
 .settings-tab:hover {
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .settings-tab.active {
-  color: #f97316;
-  border-bottom-color: #f97316;
+  color: var(--color-brand);
+  border-bottom-color: var(--color-brand);
 }
 
 /* 设置内容 */
 .settings-content {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 2rem;
 }
 
-.settings-section {
-  background-color: #0f172a;
-  border: 1px solid #334155;
-  border-radius: 0.75rem;
-  padding: 1.5rem;
+.settings-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
+  border-radius: var(--border-radius-xl);
+  padding: 2rem;
+  box-shadow: var(--shadow-card);
 }
 
-.section-title {
+.card-title {
   font-size: 1.25rem;
   font-weight: 600;
   margin-bottom: 1.5rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-main);
 }
 
-/* 设置表单 */
-.settings-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
+.form-grid {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 500px;
 }
 
 .form-group {
@@ -378,48 +389,47 @@ function savePreferences() {
 }
 
 .form-group label {
-  font-size: 0.9rem;
+  font-size: 0.9375rem;
   font-weight: 500;
-  color: #cbd5e1;
-}
-
-.form-group input,
-.form-group select {
-  background-color: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 0.5rem;
-  padding: 0.75rem 1rem;
-  color: #e2e8f0;
-  font-size: 0.95rem;
-  transition: all 0.2s ease;
-}
-
-.form-group input:focus,
-.form-group select:focus {
-  outline: none;
-  border-color: #f97316;
-  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
-}
-
-.form-group input:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+  color: var(--text-secondary);
 }
 
 .form-hint {
-  font-size: 0.75rem;
-  color: #64748b;
+  font-size: 0.8125rem;
+  color: var(--text-tertiary);
+  margin-top: 0.25rem;
+}
+
+/* 输入框 & 选择框 */
+.input,
+.select {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-main);
+  border-radius: var(--border-radius);
+  padding: 0.75rem 1rem;
+  color: var(--text-primary);
+  font-size: 1rem;
+  transition: all 0.2s ease;
+  width: 100%;
+}
+
+.input:focus,
+.select:focus {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px var(--color-brand-bg);
 }
 
 /* 头像上传 */
 .avatar-upload-section {
   display: flex;
   align-items: center;
-  gap: 20px;
-  margin-bottom: 24px;
-  padding: 16px;
-  background: rgba(255, 255, 255, 0.03);
-  border-radius: 12px;
+  gap: 1.5rem;
+  margin-bottom: 2rem;
+  padding: 1.5rem;
+  background: var(--bg-tertiary);
+  border-radius: var(--border-radius-lg);
+  border: 1px dashed var(--border-main);
 }
 
 .avatar-preview {
@@ -429,8 +439,8 @@ function savePreferences() {
   border-radius: 50%;
   overflow: hidden;
   cursor: pointer;
-  border: 2px solid #334155;
-  background-color: #1e293b;
+  border: 2px solid var(--border-main);
+  background: var(--bg-card);
 }
 
 .avatar-img {
@@ -458,7 +468,7 @@ function savePreferences() {
 }
 
 .upload-icon {
-  font-size: 24px;
+  font-size: 1.5rem;
 }
 
 .hidden-input {
@@ -468,77 +478,137 @@ function savePreferences() {
 .avatar-info {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0.25rem;
 }
 
 .avatar-help {
   font-weight: 500;
-  color: #e2e8f0;
-  margin: 0;
+  color: var(--text-primary);
 }
 
 .avatar-format {
-  font-size: 12px;
-  color: #94a3b8;
-  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-tertiary);
 }
 
-/* 复选框 */
-.form-group.checkbox {
-  flex-direction: row;
+/* 通知列表 */
+.notification-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.checkbox-item {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 0.75rem;
-}
-
-.form-group.checkbox input[type="checkbox"] {
-  width: 1.1rem;
-  height: 1.1rem;
+  padding: 1rem;
+  background: var(--bg-tertiary);
+  border-radius: var(--border-radius);
   cursor: pointer;
-  accent-color: #f97316;
 }
 
-/* 按钮样式 */
-.btn-primary,
-.btn-secondary {
-  padding: 0.75rem 1.5rem;
-  border-radius: 0.5rem;
-  font-size: 0.95rem;
+.checkbox-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.checkbox-label {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.checkbox-desc {
+  font-size: 0.8125rem;
+  color: var(--text-tertiary);
+}
+
+/* 开关 Toggle Switch */
+.toggle-switch {
+  width: 44px;
+  height: 24px;
+  background: var(--border-main);
+  border-radius: 12px;
+  position: relative;
+  transition: background 0.2s ease;
+}
+
+.toggle-switch.active {
+  background: var(--color-brand);
+}
+
+.toggle-switch::after {
+  content: '';
+  width: 20px;
+  height: 20px;
+  background: #FFFFFF;
+  border-radius: 50%;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform 0.2s ease;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+}
+
+.toggle-switch.active::after {
+  transform: translateX(20px);
+}
+
+/* 底部操作按钮 */
+.settings-actions {
+  display: flex;
+  gap: 1rem;
+  justify-content: flex-end;
+  padding-top: 1.5rem;
+}
+
+.btn-primary {
+  background: var(--color-brand);
+  color: #FFFFFF;
+  border: none;
+  padding: 0.75rem 1.75rem;
+  border-radius: var(--border-radius);
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
-.btn-primary {
-  background-color: #f97316;
-  border: 1px solid #f97316;
-  color: white;
-}
-
 .btn-primary:hover:not(:disabled) {
-  background-color: #ea580c;
+  background: var(--color-brand-hover);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
 }
 
 .btn-primary:disabled {
-  opacity: 0.6;
+  opacity: 0.7;
   cursor: not-allowed;
 }
 
 .btn-secondary {
-  background-color: transparent;
-  border: 1px solid #334155;
-  color: #e2e8f0;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-main);
+  padding: 0.75rem 1.5rem;
+  border-radius: var(--border-radius);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
 }
 
 .btn-secondary:hover {
-  background-color: rgba(255, 255, 255, 0.05);
+  background: var(--bg-tertiary);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
 }
 
-/* 保存按钮 */
-.settings-actions {
-  display: flex;
-  gap: 1rem;
-  justify-content: flex-end;
-  padding-top: 1rem;
-  border-top: 1px solid #334155;
+/* 响应式 */
+@media (max-width: 640px) {
+  .settings-view {
+    padding: 1rem;
+  }
+  
+  .settings-tabs {
+    padding-bottom: 0.5rem;
+  }
 }
 </style>

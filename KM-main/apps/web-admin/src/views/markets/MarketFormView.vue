@@ -1,39 +1,39 @@
 <template>
   <div class="market-form">
     <div class="page-header">
-      <el-button icon="ArrowLeft" @click="$router.back()">返回</el-button>
-      <h2>{{ isEdit ? '编辑市场' : '创建市场' }}</h2>
+      <el-button icon="ArrowLeft" @click="$router.back()">{{ $t('layout.back') }}</el-button>
+      <h2>{{ isEdit ? $t('markets.edit') : $t('markets.create') }}</h2>
     </div>
 
     <el-card>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
-        <el-form-item label="联赛" prop="league">
-          <el-select v-model="form.league" placeholder="请选择">
+        <el-form-item :label="$t('markets.form.league')" prop="league">
+          <el-select v-model="form.league" :placeholder="$t('markets.form.select_league')">
             <el-option label="NBA" value="NBA" />
             <el-option label="NFL" value="NFL" />
             <el-option label="Soccer" value="Soccer" />
           </el-select>
         </el-form-item>
-        <el-form-item label="主队" prop="home_name">
-          <el-input v-model="form.home_name" placeholder="主队名称" />
+        <el-form-item :label="$t('markets.form.home_team')" prop="home_name">
+          <el-input v-model="form.home_name" :placeholder="$t('markets.form.input_home')" />
         </el-form-item>
-        <el-form-item label="客队" prop="away_name">
-          <el-input v-model="form.away_name" placeholder="客队名称" />
+        <el-form-item :label="$t('markets.form.away_team')" prop="away_name">
+          <el-input v-model="form.away_name" :placeholder="$t('markets.form.input_away')" />
         </el-form-item>
-        <el-form-item label="比赛时间" prop="game_time">
-          <el-date-picker v-model="form.game_time" type="datetime" placeholder="选择时间" />
+        <el-form-item :label="$t('markets.form.game_time')" prop="game_time">
+          <el-date-picker v-model="form.game_time" type="datetime" :placeholder="$t('markets.form.select_time')" />
         </el-form-item>
-        <el-form-item label="主队赔率" prop="odds_home_decimal">
+        <el-form-item :label="$t('markets.form.odds_home')" prop="odds_home_decimal">
           <el-input-number v-model="form.odds_home_decimal" :min="1.01" :max="100.00" :precision="2" :step="0.01" />
-          <span class="hint">（例如：1.90）</span>
+          <span class="hint">{{ $t('markets.form.odds_hint') }}</span>
         </el-form-item>
-        <el-form-item label="客队赔率" prop="odds_away_decimal">
+        <el-form-item :label="$t('markets.form.odds_away')" prop="odds_away_decimal">
           <el-input-number v-model="form.odds_away_decimal" :min="1.01" :max="100.00" :precision="2" :step="0.01" />
-          <span class="hint">（例如：1.90）</span>
+          <span class="hint">{{ $t('markets.form.odds_hint') }}</span>
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="loading" @click="handleSubmit">
-            {{ isEdit ? '保存' : '创建' }}
+            {{ isEdit ? $t('markets.form.save') : $t('markets.form.create') }}
           </el-button>
         </el-form-item>
       </el-form>
@@ -44,12 +44,14 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { createMarket, updateMarket, getMarketDetail } from '@/api/markets'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const isEdit = computed(() => !!route.params.id)
 const loading = ref(false)
 const formRef = ref<FormInstance>()
@@ -63,12 +65,12 @@ const form = reactive({
   odds_away_decimal: 1.90,
 })
 
-const rules: FormRules = {
-  league: [{ required: true, message: '请选择联赛' }],
-  home_name: [{ required: true, message: '请输入主队名称' }],
-  away_name: [{ required: true, message: '请输入客队名称' }],
-  game_time: [{ required: true, message: '请选择比赛时间' }],
-}
+const rules = computed<FormRules>(() => ({
+  league: [{ required: true, message: t('markets.form.select_league') }],
+  home_name: [{ required: true, message: t('markets.form.input_home') }],
+  away_name: [{ required: true, message: t('markets.form.input_away') }],
+  game_time: [{ required: true, message: t('markets.form.select_time') }],
+}))
 
 const loadMarket = async () => {
   if (!isEdit.value) return
@@ -107,13 +109,13 @@ const handleSubmit = async () => {
 
     if (isEdit.value) {
       await updateMarket(Number(route.params.id), commonPayload)
-      ElMessage.success('保存成功')
+      ElMessage.success(t('markets.messages.save_success'))
     } else {
       await createMarket({
         ...commonPayload,
         market_id: Date.now(),
       })
-      ElMessage.success('创建成功')
+      ElMessage.success(t('users.messages.action_success', { action: t('markets.create') }))
     }
     router.push('/markets')
   } finally {

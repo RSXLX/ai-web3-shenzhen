@@ -1,7 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import HomeView from '../views/HomeView.vue';
 import SportView from '../views/SportView.vue';
-import CasinoView from '../views/CasinoView.vue';
 import StatsView from '../views/StatsView.vue';
 import SettingsView from '../views/SettingsView.vue';
 import SportDetailView from '../views/sport/SportDetailView.vue';
@@ -24,9 +23,9 @@ const routes = [
     component: SportDetailView
   },
   {
-    path: '/casino',
-    name: 'Casino',
-    component: CasinoView
+    path: '/v2/sports/:id',
+    name: 'SportDetailV2',
+    component: () => import('../views/sport/SportDetailViewV2.vue')
   },
   {
     path: '/stats',

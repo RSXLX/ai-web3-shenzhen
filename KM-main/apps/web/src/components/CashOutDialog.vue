@@ -270,8 +270,8 @@ defineExpose({
 }
 
 .info-group.highlight {
-  background: linear-gradient(135deg, rgba(249, 115, 22, 0.1), rgba(249, 115, 22, 0.05));
-  border: 1px solid rgba(249, 115, 22, 0.3);
+  background: linear-gradient(135deg, rgba(221, 150, 86, 0.1), rgba(221, 150, 86, 0.05));
+  border: 1px solid rgba(221, 150, 86, 0.3);
 }
 
 .info-label {
@@ -306,7 +306,7 @@ defineExpose({
 .cash-out-value {
   font-size: 1.1rem;
   font-weight: 700;
-  color: #f97316;
+  color: var(--color-brand);
 }
 
 .info-row.profit .info-value {
@@ -350,13 +350,13 @@ defineExpose({
 }
 
 .slippage-btn:hover {
-  border-color: #f97316;
-  color: #f97316;
+  border-color: var(--color-brand);
+  color: var(--color-brand);
 }
 
 .slippage-btn.active {
-  background-color: #f97316;
-  border-color: #f97316;
+  background-color: var(--color-brand);
+  border-color: var(--color-brand);
   color: white;
 }
 
@@ -441,7 +441,7 @@ defineExpose({
 }
 
 .btn-confirm.loss {
-  background: linear-gradient(135deg, #f97316, #ea580c);
+  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-dark));
 }
 
 .btn-confirm.loss:hover:not(:disabled) {

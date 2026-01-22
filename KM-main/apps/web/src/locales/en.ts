@@ -25,8 +25,6 @@ export default {
     learnMore: 'Learn More',
     sportsBetting: 'Sports Betting',
     placeBets: 'Place your bets on live sports',
-    casinoGames: 'Casino Games',
-    playGames: 'Play exciting casino games',
     statistics: 'Statistics',
     viewStats: 'View your betting stats',
     promotions: 'Promotions',
@@ -78,23 +76,7 @@ export default {
     featuredTeams: 'Featured Teams',
     upcomingMatches: 'Upcoming Matches'
   },
-  casino: {
-    casinoGames: 'Casino Games',
-    allGames: 'All Games',
-    slots: 'Slots',
-    tableGames: 'Table Games',
-    liveCasino: 'Live Casino',
-    featuredGames: 'Featured Games',
-    newGames: 'New Games',
-    hotGames: 'Hot Games',
-    dragonTiger: 'Dragon Tiger',
-    poker: 'Poker',
-    baccarat: 'Baccarat',
-    blackjack: 'Blackjack',
-    spinToWin: 'Spin to Win',
-    joinNow: 'Join Now',
-    tryDemo: 'Try Demo'
-  },
+
   stats: {
     statistics: 'Statistics',
     trackPerformance: 'Track your performance and view detailed statistics',
@@ -124,7 +106,9 @@ export default {
     overGoals: 'Over 2.5 Goals',
     handicap: 'Handicap',
     win: 'Win',
-    loss: 'Loss'
+    loss: 'Loss',
+    title: 'Trading Statistics',
+    volume: 'Total Volume'
   },
   settings: {
     settings: 'Settings',
@@ -166,8 +150,8 @@ export default {
   },
   common: {
     home: 'Home',
+    exploreSports: 'Explore Sports',
     sports: 'Sports',
-    casino: 'Casino',
     stats: 'Stats',
     settings: 'Settings',
     balance: 'Balance',
@@ -221,7 +205,115 @@ export default {
     height: 'Height',
     weight: 'Weight',
     number: 'Number',
-    rebounds: 'Rebounds'
+    rebounds: 'Rebounds',
+    rewards: 'Rewards',
+    leaderboard: 'Leaderboard',
+    // 赔率分析
+    probability: 'Probability',
+    payoutRate: 'Payout Rate',
+    kellyCalculator: 'Kelly Calculator',
+    yourProbability: 'Your Probability',
+    recommendedBet: 'Recommended Bet',
+    expectedValue: 'Expected Value',
+    openingOdds: 'Opening Odds',
+    currentOdds: 'Current Odds',
+    oddsChange: 'Change',
+    oddsSource: 'Source',
+    oddsAnalysis: 'Odds Analysis',
+    impliedProbability: 'Implied Probability',
+    bookmakerMargin: 'Bookmaker Margin',
+    multiSourceOdds: 'Multi-Source Odds',
+    updatedAgo: 'Updated',
+    mockData: 'Mock Data',
+    oddsTrend: 'Odds Trend',
+    loading: 'Loading...',
+    profile: 'Profile',
+    takeProfit: 'Take Profit',
+    stopLoss: 'Stop Loss',
+    tpSlSettings: 'TP/SL Settings',
+    enableTpSl: 'Enable TP/SL',
+    targetOdds: 'Target Odds',
+    autoClose: 'Auto Close',
+    quickActions: 'Quick Actions',
+    startTrading: 'Start Trading',
+    homeTeam: 'Home Team',
+    general: 'General',
+    shooting: 'Shooting',
+    other: 'Other',
+    prediction: 'Prediction'
+  },
+  sportDetail: {
+    simulation: {
+      title: '⚡ Simulation Control',
+      running: 'Running',
+      start: '▶ Start Simulation',
+      stop: '⏹ Stop'
+    },
+    result: {
+      finished: '🏆 Match Finished',
+      winner: '🎉 {team} Wins',
+      draw: '🤝 Draw',
+      myResults: '📊 My Betting Results',
+      totalBet: 'Total Bet',
+      winOrders: 'Winning Orders',
+      claimable: 'Claimable',
+      orders: 'orders',
+      currentBalance: '💰 Current Balance:'
+    },
+    connection: {
+      connected: 'Live Updates',
+      connecting: 'Connecting...',
+      reconnecting: 'Reconnecting...',
+      disconnected: 'Disconnected'
+    },
+    orderType: {
+      market: 'Market Order',
+      limit: 'Limit Order',
+      targetOdds: 'Target Odds',
+      enterTargetOdds: 'Enter target odds',
+      whenOddsReach: 'Auto bet when odds reach {odds}'
+    },
+    leverage: {
+      warning: '⚠️ High leverage trading is risky, proceed with caution',
+      actualInvest: 'Actual Invest:'
+    },
+    balance: {
+      label: '💰 Balance:',
+      exceed: '⚠️ Exceeds available balance (Actual: {amount} KMARK)'
+    },
+    progress: {
+      step1: 'Get Signature',
+      step2: 'Wallet Sign',
+      step3: 'Submit Order'
+    },
+    button: {
+      submitLimit: 'Submit Limit Order'
+    },
+    history: {
+      title: '📊 History',
+      recentRecord: '{team} Recent Record'
+    },
+    limitOrder: {
+      title: '📋 My Limit Orders',
+      pending: 'Pending',
+      targetOdds: 'Target Odds',
+      currentOdds: 'Current Odds',
+      amount: 'Amount:',
+      distance: 'Distance to target:',
+      cancelling: 'Cancelling...',
+      cancel: 'Cancel Order'
+    },
+    prediction: {
+      win: '🎉 Won',
+      lose: '❌ Lost',
+      claimableProfit: 'Claimable Profit:',
+      cancelling: 'Cancelling...',
+      cancelOrder: '❌ Cancel Order',
+      cashOut: '💹 Cash Out',
+      claiming: 'Claiming...',
+      claimProfit: '💰 Claim Profit',
+      claimed: '✅ Claimed'
+    }
   },
   order: {
     tradingStats: 'Trading Statistics',
@@ -244,7 +336,9 @@ export default {
     lost: 'Lost',
     actualProfit: 'Actual Profit',
     orderWon: 'Congratulations! Order won',
-    orderLost: 'Order lost'
+    orderLost: 'Order lost',
+    wins: 'Wins',
+    losses: 'Losses'
   },
   wallet: {
     connect: 'Connect Wallet',

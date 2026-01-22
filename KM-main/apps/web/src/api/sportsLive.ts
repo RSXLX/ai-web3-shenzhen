@@ -201,11 +201,11 @@ export function createLiveWebSocket(
   const connect = () => {
     if (isManualClose) return;
     
-    console.log('WebSocket 正在连接:', wsUrl);
+    // console.log('WebSocket 正在连接:', wsUrl);
     ws = new WebSocket(wsUrl);
     
     ws.onopen = () => {
-      console.log('WebSocket 连接已建立:', marketId);
+      // console.log('WebSocket 连接已建立:', marketId);
       reconnectAttempts = 0;
       onMessage({ kind: 'status', status: 'connected' });
       
@@ -222,17 +222,17 @@ export function createLiveWebSocket(
         const data: SSEUpdateMessage = JSON.parse(event.data);
         onMessage(data);
       } catch (e) {
-        console.error('WebSocket 解析错误:', e, event.data);
+        // console.error('WebSocket 解析错误:', e, event.data);
       }
     };
     
     ws.onerror = (event) => {
-      console.error('WebSocket 连接错误:', event);
+      // console.error('WebSocket 连接错误:', event);
       onError?.(event);
     };
     
-    ws.onclose = (event) => {
-      console.log('WebSocket 连接关闭:', event.code, event.reason);
+    ws.onclose = (_event) => {
+      // console.log('WebSocket 连接关闭:', event.code, event.reason);
       
       if (heartbeatTimer) {
         clearInterval(heartbeatTimer);
@@ -245,12 +245,12 @@ export function createLiveWebSocket(
       if (!isManualClose) {
         const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), maxReconnectDelay);
         reconnectAttempts++;
-        console.log(`WebSocket 将在 ${delay}ms 后重连 (尝试 #${reconnectAttempts})`);
+        // console.log(`WebSocket 将在 ${delay}ms 后重连 (尝试 #${reconnectAttempts})`);
         
         onMessage({ kind: 'status', status: 'reconnecting' });
         
         reconnectTimer = setTimeout(() => {
-          console.log('WebSocket 尝试重连...');
+          // console.log('WebSocket 尝试重连...');
           connect();
         }, delay);
       }
@@ -262,7 +262,7 @@ export function createLiveWebSocket(
   
   // 返回关闭函数
   return () => {
-    console.log('WebSocket 连接关闭:', marketId);
+    // console.log('WebSocket 连接关闭:', marketId);
     isManualClose = true;
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);

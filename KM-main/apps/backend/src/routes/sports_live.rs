@@ -1053,6 +1053,127 @@ pub async fn sim_start(state: web::Data<AppState>, body: web::Json<SimStartBody>
         .bind(ends_at)
         .execute(&state.db_pool)
         .await;
+    
+    // === 链上创建市场（如果启用了链上功能） ===
+    let onchain_enabled = std::env::var("ONCHAIN_ETH_ENABLED")
+        .map(|v| v.to_lowercase() == "true")
+        .unwrap_or(false);
+    let contract_addr = std::env::var("CONTRACT_ADDRESS").ok();
+    
+    if onchain_enabled && contract_addr.is_some() {
+        tracing::info!(target: "kmarket_backend", "[sim_start] Creating market on-chain for market_id={}", fid_num_for_where);
+        
+        // 调用链上 createMarket
+        match crate::onchain::eth::EthSettlementService::from_env().await {
+            Ok(eth_service) => {
+                let gas_limit = ethers::core::types::U256::from_dec_str(
+                    &std::env::var("GAS_LIMIT").unwrap_or_else(|_| "500000".to_string())
+                ).unwrap_or(ethers::core::types::U256::from(500000));
+                let gas_price = ethers::core::types::U256::from_dec_str(
+                    &std::env::var("MAX_GAS_PRICE").unwrap_or_else(|_| "20000000000".to_string())
+                ).unwrap_or(ethers::core::types::U256::from(20000000000u64));
+                
+                let start_ts = ethers::core::types::U256::from(started_at.timestamp() as u64);
+                let end_ts = ethers::core::types::U256::from(ends_at.timestamp() as u64);
+                
+                match eth_service.create_market(
+                    format!("Fixture {}", fid),
+                    format!("Simulation market for fixture {}", fid),
+                    "Home".to_string(),
+                    "Away".to_string(),
+                    start_ts,
+                    end_ts,
+                    gas_limit,
+                    gas_price,
+                ).await {
+                    Ok(receipt) => {
+                        tracing::info!(target: "kmarket_backend", 
+                            "[sim_start] On-chain market created: tx_hash={}, chain_market_id={}", 
+                            receipt.tx_hash, receipt.market_id);
+                        
+                        // 显式激活市场 (Pending -> Active)
+                        tracing::info!(target: "kmarket_backend", "[sim_start] Activating market {}...", receipt.market_id);
+                        match eth_service.update_market_status(
+                            ethers::core::types::U256::from(receipt.market_id), 
+                            crate::onchain::eth::MarketStatus::Active,
+                            gas_limit,
+                            gas_price
+                        ).await {
+                            Ok(act_receipt) => {
+                                tracing::info!(target: "kmarket_backend", "[sim_start] Market activated! tx_hash={:?}", act_receipt.transaction_hash);
+                            }
+                            Err(e) => {
+                                tracing::error!(target: "kmarket_backend", "[sim_start] Failed to activate market: {}", e);
+                                // 返回500，终止流程
+                                 return HttpResponse::InternalServerError().json(serde_json::json!({
+                                    "ok": false,
+                                    "error": format!("Failed to activate on-chain market: {}", e)
+                                }));
+                            }
+                        }
+
+                        // 更新数据库中的链上市场ID
+                        match sqlx::query(
+                            "UPDATE markets SET onchain_market_id = $1, tx_hash = $2 WHERE market_id = $3"
+                        )
+                        .bind(receipt.market_id as i64)
+                        .bind(&receipt.tx_hash)
+                        .bind(fid_num_for_where)
+                        .execute(&state.db_pool)
+                        .await {
+                            Ok(res) => {
+                                tracing::info!(target: "kmarket_backend", 
+                                    "[sim_start] Updated market db: rows_affected={}, market_id={}, onchain_id={}", 
+                                    res.rows_affected(), fid_num_for_where, receipt.market_id);
+                                if res.rows_affected() == 0 {
+                                    tracing::warn!(target: "kmarket_backend", 
+                                        "[sim_start] ⚠️ No database row found for market_id={}. Onchain ID not saved!", fid_num_for_where);
+                                }
+                            },
+                            Err(e) => {
+                                tracing::error!(target: "kmarket_backend", 
+                                    "[sim_start] ❌ Failed to update market db: {}", e);
+                            }
+                        }
+
+                        // 强制消耗一个 Nonce: 先同步确保基准正确，再+1
+                        let relayer_addr = eth_service.address();
+                        match state.nonce_manager.sync_from_chain(relayer_addr).await {
+                            Ok(synced_nonce) => {
+                                tracing::info!(target: "kmarket_backend", "[sim_start] Synced nonce from chain: {}", synced_nonce);
+                                match state.nonce_manager.get_next_nonce(relayer_addr).await {
+                                    Ok(n) => tracing::info!(target: "kmarket_backend", "[sim_start] Manually incremented nonce from {} to trigger update", n),
+                                    Err(e) => tracing::error!(target: "kmarket_backend", "[sim_start] Failed to increment nonce: {}", e),
+                                }
+                            },
+                            Err(e) => tracing::error!(target: "kmarket_backend", "[sim_start] Failed to sync nonce: {}", e),
+                        }
+                    }
+                    Err(e) => {
+                        tracing::error!(target: "kmarket_backend", 
+                            "[sim_start] Failed to create on-chain market: {}", e);
+                        return HttpResponse::InternalServerError().json(serde_json::json!({
+                            "ok": false,
+                            "error": format!("Failed to create on-chain market: {}", e)
+                        }));
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::error!(target: "kmarket_backend", 
+                    "[sim_start] Failed to init EthSettlementService: {}", e);
+                return HttpResponse::InternalServerError().json(serde_json::json!({
+                    "ok": false,
+                    "error": format!("Failed to init EthSettlementService: {}", e)
+                }));
+            }
+        }
+    } else {
+        tracing::error!(target: "kmarket_backend", 
+            "[sim_start] ❌ Skipping on-chain market creation! Conditions failed: ONCHAIN_ETH_ENABLED={} (raw={:?}), CONTRACT_ADDRESS={:?}", 
+            onchain_enabled, std::env::var("ONCHAIN_ETH_ENABLED"), contract_addr);
+    }
+    
     if let Some(h) = state.sim_handles.write().await.remove(&fid) { h.abort(); }
     let state_cloned = state.get_ref().clone();
     let fid_spawn = fid.clone();
@@ -1259,8 +1380,8 @@ async fn match_limit_orders_for_market(
         };
         
         // 获取对应选项的当前赔率
-        // option: 0 或 1 = 主队, 2 = 客队
-        let current_odds = if option == 0 || option == 1 { home_odds } else { away_odds };
+        // option: 1 = 主队 (Home), 2 = 客队 (Away)
+        let current_odds = if option == 1 { home_odds } else { away_odds };
         
         // 判断是否达到目标赔率
         // 对于博彩：赔率上涨意味着该方获胜概率降低，用户期望赔率上涨后下注更有利

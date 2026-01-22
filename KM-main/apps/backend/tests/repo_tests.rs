@@ -1,4 +1,4 @@
-use kmarket_backend::{repository::{market_repo::{MarketRepository, CreateMarketRequest}, order_repo::{OrderRepository, CreateOrderRequest}, user_repo::{UserRepository, CreateUserRequest}}};
+﻿use kmarket_backend::{repository::{market_repo::{MarketRepository, CreateMarketRequest}, order_repo::{OrderRepository, CreateOrderRequest}, user_repo::{UserRepository, CreateUserRequest}}};
 #[path = "common/helpers.rs"]
 mod helpers;
 
@@ -48,6 +48,12 @@ async fn test_market_repo_create_and_stats() {
         amount: 5.0,
         odds: 1.5,
         option: 0,
+        signature: String::new(),
+        fixture_id: None,
+        leverage: None,
+        margin: None,
+        take_profit_odds: None,
+        stop_loss_odds: None,
     }).await.expect("create order");
 
     let stats = mrepo.get_market_stats(market.id).await.expect("stats");
@@ -90,6 +96,12 @@ async fn test_order_repo_version_conflict() {
         amount: 10.0,
         odds: 2.0,
         option: 1,
+        signature: String::new(),
+        fixture_id: None,
+        leverage: None,
+        margin: None,
+        take_profit_odds: None,
+        stop_loss_odds: None,
     }).await.expect("create order");
 
     // wrong expected version -> conflict

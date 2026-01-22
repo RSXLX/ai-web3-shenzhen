@@ -1,4 +1,4 @@
-use std::{env, time::Duration};
+﻿use std::{env, time::Duration};
 use actix_web::{App, web};
 use actix_web::test::{init_service, TestRequest, call_service};
 use chrono::{Utc, Duration as ChronoDuration};
@@ -51,6 +51,10 @@ async fn orders_claim_route_is_safe_under_concurrency() {
         odds: 2.0,
         option: 0,
         signature: "sig".to_string(),
+        leverage: None,
+        margin: None,
+        take_profit_odds: None,
+        stop_loss_odds: None,
     }).await.expect("create order");
 
     // Manually settle it to ensure it's claimable

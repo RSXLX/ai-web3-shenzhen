@@ -14,6 +14,7 @@ mod claims_worker;
 mod payout_worker;
 mod limit_order_daemon;
 mod order_recovery_daemon;
+mod tp_sl_daemon;
 mod onchain;
 
 #[actix_web::main]
@@ -50,6 +51,7 @@ async fn main() -> std::io::Result<()> {
     let _payout = payout_worker::spawn_payout_worker(std::sync::Arc::new(app_state.clone()));
     let _limit_order = limit_order_daemon::spawn_limit_order_daemon(std::sync::Arc::new(app_state.clone()));
     let _recovery = order_recovery_daemon::spawn_order_recovery_daemon(std::sync::Arc::new(app_state.clone()));
+    let _tp_sl = tp_sl_daemon::spawn_tp_sl_daemon(std::sync::Arc::new(app_state.clone()));
 
     // CORS配置: 支持通过FRONTEND_URL环境变量指定前端域名
     // 开发环境可以不设置FRONTEND_URL,默认允许所有源
@@ -134,12 +136,10 @@ async fn main() -> std::io::Result<()> {
                     .route("/users/{id}", web::get().to(routes::users::get_user))
                     .route("/users/{id}", web::put().to(routes::users::update_user_email))
                     .route("/users/{id}", web::delete().to(routes::users::delete_user))
-                            .route("/users/{address}/profile", web::get().to(routes::users::get_user_profile))
-        .route("/users/{address}/profile", web::put().to(routes::users::update_user_profile))
-        .route("/users/{address}/avatar", web::post().to(routes::users::upload_avatar))
-        .route("/users/{address}/social/twitter", web::delete().to(routes::users::disconnect_twitter))
-        .route("/users/{address}/profile", web::put().to(routes::users::update_user_profile))
-        .route("/users/{address}/social/twitter", web::delete().to(routes::users::disconnect_twitter))
+                    .route("/users/{address}/profile", web::get().to(routes::users::get_user_profile))
+                    .route("/users/{address}/profile", web::put().to(routes::users::update_user_profile))
+                    .route("/users/{address}/avatar", web::post().to(routes::users::upload_avatar))
+                    .route("/users/{address}/social/twitter", web::delete().to(routes::users::disconnect_twitter))
                     // 本地KMARK余额API
                     .route("/users/{address}/balance", web::get().to(routes::users::get_user_balance))
                     .route("/users/{address}/balance/reset", web::post().to(routes::users::reset_user_balance))
@@ -184,6 +184,7 @@ async fn main() -> std::io::Result<()> {
 
                     .route("/rewards/calendar", web::get().to(routes::rewards::calendar))
                     .route("/wallets/{address}/kmark_balance", web::get().to(routes::wallet::kmark_balance))
+                    .route("/wallets/{address}/allowance", web::get().to(routes::wallet::kmark_allowance))
                     .route("/auth/session/exchange", web::post().to(routes::session_exchange::exchange))
                     .route("/admin/auth/login", web::post().to(routes::admin_auth::login))
                     // Admin markets

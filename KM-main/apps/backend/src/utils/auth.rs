@@ -18,8 +18,11 @@ pub async fn admin_actor_id(req: &HttpRequest, pool: &PgPool) -> Result<i64, act
     let data = decode::<Claims>(token, &DecodingKey::from_secret(secret.as_bytes()), &Validation::new(Algorithm::HS256))
         .map_err(|_| ErrorUnauthorized("invalid_token"))?;
     let email = data.claims.sub;
-    // Dev bypass
-    if email == "dev_admin" { return Ok(1); }
+    // Dev bypass - 仅在 DEV_MODE=true 时启用（生产环境禁用）
+    if std::env::var("DEV_MODE").map(|v| v == "true").unwrap_or(false) && email == "dev_admin" {
+        tracing::warn!("Dev bypass used - this should not happen in production!");
+        return Ok(1);
+    }
 
     let row = sqlx::query("SELECT id FROM admin_users WHERE email = $1")
         .bind(email)

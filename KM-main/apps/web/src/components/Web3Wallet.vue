@@ -100,10 +100,10 @@ onMounted(() => {
 
 /* 自定义 Web3Modal 按钮样式覆盖 */
 :deep(w3m-button) {
-  --w3m-accent: #f97316;
+  --w3m-accent: #DD9656;
 }
 
 :deep(w3m-network-button) {
-  --w3m-accent: #f97316;
+  --w3m-accent: #DD9656;
 }
 </style>

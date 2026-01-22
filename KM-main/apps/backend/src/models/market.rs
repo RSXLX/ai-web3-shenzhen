@@ -4,6 +4,7 @@ use sqlx::Type;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
 #[sqlx(type_name = "market_status", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
 pub enum MarketStatus {
     Pending,
     Active,

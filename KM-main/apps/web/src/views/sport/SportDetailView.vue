@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="sport-detail">
     <!-- 返回按钮 -->
     <button class="back-button" @click="goBack">
@@ -10,11 +10,11 @@
     </button>
 
     <!-- 模拟控制面板 (测试功能) -->
-    <div class="simulation-controls" v-if="matchData.gameId">
+    <div class="simulation-controls" v-if="(matchData as any).gameId || matchData.id">
       <div class="sim-header">
-        <span class="sim-label">⚡ 模拟控制</span>
+        <span class="sim-label">{{ t('sportDetail.simulation.title') }}</span>
         <span class="sim-status" v-if="isSimulating">
-          <span class="status-dot-active"></span> 运行中
+          <span class="status-dot-active"></span> {{ t('sportDetail.simulation.running') }}
         </span>
       </div>
       <div class="sim-actions">
@@ -23,14 +23,14 @@
           @click="startSimulation" 
           :disabled="isSimulating"
         >
-          ▶ 开始模拟
+          {{ t('sportDetail.simulation.start') }}
         </button>
         <button 
           class="sim-btn stop" 
           @click="stopSimulation" 
           :disabled="!isSimulating"
         >
-          ⏹ 停止
+          {{ t('sportDetail.simulation.stop') }}
         </button>
       </div>
     </div>
@@ -96,10 +96,114 @@
 
     <!-- 下注面板 + 胜率折线图 -->
     <div class="betting-chart-section">
-      <!-- 胜率折线图 -->
-      <div class="chart-container">
-        <h3 class="panel-title">{{ t('common.winRateTrend') }}</h3>
+      <!-- 左列：胜率折线图 + 我的预测 -->
+      <div class="left-column">
+        <!-- 胜率折线图（暂时隐藏）
+        <div class="chart-container">
+        <div class="chart-header">
+          <div class="chart-legend-inline">
+            <div class="legend-item home">
+              <span class="legend-dot"></span>
+              <span class="team-name">{{ matchData.homeTeam.name }} {{ t('common.odds') }}</span>
+            </div>
+            <div class="legend-item away">
+              <span class="legend-dot"></span>
+              <span class="team-name">{{ matchData.awayTeam.name }} {{ t('common.odds') }}</span>
+            </div>
+          </div>
+          
+          <div class="time-range-tabs">
+            <button 
+              v-for="range in chartTimeRanges" 
+              :key="range.value"
+              class="time-tab"
+              :class="{ active: selectedChartRange === range.value }"
+              @click="changeChartTimeRange(range.value)"
+            >
+              {{ range.label }}
+            </button>
+          </div>
+        </div>
+        
         <div ref="chartRef" class="chart"></div>
+        </div>
+        -->
+
+        <!-- 我的预测模块（左列内） -->
+        <div class="my-predictions-section">
+          <h3 class="section-title">{{ t('common.myPredictions') }}</h3>
+          <div v-if="userOrders.length > 0" class="predictions-list">
+            <div v-for="order in userOrders" :key="order.id" class="prediction-card" :class="{ 'order-win': order.result === 'win', 'order-lose': order.result === 'lose' }">
+              <div class="prediction-header">
+                <span class="prediction-type">{{ order.type }}</span>
+                <span class="prediction-status" :class="order.status">{{ order.status }}</span>
+                <span v-if="order.result" class="prediction-result" :class="order.result">
+                  {{ order.result === 'win' ? t('sportDetail.prediction.win') : t('sportDetail.prediction.lose') }}
+                </span>
+              </div>
+              <div class="prediction-details">
+                <div class="detail-row">
+                  <span>{{ t('common.betAmount') }}:</span>
+                  <span class="value">{{ order.amount }} KMARK</span>
+                </div>
+                <div class="detail-row">
+                  <span>{{ t('common.odds') }}:</span>
+                  <span class="value">{{ order.odds }}</span>
+                </div>
+                <div class="detail-row">
+                  <span>{{ t('common.leverage') }}:</span>
+                  <span class="value">{{ order.leverage }}x</span>
+                </div>
+                <div class="detail-row" v-if="order.result !== 'win'">
+                  <span>{{ t('common.potentialProfit') }}:</span>
+                  <span class="value profit">{{ order.potentialProfit }} KMARK</span>
+                </div>
+                <div class="detail-row" v-if="order.result === 'win'">
+                  <span>{{ t('sportDetail.prediction.claimableProfit') }}</span>
+                  <span class="value payout">{{ order.payout }} KMARK</span>
+                </div>
+              </div>
+              <div class="prediction-footer">
+                <span class="prediction-time">{{ order.time }}</span>
+                
+                <!-- 赛前/赛中显示取消按钮（仅限placed状态） -->
+                <button 
+                  v-if="!isMatchFinished && order.status === 'placed'"
+                  class="btn-cancel"
+                  :disabled="cancellingOrderId === order.id"
+                  @click="handleCancelOrder(order)"
+                >
+                  <span v-if="cancellingOrderId === order.id">{{ t('sportDetail.prediction.cancelling') }}</span>
+                  <span v-else>{{ t('sportDetail.prediction.cancelOrder') }}</span>
+                </button>
+                
+                <!-- 平仓按钮（仅限placed状态） -->
+                <button 
+                  v-if="order.status === 'placed'"
+                  class="btn-cashout"
+                  @click="handleCashOutOrder(order)"
+                >
+                  {{ t('sportDetail.prediction.cashOut') }}
+                </button>
+                
+                <!-- 赛后获胜订单显示领取按钮 -->
+                <button 
+                  v-if="isMatchFinished && order.result === 'win' && !order.claimed"
+                  class="btn-claim"
+                  :disabled="claimingOrderId === order.id"
+                  @click="handleClaimOrder(order.id)"
+                >
+                  <span v-if="claimingOrderId === order.id">{{ t('sportDetail.prediction.claiming') }}</span>
+                  <span v-else>{{ t('sportDetail.prediction.claimProfit') }}</span>
+                </button>
+                <span v-if="order.claimed" class="claimed-badge">{{ t('sportDetail.prediction.claimed') }}</span>
+              </div>
+            </div>
+          </div>
+          <div v-else class="no-predictions">
+            <p>{{ t('common.noPredictions') }}</p>
+          </div>
+        </div>
       </div>
 
       <!-- 下注面板 -->
@@ -109,7 +213,7 @@
         <template v-if="isMatchFinished">
           <div class="match-result-panel">
             <div class="result-header">
-              <span class="result-badge">🏆 比赛已结束</span>
+              <span class="result-badge">{{ t('sportDetail.result.finished') }}</span>
             </div>
             
             <!-- 最终比分 -->
@@ -128,12 +232,12 @@
             <!-- 获胜方 -->
             <div class="winner-display">
               <span v-if="matchData.score.home > matchData.score.away" class="winner-text">
-                🎉 {{ matchData.homeTeam.name }} 获胜
+                {{ t('sportDetail.result.winner', { team: matchData.homeTeam.name }) }}
               </span>
               <span v-else-if="matchData.score.away > matchData.score.home" class="winner-text">
-                🎉 {{ matchData.awayTeam.name }} 获胜
+                {{ t('sportDetail.result.winner', { team: matchData.awayTeam.name }) }}
               </span>
-              <span v-else class="winner-text">🤝 平局</span>
+              <span v-else class="winner-text">{{ t('sportDetail.result.draw') }}</span>
             </div>
 
             <!-- 最终赔率 -->
@@ -150,18 +254,18 @@
 
             <!-- 用户订单摘要 -->
             <div v-if="userOrders.length > 0" class="orders-summary">
-              <h4>📊 我的下注结果</h4>
+              <h4>{{ t('sportDetail.result.myResults') }}</h4>
               <div class="summary-stats">
                 <div class="stat-item">
-                  <span class="stat-label">总下注</span>
+                  <span class="stat-label">{{ t('sportDetail.result.totalBet') }}</span>
                   <span class="stat-value">{{ userOrders.reduce((sum, o) => sum + o.amount, 0).toFixed(2) }} KMARK</span>
                 </div>
                 <div class="stat-item">
-                  <span class="stat-label">获胜订单</span>
-                  <span class="stat-value win">{{ userOrders.filter(o => o.result === 'win').length }} 笔</span>
+                  <span class="stat-label">{{ t('sportDetail.result.winOrders') }}</span>
+                  <span class="stat-value win">{{ userOrders.filter(o => o.result === 'win').length }} {{ t('sportDetail.result.orders') }}</span>
                 </div>
                 <div class="stat-item">
-                  <span class="stat-label">可领取</span>
+                  <span class="stat-label">{{ t('sportDetail.result.claimable') }}</span>
                   <span class="stat-value payout">{{ userOrders.filter(o => o.result === 'win' && !o.claimed).reduce((sum, o) => sum + o.payout, 0).toFixed(2) }} KMARK</span>
                 </div>
               </div>
@@ -169,7 +273,7 @@
 
             <!-- 余额显示 -->
             <div class="balance-display" v-if="userStore.isLoggedIn">
-              <span class="balance-label">💰 当前余额:</span>
+              <span class="balance-label">{{ t('sportDetail.result.currentBalance') }}</span>
               <span class="balance-value">{{ kmarkBalance.toFixed(2) }} KMARK</span>
               <button class="refresh-btn" @click="fetchKmarkBalance" :disabled="isLoadingBalance">
                 {{ isLoadingBalance ? '...' : '↻' }}
@@ -184,7 +288,7 @@
 
           <!-- 余额显示 -->
           <div class="balance-display" v-if="userStore.isLoggedIn">
-            <span class="balance-label">💰 余额:</span>
+            <span class="balance-label">{{ t('sportDetail.balance.label') }}</span>
             <span class="balance-value">{{ kmarkBalance.toFixed(2) }} KMARK</span>
             <button class="refresh-btn" @click="fetchKmarkBalance" :disabled="isLoadingBalance">
               {{ isLoadingBalance ? '...' : '↻' }}
@@ -195,10 +299,10 @@
           <div class="connection-status" :class="sseConnectionStatus">
             <span class="status-dot"></span>
             <span class="status-text">{{ 
-              sseConnectionStatus === 'connected' ? '实时更新' :
-              sseConnectionStatus === 'connecting' ? '连接中...' :
-              sseConnectionStatus === 'reconnecting' ? '重连中...' :
-              '已断开'
+              sseConnectionStatus === 'connected' ? t('sportDetail.connection.connected') :
+              sseConnectionStatus === 'connecting' ? t('sportDetail.connection.connecting') :
+              sseConnectionStatus === 'reconnecting' ? t('sportDetail.connection.reconnecting') :
+              t('sportDetail.connection.disconnected')
             }}</span>
           </div>
 
@@ -247,43 +351,53 @@
                 :class="{ active: orderType === 'market' }"
                 @click="orderType = 'market'"
                 :disabled="isBetting"
-              >市价单</button>
+              >{{ t('sportDetail.orderType.market') }}</button>
               <button 
                 class="type-tab" 
                 :class="{ active: orderType === 'limit' }"
                 @click="orderType = 'limit'"
                 :disabled="isBetting"
-              >限价单</button>
+              >{{ t('sportDetail.orderType.limit') }}</button>
             </div>
           </div>
 
           <!-- 限价单目标赔率 -->
           <div v-if="orderType === 'limit'" class="limit-odds-section">
-            <label class="input-label">目标赔率</label>
+            <label class="input-label">{{ t('sportDetail.orderType.targetOdds') }}</label>
             <input 
               v-model.number="limitOdds" 
               type="number" 
               step="0.01"
               min="1.01"
               class="bet-input"
-              placeholder="输入目标赔率"
+              :placeholder="t('sportDetail.orderType.enterTargetOdds')"
               :disabled="isBetting"
             />
-            <div class="limit-hint">当赔率达到 {{ limitOdds.toFixed(2) }} 时自动下注</div>
+            <div class="limit-hint">{{ t('sportDetail.orderType.whenOddsReach', { odds: limitOdds.toFixed(2) }) }}</div>
           </div>
 
           <div class="bet-amount-section">
             <label class="input-label">{{ t('common.betAmount') }}</label>
-            <input 
-              v-model="betAmount" 
-              type="number" 
-              class="bet-input" 
-              :placeholder="t('common.enterAmount')"
-              :disabled="isBetting"
-              :class="{ 'input-error': betAmount * leverage > kmarkBalance }"
-            />
+            <div class="amount-input-wrapper">
+              <input 
+                v-model="betAmount" 
+                type="number" 
+                class="bet-input" 
+                :placeholder="t('common.enterAmount')"
+                :disabled="isBetting"
+                :class="{ 'input-error': betAmount * leverage > kmarkBalance }"
+              />
+            </div>
+            <!-- 金额快捷选择 -->
+            <div class="amount-shortcuts">
+              <button class="amount-shortcut-btn" @click="!isBetting && (betAmount = 10)">$10</button>
+              <button class="amount-shortcut-btn" @click="!isBetting && (betAmount = 50)">$50</button>
+              <button class="amount-shortcut-btn" @click="!isBetting && (betAmount = 100)">$100</button>
+              <button class="amount-shortcut-btn" @click="!isBetting && (betAmount = Math.floor(kmarkBalance / leverage))">Max</button>
+            </div>
+
             <div v-if="betAmount * leverage > kmarkBalance" class="amount-warning">
-              ⚠️ 超过可用余额 (实际投入: {{ (betAmount * leverage).toFixed(2) }} KMARK)
+              {{ t('sportDetail.balance.exceed', { amount: (betAmount * leverage).toFixed(2) }) }}
             </div>
           </div>
 
@@ -291,7 +405,7 @@
             <label class="input-label">{{ t('common.leverage') }}: {{ leverage }}x</label>
             <input v-model="leverage" type="range" min="1" max="10" step="0.5" class="leverage-slider" :disabled="isBetting" />
             <div v-if="leverage >= 5" class="leverage-warning">
-              ⚠️ 高杠杆交易风险较大，请谨慎操作
+              {{ t('sportDetail.leverage.warning') }}
             </div>
             <div class="leverage-marks">
               <span>1x</span>
@@ -300,7 +414,7 @@
             </div>
             <!-- 实际投入显示 -->
             <div class="actual-invest">
-              实际投入: <strong>{{ (betAmount * leverage).toFixed(2) }} KMARK</strong>
+              {{ t('sportDetail.leverage.actualInvest') }} <strong>{{ (betAmount * leverage).toFixed(2) }} KMARK</strong>
             </div>
           </div>
 
@@ -309,19 +423,28 @@
             <span class="profit-amount">${{ calculateProfit() }}</span>
           </div>
 
+          <!-- 止盈止损设置 -->
+          <TpSlPanel
+            :currentOdds="selectedTeam === 'home' ? matchData.odds.home : matchData.odds.away"
+            :betAmount="betAmount"
+            :leverage="leverage"
+            :isMatchFinished="isMatchFinished"
+            @update:tpsl="handleTpSlUpdate"
+          />
+
           <!-- 下注进度指示器 -->
           <div v-if="isBetting" class="betting-progress">
             <div class="progress-step" :class="{ active: bettingStep >= 1, done: bettingStep > 1 }">
               <span class="step-icon">1</span>
-              <span class="step-text">获取签名</span>
+              <span class="step-text">{{ t('sportDetail.progress.step1') }}</span>
             </div>
             <div class="progress-step" :class="{ active: bettingStep >= 2, done: bettingStep > 2 }">
               <span class="step-icon">2</span>
-              <span class="step-text">钱包签名</span>
+              <span class="step-text">{{ t('sportDetail.progress.step2') }}</span>
             </div>
             <div class="progress-step" :class="{ active: bettingStep >= 3, done: bettingStep > 3 }">
               <span class="step-icon">3</span>
-              <span class="step-text">提交订单</span>
+              <span class="step-text">{{ t('sportDetail.progress.step3') }}</span>
             </div>
           </div>
 
@@ -335,11 +458,28 @@
                 <span class="spinner"></span>
                 {{ bettingStatus }}
               </span>
-              <span v-else>{{ orderType === 'limit' ? '提交限价单' : t('common.confirmBet') }}</span>
+              <span v-else>{{ orderType === 'limit' ? t('sportDetail.button.submitLimit') : t('common.confirmBet') }}</span>
             </button>
           </div>
         </template>
       </div>
+    </div>
+
+    <!-- 赔率分析面板 -->
+    <div class="odds-analysis-section">
+      <OddsAnalysisPanel
+        :homeOdds="matchData.odds.home"
+        :awayOdds="matchData.odds.away"
+        :homeTeam="matchData.homeTeam.name"
+        :awayTeam="matchData.awayTeam.name"
+      />
+      
+      <!-- 赔率走势图 -->
+      <OddsTrendChart
+        :marketId="String(matchData.id)"
+        :homeTeam="matchData.homeTeam.name"
+        :awayTeam="matchData.awayTeam.name"
+      />
     </div>
 
     <!-- 球队详情模块 -->
@@ -466,12 +606,12 @@
     <!-- 对阵信息模块（可折叠） -->
     <details class="matchup-section-collapse">
       <summary class="collapse-header">
-        <span>📊 历史对阵</span>
+        <span>{{ t('sportDetail.history.title') }}</span>
         <span class="collapse-icon">▼</span>
       </summary>
       <div class="matchup-section">
         <div class="history-matches">
-          <h4 class="subsection-title">{{ matchData.homeTeam.name }} 近期战绩</h4>
+          <h4 class="subsection-title">{{ t('sportDetail.history.recentRecord', { team: matchData.homeTeam.name }) }}</h4>
           <div class="match-list">
             <div v-for="match in historicalMatch1?.data || []" :key="match.id" class="history-match-card"
               @click="openMatchModal(match)">
@@ -486,7 +626,7 @@
         </div>
 
         <div class="future-matches">
-          <h4 class="subsection-title">{{ matchData.awayTeam.name }} 近期战绩</h4>
+          <h4 class="subsection-title">{{ t('sportDetail.history.recentRecord', { team: matchData.awayTeam.name }) }}</h4>
           <div class="match-list">
             <div v-for="match in historicalMatch2?.data || []" :key="match.id" class="future-match-card"
               @click="openMatchModal(match)">
@@ -503,34 +643,34 @@
 
     <!-- 我的挂单模块 -->
     <div class="limit-orders-section" v-if="pendingLimitOrders.length > 0 && !isMatchFinished">
-      <h3 class="section-title">📋 我的挂单</h3>
+      <h3 class="section-title">{{ t('sportDetail.limitOrder.title') }}</h3>
       <div class="limit-orders-list">
         <div v-for="order in pendingLimitOrders" :key="order.id" class="limit-order-card">
           <div class="limit-order-header">
             <span class="order-team">{{ order.type }}</span>
-            <span class="order-status pending">挂单中</span>
+            <span class="order-status pending">{{ t('sportDetail.limitOrder.pending') }}</span>
           </div>
           <div class="limit-order-body">
             <div class="odds-compare">
               <div class="target-odds">
-                <span class="label">目标赔率</span>
+                <span class="label">{{ t('sportDetail.limitOrder.targetOdds') }}</span>
                 <span class="value">{{ order.limitOdds?.toFixed(2) || '--' }}</span>
               </div>
               <div class="odds-arrow">→</div>
               <div class="current-odds">
-                <span class="label">当前赔率</span>
+                <span class="label">{{ t('sportDetail.limitOrder.currentOdds') }}</span>
                 <span class="value">{{ matchData.odds.home.toFixed(2) }}</span>
               </div>
             </div>
             <div class="order-amount">
-              <span>金额:</span>
+              <span>{{ t('sportDetail.limitOrder.amount') }}</span>
               <strong>{{ order.amount }} KMARK</strong>
             </div>
             <div class="order-progress">
               <div class="progress-bar" :style="{ width: calculateLimitOrderProgress(order) + '%' }"></div>
             </div>
             <div class="progress-text">
-              距离目标: {{ calculateOddsDistance(order) }}
+              {{ t('sportDetail.limitOrder.distance') }} {{ calculateOddsDistance(order) }}
             </div>
           </div>
           <div class="limit-order-footer">
@@ -540,216 +680,30 @@
               :disabled="cancellingOrderId === order.id"
               @click="handleCancelLimitOrder(order.id)"
             >
-              <span v-if="cancellingOrderId === order.id">取消中...</span>
-              <span v-else>取消挂单</span>
+              <span v-if="cancellingOrderId === order.id">{{ t('sportDetail.limitOrder.cancelling') }}</span>
+              <span v-else>{{ t('sportDetail.limitOrder.cancel') }}</span>
             </button>
           </div>
         </div>
-      </div>
-    </div>
-
-    <!-- 我的预测模块 -->
-    <div class="my-predictions-section">
-      <h3 class="section-title">{{ t('common.myPredictions') }}</h3>
-      <div v-if="userOrders.length > 0" class="predictions-list">
-        <div v-for="order in userOrders" :key="order.id" class="prediction-card" :class="{ 'order-win': order.result === 'win', 'order-lose': order.result === 'lose' }">
-          <div class="prediction-header">
-            <span class="prediction-type">{{ order.type }}</span>
-            <span class="prediction-status" :class="order.status">{{ order.status }}</span>
-            <span v-if="order.result" class="prediction-result" :class="order.result">
-              {{ order.result === 'win' ? '🎉 获胜' : '❌ 落败' }}
-            </span>
-          </div>
-          <div class="prediction-details">
-            <div class="detail-row">
-              <span>{{ t('common.betAmount') }}:</span>
-              <span class="value">{{ order.amount }} KMARK</span>
-            </div>
-            <div class="detail-row">
-              <span>{{ t('common.odds') }}:</span>
-              <span class="value">{{ order.odds }}</span>
-            </div>
-            <div class="detail-row">
-              <span>{{ t('common.leverage') }}:</span>
-              <span class="value">{{ order.leverage }}x</span>
-            </div>
-            <div class="detail-row" v-if="order.result !== 'win'">
-              <span>{{ t('common.potentialProfit') }}:</span>
-              <span class="value profit">{{ order.potentialProfit }} KMARK</span>
-            </div>
-            <div class="detail-row" v-if="order.result === 'win'">
-              <span>可领取收益:</span>
-              <span class="value payout">{{ order.payout }} KMARK</span>
-            </div>
-          </div>
-          <div class="prediction-footer">
-            <span class="prediction-time">{{ order.time }}</span>
-            
-            <!-- 赛前/赛中显示取消按钮（仅限placed状态） -->
-            <button 
-              v-if="!isMatchFinished && order.status === 'placed'"
-              class="btn-cancel"
-              :disabled="cancellingOrderId === order.id"
-              @click="handleCancelOrder(order)"
-            >
-              <span v-if="cancellingOrderId === order.id">取消中...</span>
-              <span v-else>❌ 取消订单</span>
-            </button>
-            
-            <!-- 平仓按钮（仅限placed状态） -->
-            <button 
-              v-if="order.status === 'placed'"
-              class="btn-cashout"
-              @click="handleCashOutOrder(order)"
-            >
-              💹 平仓
-            </button>
-            
-            <!-- 赛后获胜订单显示领取按钮 -->
-            <button 
-              v-if="isMatchFinished && order.result === 'win' && !order.claimed"
-              class="btn-claim"
-              :disabled="claimingOrderId === order.id"
-              @click="handleClaimOrder(order.id)"
-            >
-              <span v-if="claimingOrderId === order.id">领取中...</span>
-              <span v-else>💰 领取收益</span>
-            </button>
-            <span v-if="order.claimed" class="claimed-badge">✅ 已领取</span>
-          </div>
-        </div>
-      </div>
-      <div v-else class="no-predictions">
-        <p>{{ t('common.noPredictions') }}</p>
       </div>
     </div>
 
     <!-- 球员详情模态框 -->
-    <div v-if="showPlayerModal" class="modal-overlay" @click.self="closePlayerModal">
-      <div class="player-modal">
-        <button class="modal-close-btn" @click="closePlayerModal">×</button>
-        <div class="player-modal-content">
-          <div class="player-avatar">
-            <div class="avatar-circle" style="position: relative; overflow: hidden;">
-              {{ selectedPlayer?.name?.charAt(0) }}
-              <img v-if="selectedPlayer?.id"
-                :src="`https://cdn.nba.com/headshots/nba/latest/1040x760/${selectedPlayer.id}.png`"
-                @error="(e) => (e.target as HTMLElement).style.display = 'none'"
-                style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;" />
-            </div>
-          </div>
-          <h2 class="player-modal-name">{{ selectedPlayer?.name }}</h2>
-          <div class="player-modal-team">{{ selectedPlayerTeam }}</div>
-
-          <div class="player-details-grid">
-            <div class="detail-item">
-              <span class="detail-label">{{ t('common.age') }}</span>
-              <span class="detail-value">{{ selectedPlayer?.age }}</span>
-            </div>
-            <div class="detail-item">
-              <span class="detail-label">{{ t('common.nationality') }}</span>
-              <span class="detail-value">{{ selectedPlayer?.nationality }}</span>
-            </div>
-            <div class="detail-item">
-              <span class="detail-label">{{ t('common.position') }}</span>
-              <span class="detail-value">{{ selectedPlayer?.position }}</span>
-            </div>
-            <div class="detail-item">
-              <span class="detail-label">{{ t('common.height') }}</span>
-              <span class="detail-value">{{ selectedPlayer?.height }}</span>
-            </div>
-            <div class="detail-item">
-              <span class="detail-label">{{ t('common.weight') }}</span>
-              <span class="detail-value">{{ selectedPlayer?.weight }}</span>
-            </div>
-            <div class="detail-item">
-              <span class="detail-label">{{ t('common.number') }}</span>
-              <span class="detail-value">#{{ selectedPlayer?.number }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <PlayerModal
+      :visible="showPlayerModal"
+      :player="selectedPlayer"
+      :team-name="selectedPlayerTeam"
+      @close="closePlayerModal"
+    />
   </div>
 
 
   <!-- 比赛详情模态框 -->
-  <div v-if="showMatchModal" class="modal-overlay" @click.self="closeMatchModal">
-    <div class="match-modal">
-      <button class="modal-close-btn" @click="closeMatchModal">×</button>
-      <div class="match-modal-header">
-        <h2 class="match-modal-title">{{ selectedMatch?.MATCHUP }}</h2>
-        <div class="match-modal-subtitle">
-          <span>{{ selectedMatch?.GAME_DATE }}</span>
-          <span class="match-wl" :class="selectedMatch?.WL === 'W' ? 'win' : 'loss'">{{ selectedMatch?.WL }}</span>
-        </div>
-      </div>
-
-      <div class="match-stats-scroll">
-        <div class="match-stats-grid">
-          <div class="stat-group">
-            <h3 class="stat-group-title">{{ t('common.general') }}</h3>
-            <div class="stat-item"><span class="label">Season ID</span><span class="value">{{ selectedMatch?.SEASON_ID
-                }}</span></div>
-            <div class="stat-item"><span class="label">Game ID</span><span class="value">{{ selectedMatch?.Game_ID
-                }}</span></div>
-            <div class="stat-item"><span class="label">Team ID</span><span class="value">{{ selectedMatch?.Team_ID
-                }}</span></div>
-            <div class="stat-item"><span class="label">MIN</span><span class="value">{{ selectedMatch?.MIN }}</span>
-            </div>
-            <div class="stat-item"><span class="label">PTS</span><span class="value highlight">{{ selectedMatch?.PTS
-                }}</span></div>
-            <div class="stat-item"><span class="label">+/-</span><span class="value">{{ selectedMatch?.PLUS_MINUS
-                }}</span></div>
-          </div>
-
-          <div class="stat-group">
-            <h3 class="stat-group-title">{{ t('common.shooting') }}</h3>
-            <div class="stat-item"><span class="label">FGM</span><span class="value">{{ selectedMatch?.FGM }}</span>
-            </div>
-            <div class="stat-item"><span class="label">FGA</span><span class="value">{{ selectedMatch?.FGA }}</span>
-            </div>
-            <div class="stat-item"><span class="label">FG%</span><span class="value">{{ (selectedMatch?.FG_PCT *
-              100).toFixed(1) }}%</span></div>
-            <div class="stat-item"><span class="label">3PM</span><span class="value">{{ selectedMatch?.FG3M }}</span>
-            </div>
-            <div class="stat-item"><span class="label">3PA</span><span class="value">{{ selectedMatch?.FG3A }}</span>
-            </div>
-            <div class="stat-item"><span class="label">3P%</span><span class="value">{{ (selectedMatch?.FG3_PCT *
-              100).toFixed(1) }}%</span></div>
-            <div class="stat-item"><span class="label">FTM</span><span class="value">{{ selectedMatch?.FTM }}</span>
-            </div>
-            <div class="stat-item"><span class="label">FTA</span><span class="value">{{ selectedMatch?.FTA }}</span>
-            </div>
-            <div class="stat-item"><span class="label">FT%</span><span class="value">{{ (selectedMatch?.FT_PCT *
-              100).toFixed(1) }}%</span></div>
-          </div>
-
-          <div class="stat-group">
-            <h3 class="stat-group-title">{{ t('common.other') }}</h3>
-            <div class="stat-item"><span class="label">OREB</span><span class="value">{{ selectedMatch?.OREB }}</span>
-            </div>
-            <div class="stat-item"><span class="label">DREB</span><span class="value">{{ selectedMatch?.DREB }}</span>
-            </div>
-            <div class="stat-item"><span class="label">REB</span><span class="value">{{ selectedMatch?.REB }}</span>
-            </div>
-            <div class="stat-item"><span class="label">AST</span><span class="value">{{ selectedMatch?.AST }}</span>
-            </div>
-            <div class="stat-item"><span class="label">STL</span><span class="value">{{ selectedMatch?.STL }}</span>
-            </div>
-            <div class="stat-item"><span class="label">BLK</span><span class="value">{{ selectedMatch?.BLK }}</span>
-            </div>
-            <div class="stat-item"><span class="label">TOV</span><span class="value">{{ selectedMatch?.TOV }}</span>
-            </div>
-            <div class="stat-item"><span class="label">PF</span><span class="value">{{ selectedMatch?.PF }}</span>
-            </div>
-            <div class="stat-item"><span class="label">Video</span><span class="value">{{
-              selectedMatch?.VIDEO_AVAILABLE ? 'Yes' : 'No' }}</span></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+  <MatchStatsModal
+    :visible="showMatchModal"
+    :match="selectedMatch"
+    @close="closeMatchModal"
+  />
 
   <!-- 平仓确认弹窗 -->
   <CashOutDialog
@@ -769,8 +723,13 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import * as echarts from 'echarts';
 import CashOutDialog from '../../components/CashOutDialog.vue';
+import OddsAnalysisPanel from '../../components/sport/OddsAnalysisPanel.vue';
+import OddsTrendChart from '../../components/sport/OddsTrendChart.vue';
+import TpSlPanel from '../../components/sport/TpSlPanel.vue';
+import PlayerModal from '../../components/sport/PlayerModal.vue';
+import MatchStatsModal from '../../components/sport/MatchStatsModal.vue';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
 
 // 返回上一页
@@ -814,10 +773,60 @@ const chartRef = ref<HTMLElement | null>(null);
 const chartInstance = ref<any>(null);  // ECharts 实例引用
 const MAX_CHART_POINTS = 100;  // 图表最大数据点数
 
+// 图表时间范围选择
+const selectedChartRange = ref('all');
+const chartTimeRanges = computed(() => [
+  { value: 'all', label: locale.value === 'zh' ? '全部' : 'All' },
+  { value: '1h', label: '1H' },
+  { value: '30m', label: '30M' },
+  { value: '10m', label: '10M' }
+]);
+
+// 切换时间范围
+const changeChartTimeRange = (range: string) => {
+  selectedChartRange.value = range;
+  initChart();  // 重新渲染图表
+};
+
+// 根据时间范围过滤赔率历史数据
+const getFilteredOddsHistory = () => {
+  if (selectedChartRange.value === 'all' || oddsHistory.value.length === 0) {
+    return oddsHistory.value;
+  }
+  
+  const now = new Date();
+  let cutoffMinutes = 60;
+  
+  switch (selectedChartRange.value) {
+    case '1h': cutoffMinutes = 60; break;
+    case '30m': cutoffMinutes = 30; break;
+    case '10m': cutoffMinutes = 10; break;
+  }
+  
+  const cutoffTime = now.getTime() - cutoffMinutes * 60 * 1000;
+  return oddsHistory.value.filter(d => new Date(d.ts).getTime() >= cutoffTime);
+};
+
 // 下注数据
 const betAmount = ref(100);
+
+// 止盈止损设置
+const tpSlSettings = ref<{
+  takeProfitOdds: number | null;
+  stopLossOdds: number | null;
+}>({
+  takeProfitOdds: null,
+  stopLossOdds: null
+});
+
+// 处理止盈止损更新
+function handleTpSlUpdate(settings: { takeProfitOdds: number | null; stopLossOdds: number | null }) {
+  tpSlSettings.value = settings;
+  console.log('TP/SL settings updated:', settings);
+}
 const leverage = ref(1);
 const selectedOption = ref<1 | 2>(1);  // 1=主队, 2=客队
+const selectedTeam = computed(() => selectedOption.value === 1 ? 'home' : 'away');
 const isBetting = ref(false);          // 下注中状态
 const bettingStatus = ref('');         // 下注状态文本
 
@@ -843,11 +852,11 @@ const isMatchFinished = computed(() =>
   matchData.value.status === 'finished' || 
   matchData.value.status === 'final'
 );
-const isMatchLive = computed(() => matchData.value.status === 'live');
-const isMatchPre = computed(() => 
-  matchData.value.status === 'upcoming' || 
-  matchData.value.status === 'pre'
-);
+// const isMatchLive = computed(() => matchData.value.status === 'live');
+// const isMatchPre = computed(() => 
+//   matchData.value.status === 'upcoming' || 
+//   matchData.value.status === 'pre'
+// );
 
 // 内部市场 ID (DB Primary Key)
 const internalMarketId = ref<number>(0);
@@ -1143,11 +1152,11 @@ async function fetchUserOrders(marketId: string) {
           orderId: o.order_id,
           fixtureId: o.fixture_id,
           
-          // 下单方向
+          // 下单方向: 1=主队(Home), 2=客队(Away)
           option: o.option,
-          optionLabel: o.option === 0 ? '主队' : '客队',
-          betTeamName: o.option === 0 ? matchData.value.homeTeam.name : matchData.value.awayTeam.name,
-          type: o.option === 0 ? matchData.value.homeTeam.name : matchData.value.awayTeam.name,
+          optionLabel: o.option === 1 ? '主队' : '客队',
+          betTeamName: o.option === 1 ? matchData.value.homeTeam.name : matchData.value.awayTeam.name,
+          type: o.option === 1 ? matchData.value.homeTeam.name : matchData.value.awayTeam.name,
           
           // 金额
           amount: amount,
@@ -1249,7 +1258,7 @@ watch(() => userStore.isLoggedIn, (isLoggedIn) => {
 import { createOrder, getSignMessageTemplate, claimOrder, cancelOrder, getCashOutQuote, executeCashOut, type CashOutQuote } from '../../api/orders';
 
 // 实时赛事 API
-import { getLiveView, createLiveStream, createLiveWebSocket, getHistoryOdds, type SSEUpdateMessage } from '../../api/sportsLive';
+import { getLiveView, createLiveWebSocket, getHistoryOdds, type SSEUpdateMessage } from '../../api/sportsLive';
 
 // 实时市场数据
 const realMarketId = ref<string>('');       // 真实的 market_id
@@ -1473,7 +1482,7 @@ async function initLiveData(marketId: string) {
     const closeFunc = createLiveWebSocket(
       liveView.market_id,
       (data: SSEUpdateMessage) => {
-        console.log('WebSocket 收到更新:', data);
+        // console.log('WebSocket 收到更新:', data);
         
         if (data.kind === 'odds' && data.home && data.away) {
           // 追踪赔率变化
@@ -1516,7 +1525,7 @@ async function initLiveData(marketId: string) {
           const statusData = data as any;
           if (statusData.status === 'final') {
             // 比赛结束 - 切换到赛后面板
-            console.log('🏆 比赛已结束:', statusData);
+            // console.log('🏆 比赛已结束:', statusData);
             matchData.value.status = 'final';
             
             // 更新最终比分
@@ -1536,8 +1545,8 @@ async function initLiveData(marketId: string) {
           }
         }
       },
-      (error) => {
-        console.error('SSE 错误:', error);
+      (_error) => {
+        // console.error('SSE 错误:', error);
       }
     );
     
@@ -1597,7 +1606,7 @@ const confirmBet = async () => {
     return;
   }
 
-  // 获取比赛的 market_id（优先使用从 API 获取的真实 ID，转换为数字）
+  // 获取比赛的 market_id
   const marketIdStr = realMarketId.value || String((matchData.value as any).marketId || matchData.value.id || gameId);
   const marketId = parseInt(marketIdStr, 10);
   if (!marketId || isNaN(marketId)) {
@@ -1605,14 +1614,61 @@ const confirmBet = async () => {
     return;
   }
   
-  console.log('使用 market_id:', marketId, '(来源:', realMarketId.value ? 'API' : 'fallback', ')');
+  console.log('使用 market_id:', marketId);
+
+  // 获取 Web3Modal Provider（统一使用）
+  const { walletProvider } = useWeb3ModalProvider();
+  if (!walletProvider.value) {
+    ElMessage.error('钱包未连接，请刷新页面后重新连接');
+    return;
+  }
 
   isBetting.value = true;
   bettingStep.value = 1;
-  bettingStatus.value = '获取签名...';
+  bettingStatus.value = '检查授权状态...';
 
   try {
-    // 3. 获取签名消息模板
+    // ========== 步骤1: 检查并完成授权（在签名之前） ==========
+    const { needsApproval, approveKmark, getPlatformAddress } = await import('../../utils/wallet');
+    const requiredAmount = betAmount.value * leverage.value;
+    const needApprove = await needsApproval(userStore.walletAddress, requiredAmount).catch(() => true);
+    
+    if (needApprove) {
+      bettingStatus.value = '需要授权平台扣款...';
+      
+      // 弹出提示 (不再阻断用户)
+      ElMessage.info('首次下注需授权平台扣款，请在钱包中确认');
+
+      
+      bettingStatus.value = '请在钱包中确认授权...';
+      
+      // 执行授权（传入 walletProvider 确保使用正确的钱包）
+      try {
+        const platformAddress = getPlatformAddress();
+        const { status } = await approveKmark(platformAddress, undefined, walletProvider.value);
+        
+        if (status !== 'confirmed') {
+          throw new Error('授权交易失败');
+        }
+        
+        ElMessage.success('授权成功！继续下注...');
+        console.log('[confirmBet] Approval successful');
+        
+        // 刷新用户授权状态
+        userStore.fetchApprovalStatus();
+      } catch (approveError: any) {
+        if (approveError.code === 4001 || approveError.message.includes('取消')) {
+          ElMessage.warning('您取消了授权');
+          return;
+        }
+        throw new Error(`授权失败: ${approveError.message}`);
+      }
+    }
+
+    // ========== 步骤2: 获取签名消息模板 ==========
+    bettingStep.value = 2;
+    bettingStatus.value = '获取签名消息...';
+    
     const signTemplate = await getSignMessageTemplate(
       marketId,
       betAmount.value,
@@ -1621,50 +1677,49 @@ const confirmBet = async () => {
     );
 
     console.log('签名消息模板:', signTemplate);
-    bettingStep.value = 2;
-    bettingStatus.value = '请在钱包中签名...';
 
-    // 4. 使用 Web3Modal 获取 provider 并签名
-    const { walletProvider } = useWeb3ModalProvider();
-    if (!walletProvider.value) {
-      throw new Error('钱包未连接');
-    }
+    // ========== 步骤3: 钱包签名 ==========
+    bettingStep.value = 3;
+    bettingStatus.value = '请在钱包中签名...';
 
     const provider = new ethers.providers.Web3Provider(walletProvider.value);
     const signer = provider.getSigner();
     const signature = await signer.signMessage(signTemplate.message);
 
     console.log('签名完成:', signature);
-    bettingStep.value = 3;
+
+    // ========== 步骤4: 提交订单 ==========
+    bettingStep.value = 4;
     bettingStatus.value = '提交订单中...';
 
-    // 5. 获取当前赔率
     const currentOdds = selectedOption.value === 1 
       ? matchData.value.odds.home 
       : matchData.value.odds.away;
 
-    // 6. 调用下注 API（使用杠杆后的实际金额）
     const actualAmount = betAmount.value * leverage.value;
     const result = await createOrder({
       walletAddress: userStore.walletAddress,
       marketId,
-      amount: actualAmount,  // 实际投入 = 保证金 * 杠杆
+      amount: actualAmount,
       odds: orderType.value === 'limit' ? limitOdds.value : currentOdds,
       oddsTs: Date.now(),
-      option: selectedOption.value === 1 ? 0 : 1,  // 转换: 1(Home)->0, 2(Away)->1
+      // option: 1 = 主队(Home), 2 = 客队(Away) - 后端 API 规范
+      option: selectedOption.value as 1 | 2,  // selectedOption 已经是 1 或 2
       signature,
       orderType: orderType.value,
       limitOdds: orderType.value === 'limit' ? limitOdds.value : undefined,
-      leverage: leverage.value,     // 杠杆倍数
-      margin: betAmount.value,      // 保证金（用户实际投入）
+      leverage: leverage.value,
+      margin: betAmount.value,
+      takeProfitOdds: tpSlSettings.value.takeProfitOdds || undefined,
+      stopLossOdds: tpSlSettings.value.stopLossOdds || undefined,
     }, userStore.token || undefined);
 
     console.log('下注成功:', result);
-    bettingStep.value = 4;
+    bettingStep.value = 5;
     
     ElMessage.success(`${t('common.betConfirmed') || '下注成功'}！订单ID: ${result.orderId}`);
 
-    // 7. 刷新余额和订单
+    // 刷新余额和订单
     await fetchKmarkBalance();
     if (realMarketId.value) {
       await fetchUserOrders(realMarketId.value);
@@ -1771,8 +1826,9 @@ const initChart = async () => {
     chartInstance.value = chart;
   }
 
-  // 使用真实数据，或当前实时赔率作为降级
-  const hasRealData = oddsHistory.value.length > 0;
+  // 使用过滤后的数据（基于时间范围选择）
+  const filteredHistory = getFilteredOddsHistory();
+  const hasRealData = filteredHistory.length > 0;
   
   // 如果无历史数据，使用当前实时赔率作为单点数据
   if (!hasRealData && matchData.value.odds.home > 0) {
@@ -1784,113 +1840,248 @@ const initChart = async () => {
     }];
   }
   
-  const timeData = oddsHistory.value.length > 0
-    ? oddsHistory.value.map(d => {
+  const displayData = hasRealData ? filteredHistory : oddsHistory.value;
+  
+  const timeData = displayData.length > 0
+    ? displayData.map(d => {
         const date = new Date(d.ts);
         return `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
       })
     : ['当前'];
   
-  const homeOdds = oddsHistory.value.length > 0
-    ? oddsHistory.value.map(d => d.home)
+  const homeOdds = displayData.length > 0
+    ? displayData.map(d => d.home)
     : [matchData.value.odds.home || 1.9];
   
-  const awayOdds = oddsHistory.value.length > 0
-    ? oddsHistory.value.map(d => d.away)
+  const awayOdds = displayData.length > 0
+    ? displayData.map(d => d.away)
     : [matchData.value.odds.away || 1.9];
+
+  // 计算赔率变化百分比（用于 tooltip 显示）
+  const calcChange = (data: number[]) => {
+    if (data.length < 2) return 0;
+    const first = data[0] ?? 0;
+    const last = data[data.length - 1] ?? 0;
+    if (first === 0) return 0;
+    return ((last - first) / first * 100);
+  };
+  const homeChangePercent = calcChange(homeOdds);
+  const awayChangePercent = calcChange(awayOdds);
 
   const option = {
     backgroundColor: 'transparent',
     animation: true,
-    animationDuration: 500,
+    animationDuration: 300,
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#1e293b',
-      borderColor: '#334155',
+      backgroundColor: 'rgba(20, 21, 23, 0.98)',
+      borderColor: 'rgba(232, 165, 102, 0.5)',
+      borderWidth: 1,
+      borderRadius: 12,
+      padding: 0,
       textStyle: {
-        color: '#e2e8f0'
+        color: '#fff',
+        fontSize: 13
       },
+      extraCssText: 'box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); backdrop-filter: blur(8px);',
       formatter: (params: any) => {
-        let result = `<div style="font-weight:600">${params[0].axisValue}</div>`;
-        params.forEach((p: any) => {
-          result += `<div>${p.marker} ${p.seriesName}: <strong>${p.value.toFixed(2)}</strong></div>`;
-        });
-        return result;
+        const time = params[0].axisValue;
+        const homeValue = params[0]?.value ?? 0;
+        const awayValue = params[1]?.value ?? 0;
+        const homeName = matchData.value.homeTeam.name;
+        const awayName = matchData.value.awayTeam.name;
+        
+        // 计算当前点的变化百分比
+        const homeChange = homeChangePercent;
+        const awayChange = awayChangePercent;
+        const totalChange = (homeChange + awayChange) / 2;
+        const changeColor = totalChange >= 0 ? '#22C55E' : '#EF4444';
+        const changeSymbol = totalChange >= 0 ? '+' : '';
+        
+        return `
+          <div style="min-width: 200px; font-family: 'Inter', sans-serif;">
+            <!-- 顶部时间栏 -->
+            <div style="padding: 10px 14px; background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.08); border-radius: 12px 12px 0 0;">
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#9AA0A6" stroke-width="2">
+                  <circle cx="12" cy="12" r="10"/>
+                  <path d="M12 6v6l4 2"/>
+                </svg>
+                <span style="font-size: 12px; color: #9AA0A6; font-weight: 500;">${time}</span>
+              </div>
+            </div>
+            
+            <!-- 数据区域 -->
+            <div style="padding: 12px 14px;">
+              <!-- 主队数据 -->
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span style="width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, #22C55E, #16A34A); box-shadow: 0 0 8px rgba(34, 197, 94, 0.5);"></span>
+                  <span style="font-size: 13px; color: #E5E7EB; font-weight: 500;">${homeName}</span>
+                </div>
+                <span style="font-size: 16px; font-weight: 700; color: #22C55E;">${homeValue.toFixed(2)}</span>
+              </div>
+              
+              <!-- 客队数据 -->
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span style="width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, #EF4444, #DC2626); box-shadow: 0 0 8px rgba(239, 68, 68, 0.5);"></span>
+                  <span style="font-size: 13px; color: #E5E7EB; font-weight: 500;">${awayName}</span>
+                </div>
+                <span style="font-size: 16px; font-weight: 700; color: #EF4444;">${awayValue.toFixed(2)}</span>
+              </div>
+              
+              <!-- 变化百分比 -->
+              <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08);">
+                <span style="font-size: 11px; color: #6B7280;">${locale.value === 'zh' ? '整体变化' : 'Overall Change'}</span>
+                <div style="display: flex; align-items: center; gap: 4px;">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="${changeColor}" stroke="none">
+                    ${totalChange >= 0 
+                      ? '<path d="M12 4l8 8H4z"/>' 
+                      : '<path d="M12 20l-8-8h16z"/>'}
+                  </svg>
+                  <span style="font-size: 13px; font-weight: 600; color: ${changeColor};">${changeSymbol}${Math.abs(totalChange).toFixed(2)}%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      },
+      axisPointer: {
+        type: 'cross',
+        crossStyle: {
+          color: 'rgba(232, 165, 102, 0.4)'
+        },
+        lineStyle: {
+          color: 'rgba(232, 165, 102, 0.6)',
+          width: 1,
+          type: 'dashed'
+        },
+        label: {
+          backgroundColor: 'rgba(232, 165, 102, 0.9)',
+          color: '#141517',
+          fontSize: 10,
+          fontWeight: 600,
+          padding: [4, 8],
+          borderRadius: 4
+        }
       }
     },
-    legend: {
-      data: [matchData.value.homeTeam.name + ' 赔率', matchData.value.awayTeam.name + ' 赔率'],
-      textStyle: { color: '#94a3b8' },
-      top: '3%'
-    },
+    // 不显示内置图例（已在模板中实现）
+    legend: { show: false },
     grid: {
       left: '3%',
       right: '4%',
-      bottom: '15%',  // 为 dataZoom 留出空间
-      top: '15%',
+      bottom: '8%',
+      top: '8%',
       containLabel: true
     },
-    // 缩放/拖拽功能
-    dataZoom: [
-      {
-        type: 'inside',  // 鼠标滚轮/触摸缩放
-        start: 0,
-        end: 100,
-        zoomOnMouseWheel: true,
-        moveOnMouseMove: true
-      },
-      {
-        type: 'slider',  // 底部滑块
-        start: 0,
-        end: 100,
-        height: 20,
-        bottom: '2%',
-        borderColor: '#334155',
-        backgroundColor: '#1e293b',
-        fillerColor: 'rgba(59, 130, 246, 0.3)',
-        handleStyle: { color: '#3b82f6' },
-        textStyle: { color: '#94a3b8' }
-      }
-    ],
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: timeData,
-      axisLine: { lineStyle: { color: '#334155' } },
-      axisLabel: { color: '#94a3b8' }
+      axisLine: { 
+        lineStyle: { color: 'rgba(255, 255, 255, 0.08)' } 
+      },
+      axisLabel: { 
+        color: 'rgba(255, 255, 255, 0.4)',
+        fontSize: 10,
+        interval: 'auto',
+        showMaxLabel: true,
+        showMinLabel: true
+      },
+      axisTick: { show: false },
+      splitLine: { show: false }
     },
     yAxis: {
       type: 'value',
-      min: (value: any) => Math.floor(value.min * 0.9 * 100) / 100,
-      max: (value: any) => Math.ceil(value.max * 1.1 * 100) / 100,
-      axisLine: { lineStyle: { color: '#334155' } },
-      axisLabel: { color: '#94a3b8', formatter: '{value}' },
-      splitLine: { lineStyle: { color: '#1e293b' } }
+      scale: true,
+      min: (value: any) => Math.floor(value.min * 0.95 * 100) / 100,
+      max: (value: any) => Math.ceil(value.max * 1.05 * 100) / 100,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { 
+        color: 'rgba(255, 255, 255, 0.4)',
+        fontSize: 10,
+        formatter: (value: number) => value.toFixed(2)
+      },
+      splitLine: { 
+        lineStyle: { 
+          color: 'rgba(255, 255, 255, 0.04)',
+          type: 'dashed'
+        } 
+      }
     },
     series: [
       {
-        name: matchData.value.homeTeam.name + ' 赔率',
+        name: matchData.value.homeTeam.name,
         type: 'line',
         smooth: true,
+        symbol: 'circle',
+        symbolSize: 6,
+        showSymbol: false,
+        emphasis: {
+          focus: 'series',
+          scale: 1.5,
+          itemStyle: { 
+            borderWidth: 3,
+            borderColor: '#fff',
+            shadowBlur: 12,
+            shadowColor: 'rgba(34, 197, 94, 0.6)'
+          }
+        },
         data: homeOdds,
-        itemStyle: { color: '#3b82f6' },
+        itemStyle: { 
+          color: '#22C55E',
+          borderColor: '#fff',
+          borderWidth: 2
+        },
+        lineStyle: { 
+          color: '#22C55E', 
+          width: 2.5,
+          shadowBlur: 4,
+          shadowColor: 'rgba(34, 197, 94, 0.3)'
+        },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(59, 130, 246, 0.3)' },
-            { offset: 1, color: 'rgba(59, 130, 246, 0.05)' }
+            { offset: 0, color: 'rgba(34, 197, 94, 0.25)' },
+            { offset: 1, color: 'rgba(34, 197, 94, 0)' }
           ])
         }
       },
       {
-        name: matchData.value.awayTeam.name + ' 赔率',
+        name: matchData.value.awayTeam.name,
         type: 'line',
         smooth: true,
+        symbol: 'circle',
+        symbolSize: 6,
+        showSymbol: false,
+        emphasis: {
+          focus: 'series',
+          scale: 1.5,
+          itemStyle: { 
+            borderWidth: 3,
+            borderColor: '#fff',
+            shadowBlur: 12,
+            shadowColor: 'rgba(239, 68, 68, 0.6)'
+          }
+        },
         data: awayOdds,
-        itemStyle: { color: '#ef4444' },
+        itemStyle: { 
+          color: '#EF4444',
+          borderColor: '#fff',
+          borderWidth: 2
+        },
+        lineStyle: { 
+          color: '#EF4444', 
+          width: 2.5,
+          shadowBlur: 4,
+          shadowColor: 'rgba(239, 68, 68, 0.3)'
+        },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(239, 68, 68, 0.3)' },
-            { offset: 1, color: 'rgba(239, 68, 68, 0.05)' }
+            { offset: 0, color: 'rgba(239, 68, 68, 0.25)' },
+            { offset: 1, color: 'rgba(239, 68, 68, 0)' }
           ])
         }
       }
@@ -2030,7 +2221,7 @@ onMounted(() => {
   height: 100%;
   font-size: 1.5rem;
   font-weight: 700;
-  color: #f97316;
+  color: var(--color-brand);
 }
 
 /* 返回按钮 */
@@ -2039,10 +2230,10 @@ onMounted(() => {
   align-items: center;
   gap: 0.5rem;
   padding: 0.75rem 1.5rem;
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-size: 1rem;
   font-weight: 600;
   cursor: pointer;
@@ -2051,8 +2242,8 @@ onMounted(() => {
 }
 
 .back-button:hover {
-  background-color: #f97316;
-  border-color: #f97316;
+  background-color: var(--color-brand);
+  border-color: var(--color-brand);
   transform: translateX(-4px);
 }
 
@@ -2066,11 +2257,12 @@ onMounted(() => {
 
 /* 比赛头部 */
 .match-header-section {
-  background: linear-gradient(145deg, #000000, #000000);
-  border: 1px solid #1e293b;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   padding: 2rem;
   margin-bottom: 2rem;
+  box-shadow: var(--shadow-card);
 }
 
 .league-info {
@@ -2079,12 +2271,12 @@ onMounted(() => {
   align-items: center;
   margin-bottom: 1.5rem;
   padding-bottom: 1rem;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--border-main);
 }
 
 .league-name {
   font-size: 1.2rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-weight: 600;
 }
 
@@ -2096,18 +2288,18 @@ onMounted(() => {
 }
 
 .match-status.live {
-  background-color: #ef4444;
+  background-color: var(--color-error);
   color: white;
   animation: pulse 2s infinite;
 }
 
 .match-status.upcoming {
-  background-color: #3b82f6;
+  background-color: var(--color-info);
   color: white;
 }
 
 .match-status.finished {
-  background-color: #64748b;
+  background-color: var(--text-tertiary);
   color: white;
 }
 
@@ -2142,26 +2334,25 @@ onMounted(() => {
   width: 100px;
   height: 100px;
   border-radius: 50%;
-  background-color: #1e293b;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 2.5rem;
   font-weight: 700;
-  color: #e2e8f0;
+  color: var(--text-primary);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
 .team-name {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
   text-align: center;
 }
 
 .team-win-rate {
   font-size: 1rem;
-  color: #f97316;
+  color: var(--color-brand);
   font-weight: 600;
 }
 
@@ -2175,13 +2366,13 @@ onMounted(() => {
 .score {
   font-size: 3rem;
   font-weight: 800;
-  color: #f1f5f9;
+  color: var(--text-primary);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 
 .match-time {
   font-size: 1.2rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-weight: 600;
 }
 
@@ -2191,6 +2382,101 @@ onMounted(() => {
   grid-template-columns: 1fr 400px;
   gap: 2rem;
   margin-bottom: 2rem;
+}
+
+/* 左列容器：图表 + 我的预测 */
+.left-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+/* ===== 图表容器样式 (Kalshi/Polymarket 风格) ===== */
+.chart-container {
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+}
+
+/* 顶部区域：图例 + 时间 Tabs */
+.chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.chart-legend-inline {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.chart-container .legend-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.chart-container .legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.chart-container .legend-item.home .legend-dot {
+  background: var(--color-yes);
+}
+
+.chart-container .legend-item.away .legend-dot {
+  background: var(--color-no);
+}
+
+.chart-container .team-name {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* 时间范围 Tabs */
+.time-range-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg-tertiary);
+  padding: 3px;
+  border-radius: var(--radius-md);
+}
+
+.time-tab {
+  padding: 0.35rem 0.7rem;
+  font-size: 0.7rem;
+  font-weight: 500;
+  background: transparent;
+  color: var(--text-tertiary);
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  letter-spacing: 0.02em;
+}
+
+.time-tab:hover {
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.time-tab.active {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* 图表区域 */
+.chart {
+  width: 100%;
+  height: 280px;
 }
 
 /* 连接状态指示器 */
@@ -2203,7 +2489,7 @@ onMounted(() => {
   font-size: 0.75rem;
   margin-bottom: 0.75rem;
   background: rgba(30, 41, 59, 0.6);
-  border: 1px solid #334155;
+  border: 1px solid var(--border-main);
 }
 
 .connection-status .status-dot {
@@ -2214,7 +2500,7 @@ onMounted(() => {
 }
 
 .connection-status.connected {
-  border-color: #22c55e;
+  border-color: var(--color-error);
 }
 .connection-status.connected .status-dot {
   background: #22c55e;
@@ -2227,26 +2513,26 @@ onMounted(() => {
 
 .connection-status.connecting,
 .connection-status.reconnecting {
-  border-color: #f59e0b;
+  border-color: var(--color-warning);
 }
 .connection-status.connecting .status-dot,
 .connection-status.reconnecting .status-dot {
-  background: #f59e0b;
+  background: var(--bg-card);
   animation: pulse-yellow 1s infinite;
 }
 .connection-status.connecting .status-text,
 .connection-status.reconnecting .status-text {
-  color: #f59e0b;
+  color: var(--color-warning);
 }
 
 .connection-status.disconnected {
-  border-color: #ef4444;
+  border-color: var(--color-error);
 }
 .connection-status.disconnected .status-dot {
   background: #ef4444;
 }
 .connection-status.disconnected .status-text {
-  color: #ef4444;
+  color: var(--color-error);
 }
 
 @keyframes pulse-green {
@@ -2260,19 +2546,20 @@ onMounted(() => {
 }
 
 .betting-panel {
-  background: linear-gradient(145deg, #000000, #000000);
-  border: 1px solid #1e293b;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   padding: 1.5rem;
+  box-shadow: var(--shadow-card);
 }
 
 .panel-title {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--text-primary);
   margin-bottom: 1.5rem;
   padding-bottom: 0.75rem;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--border-main);
 }
 
 .odds-display {
@@ -2287,20 +2574,20 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 0.75rem 1rem;
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
   transition: all 0.2s;
 }
 
 .odd-item:hover {
-  border-color: #f97316;
+  border-color: var(--color-brand);
   background-color: rgba(249, 115, 22, 0.1);
   cursor: pointer;
 }
 
 .odd-item.selected {
-  border-color: #f97316;
+  border-color: var(--color-brand);
   background-color: rgba(249, 115, 22, 0.2);
   box-shadow: 0 0 12px rgba(249, 115, 22, 0.3);
 }
@@ -2312,12 +2599,12 @@ onMounted(() => {
 }
 
 .odd-label {
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 0.9rem;
 }
 
 .odd-value {
-  color: #f97316;
+  color: var(--color-brand);
   font-size: 1.1rem;
   font-weight: 700;
   transition: color 0.3s;
@@ -2325,12 +2612,12 @@ onMounted(() => {
 
 /* 赔率变化动画 */
 .odd-item.odds-up .odd-value {
-  color: #10b981;
+  color: var(--color-success);
   animation: pulse-green 0.5s ease;
 }
 
 .odd-item.odds-down .odd-value {
-  color: #ef4444;
+  color: var(--color-error);
   animation: pulse-red 0.5s ease;
 }
 
@@ -2339,8 +2626,8 @@ onMounted(() => {
   margin-left: 4px;
 }
 
-.odd-item.odds-up .odds-indicator { color: #10b981; }
-.odd-item.odds-down .odds-indicator { color: #ef4444; }
+.odd-item.odds-up .odds-indicator { color: var(--color-success); }
+.odd-item.odds-down .odds-indicator { color: var(--color-error); }
 
 @keyframes pulse-green {
   0%, 100% { opacity: 1; }
@@ -2365,12 +2652,12 @@ onMounted(() => {
 }
 
 .balance-label {
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 0.9rem;
 }
 
 .balance-value {
-  color: #10b981;
+  color: var(--color-success);
   font-weight: 700;
   font-size: 1rem;
 }
@@ -2378,19 +2665,19 @@ onMounted(() => {
 .refresh-btn {
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--text-secondary);
   cursor: pointer;
   font-size: 1rem;
   padding: 0.25rem;
   transition: color 0.2s;
 }
 
-.refresh-btn:hover { color: #f97316; }
+.refresh-btn:hover { color: var(--color-brand); }
 .refresh-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* 金额警告 */
 .amount-warning {
-  color: #f59e0b;
+  color: var(--color-warning);
   font-size: 0.85rem;
   margin-top: 0.5rem;
 }
@@ -2446,7 +2733,7 @@ onMounted(() => {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 0.5rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.2s;
   font-size: 0.9rem;
@@ -2457,8 +2744,8 @@ onMounted(() => {
 }
 
 .type-tab.active {
-  background: linear-gradient(135deg, #f97316, #ea580c);
-  border-color: #f97316;
+  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-dark));
+  border-color: var(--color-brand);
   color: #fff;
 }
 
@@ -2474,7 +2761,7 @@ onMounted(() => {
 
 .limit-hint {
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-tertiary);
   margin-top: 0.5rem;
 }
 
@@ -2485,7 +2772,7 @@ onMounted(() => {
   background: rgba(249, 115, 22, 0.1);
   border-radius: 0.25rem;
   font-size: 0.9rem;
-  color: #f97316;
+  color: var(--color-brand);
 }
 
 /* 杠杆风险警告 */
@@ -2501,7 +2788,7 @@ onMounted(() => {
 
 /* 输入错误状态 */
 .bet-input.input-error {
-  border-color: #ef4444;
+  border-color: var(--color-error);
   background-color: rgba(239, 68, 68, 0.05);
 }
 
@@ -2512,7 +2799,7 @@ onMounted(() => {
 
 .input-label {
   display: block;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 0.9rem;
   margin-bottom: 0.5rem;
 }
@@ -2520,16 +2807,43 @@ onMounted(() => {
 .bet-input {
   width: 100%;
   padding: 0.75rem;
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-tertiary);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-size: 1rem;
+  transition: all 0.2s;
 }
 
 .bet-input:focus {
   outline: none;
-  border-color: #f97316;
+  border-color: var(--color-brand);
+  background-color: var(--bg-card);
+}
+
+.amount-shortcuts {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.amount-shortcut-btn {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-main);
+  border-radius: 6px;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  flex: 1;
+}
+
+.amount-shortcut-btn:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
 }
 
 .leverage-slider {
@@ -2539,6 +2853,7 @@ onMounted(() => {
   border-radius: 3px;
   outline: none;
   -webkit-appearance: none;
+  appearance: none;
 }
 
 .leverage-slider::-webkit-slider-thumb {
@@ -2546,7 +2861,7 @@ onMounted(() => {
   -webkit-appearance: none;
   width: 20px;
   height: 20px;
-  background: #f97316;
+  background: var(--color-brand);
   border-radius: 50%;
   cursor: pointer;
 }
@@ -2554,7 +2869,7 @@ onMounted(() => {
 .leverage-slider::-moz-range-thumb {
   width: 20px;
   height: 20px;
-  background: #f97316;
+  background: var(--color-brand);
   border-radius: 50%;
   cursor: pointer;
   border: none;
@@ -2564,7 +2879,7 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   margin-top: 0.5rem;
-  color: #64748b;
+  color: var(--text-tertiary);
   font-size: 0.8rem;
 }
 
@@ -2574,16 +2889,16 @@ onMounted(() => {
   align-items: center;
   padding: 1rem;
   background-color: rgba(249, 115, 22, 0.1);
-  border: 1px solid #f97316;
+  border: 1px solid var(--color-brand);
   border-radius: 0.5rem;
   margin-bottom: 1.5rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .profit-amount {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #f97316;
+  color: var(--color-brand);
 }
 
 .action-buttons {
@@ -2604,12 +2919,12 @@ onMounted(() => {
 }
 
 .btn-confirm {
-  background-color: #10b981;
+  background-color: var(--color-success);
   color: white;
 }
 
 .btn-confirm:hover {
-  background-color: #059669;
+  background-color: var(--color-warning);
   transform: translateY(-2px);
 }
 
@@ -2617,8 +2932,8 @@ onMounted(() => {
 
 /* 图表容器 */
 .chart-container {
-  background: linear-gradient(145deg, #0f172a, #000000);
-  border: 1px solid #1e293b;
+  background: var(--bg-app);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   padding: 1.5rem;
 }
@@ -2629,6 +2944,10 @@ onMounted(() => {
 }
 
 /* 球队详情 */
+.odds-analysis-section {
+  margin-bottom: 1.5rem;
+}
+
 .team-details-section {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2637,8 +2956,8 @@ onMounted(() => {
 }
 
 .team-detail-card {
-  background: linear-gradient(145deg, #0f172a, #000000);
-  border: 1px solid #1e293b;
+  background: var(--bg-app);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   padding: 1.5rem;
 }
@@ -2646,16 +2965,16 @@ onMounted(() => {
 .section-title {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--text-primary);
   margin-bottom: 1.5rem;
   padding-bottom: 0.75rem;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--border-main);
 }
 
 .subsection-title {
   font-size: 1.1rem;
   font-weight: 600;
-  color: #94a3b8;
+  color: var(--text-secondary);
   margin: 1.5rem 0 1rem;
 }
 
@@ -2670,18 +2989,18 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   padding: 0.75rem;
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
 }
 
 .info-label {
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 0.9rem;
 }
 
 .info-value {
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-weight: 600;
 }
 
@@ -2693,8 +3012,8 @@ onMounted(() => {
 }
 
 .player-card {
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
   padding: 0.75rem;
   text-align: center;
@@ -2703,7 +3022,7 @@ onMounted(() => {
 }
 
 .player-card:hover {
-  border-color: #f97316;
+  border-color: var(--color-brand);
   transform: translateY(-2px);
 }
 
@@ -2731,19 +3050,19 @@ onMounted(() => {
 .player-number {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #f97316;
+  color: var(--color-brand);
   margin-bottom: 0.25rem;
 }
 
 .player-name {
   font-size: 0.9rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
   margin-bottom: 0.25rem;
 }
 
 .player-position {
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-tertiary);
 }
 
 .stats-table {
@@ -2757,24 +3076,24 @@ onMounted(() => {
   grid-template-columns: 2fr 1fr 1fr 1fr;
   gap: 1rem;
   padding: 0.75rem;
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
   align-items: center;
 }
 
 .stats-header {
-  background-color: #000000;
+  background-color: var(--bg-card);
   font-weight: 600;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .stats-row span {
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .rating {
-  color: #f97316;
+  color: var(--color-brand);
   font-weight: 700;
 }
 
@@ -2788,8 +3107,8 @@ onMounted(() => {
 
 .history-matches,
 .future-matches {
-  background: linear-gradient(145deg, #0f172a, #000000);
-  border: 1px solid #1e293b;
+  background: var(--bg-app);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   padding: 1.5rem;
 }
@@ -2802,8 +3121,8 @@ onMounted(() => {
 
 .history-match-card,
 .future-match-card {
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
   padding: 1rem;
   transition: all 0.2s;
@@ -2811,13 +3130,13 @@ onMounted(() => {
 
 .history-match-card:hover,
 .future-match-card:hover {
-  border-color: #f97316;
+  border-color: var(--color-brand);
   transform: translateX(4px);
 }
 
 .match-date {
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--text-tertiary);
   margin-bottom: 0.5rem;
 }
 
@@ -2827,24 +3146,24 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 0.5rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-weight: 600;
 }
 
 .score-text {
-  color: #f97316;
+  color: var(--color-brand);
   font-size: 1.1rem;
   font-weight: 700;
 }
 
 .vs-text {
-  color: #64748b;
+  color: var(--text-tertiary);
   font-weight: 700;
 }
 
 .match-league-small {
   font-size: 0.8rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 /* 可折叠历史对阵 */
@@ -2857,13 +3176,13 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 1rem 1.5rem;
-  background: linear-gradient(145deg, #0f172a, #000000);
-  border: 1px solid #1e293b;
+  background: var(--bg-app);
+  border: 1px solid var(--border-main);
   border-radius: 0.75rem;
   cursor: pointer;
   font-size: 1.1rem;
   font-weight: 600;
-  color: #f1f5f9;
+  color: var(--text-primary);
   list-style: none;
 }
 
@@ -2872,13 +3191,13 @@ onMounted(() => {
 }
 
 .collapse-header:hover {
-  border-color: #f97316;
+  border-color: var(--color-brand);
   background: linear-gradient(145deg, #1e293b, #0f172a);
 }
 
 .collapse-icon {
   transition: transform 0.3s;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .matchup-section-collapse[open] .collapse-icon {
@@ -2906,7 +3225,7 @@ onMounted(() => {
 
 .limit-order-card {
   background: rgba(30, 41, 59, 0.7);
-  border: 1px solid #334155;
+  border: 1px solid var(--border-main);
   border-radius: 0.75rem;
   padding: 1rem;
   transition: all 0.2s ease;
@@ -2926,7 +3245,7 @@ onMounted(() => {
 
 .order-team {
   font-weight: 600;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .order-status.pending {
@@ -2962,7 +3281,7 @@ onMounted(() => {
 .target-odds .label,
 .current-odds .label {
   font-size: 0.7rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
   display: block;
   margin-bottom: 0.25rem;
 }
@@ -2976,23 +3295,23 @@ onMounted(() => {
 .current-odds .value {
   font-size: 1.25rem;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .odds-arrow {
   font-size: 1.5rem;
-  color: #64748b;
+  color: var(--text-tertiary);
 }
 
 .order-amount {
   display: flex;
   justify-content: space-between;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 0.875rem;
 }
 
 .order-amount strong {
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 .order-progress {
@@ -3010,7 +3329,7 @@ onMounted(() => {
 
 .progress-text {
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--text-tertiary);
   text-align: right;
 }
 
@@ -3020,12 +3339,12 @@ onMounted(() => {
   align-items: center;
   margin-top: 0.75rem;
   padding-top: 0.75rem;
-  border-top: 1px solid #334155;
+  border-top: 1px solid var(--border-main);
 }
 
 .order-time {
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--text-tertiary);
 }
 
 .btn-cancel-order {
@@ -3033,7 +3352,7 @@ onMounted(() => {
   background: rgba(239, 68, 68, 0.2);
   border: 1px solid #ef4444;
   border-radius: 6px;
-  color: #ef4444;
+  color: var(--color-error);
   font-size: 0.875rem;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -3050,8 +3369,8 @@ onMounted(() => {
 
 /* 我的预测 */
 .my-predictions-section {
-  background: linear-gradient(145deg, #0f172a, #000000);
-  border: 1px solid #1e293b;
+  background: var(--bg-app);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   padding: 1.5rem;
 }
@@ -3063,15 +3382,15 @@ onMounted(() => {
 }
 
 .prediction-card {
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
   padding: 1rem;
   transition: all 0.2s;
 }
 
 .prediction-card:hover {
-  border-color: #f97316;
+  border-color: var(--color-brand);
   transform: translateY(-2px);
 }
 
@@ -3081,12 +3400,12 @@ onMounted(() => {
   align-items: center;
   margin-bottom: 1rem;
   padding-bottom: 0.75rem;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--border-main);
 }
 
 .prediction-type {
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .prediction-status {
@@ -3097,17 +3416,17 @@ onMounted(() => {
 }
 
 .prediction-status.active {
-  background-color: #10b981;
+  background-color: var(--color-success);
   color: white;
 }
 
 .prediction-status.won {
-  background-color: #3b82f6;
+  background-color: var(--color-info);
   color: white;
 }
 
 .prediction-status.lost {
-  background-color: #ef4444;
+  background-color: var(--color-error);
   color: white;
 }
 
@@ -3121,32 +3440,32 @@ onMounted(() => {
 .detail-row {
   display: flex;
   justify-content: space-between;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 0.9rem;
 }
 
 .detail-row .value {
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-weight: 600;
 }
 
 .detail-row .profit {
-  color: #10b981;
+  color: var(--color-success);
 }
 
 .prediction-time {
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-tertiary);
 }
 
 /* 订单结果样式 */
 .prediction-card.order-win {
-  border-color: #10b981;
+  border-color: var(--color-success);
   background: linear-gradient(145deg, rgba(16, 185, 129, 0.1), #000000);
 }
 
 .prediction-card.order-lose {
-  border-color: #64748b;
+  border-color: var(--text-tertiary);
   opacity: 0.7;
 }
 
@@ -3159,16 +3478,16 @@ onMounted(() => {
 
 .prediction-result.win {
   background: rgba(16, 185, 129, 0.2);
-  color: #10b981;
+  color: var(--color-success);
 }
 
 .prediction-result.lose {
   background: rgba(100, 116, 139, 0.2);
-  color: #64748b;
+  color: var(--text-tertiary);
 }
 
 .detail-row .payout {
-  color: #10b981;
+  color: var(--color-success);
   font-size: 1rem;
 }
 
@@ -3183,7 +3502,7 @@ onMounted(() => {
 /* 领取收益按钮 */
 .btn-claim {
   padding: 0.5rem 1rem;
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: var(--color-success);
   border: none;
   border-radius: 0.5rem;
   color: #fff;
@@ -3207,7 +3526,7 @@ onMounted(() => {
 /* 取消订单按钮 */
 .btn-cancel {
   padding: 0.5rem 1rem;
-  background: linear-gradient(135deg, #ef4444, #dc2626);
+  background: var(--color-error);
   border: none;
   border-radius: 0.5rem;
   color: #fff;
@@ -3230,7 +3549,7 @@ onMounted(() => {
 
 .btn-cashout {
   padding: 0.4rem 0.8rem;
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: var(--color-success);
   color: white;
   border: none;
   border-radius: 6px;
@@ -3249,7 +3568,7 @@ onMounted(() => {
   padding: 0.5rem 1rem;
   background: rgba(16, 185, 129, 0.2);
   border-radius: 0.5rem;
-  color: #10b981;
+  color: var(--color-success);
   font-size: 0.85rem;
   font-weight: 600;
 }
@@ -3257,7 +3576,7 @@ onMounted(() => {
 .no-predictions {
   text-align: center;
   padding: 3rem;
-  color: #64748b;
+  color: var(--text-tertiary);
 }
 
 .no-predictions p {
@@ -3281,7 +3600,7 @@ onMounted(() => {
   align-items: center;
   gap: 1rem;
   margin-bottom: 0.5rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-weight: 600;
 }
 
@@ -3291,7 +3610,7 @@ onMounted(() => {
   align-items: center;
   gap: 1rem;
   margin-bottom: 0.5rem;
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-weight: 600;
 }
 
@@ -3322,7 +3641,7 @@ onMounted(() => {
 
 .player-modal {
   background: linear-gradient(145deg, #000000, #000000);
-  border: 1px solid #334155;
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   width: 500px;
   max-width: 90%;
@@ -3349,7 +3668,7 @@ onMounted(() => {
   right: 1rem;
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 2rem;
   cursor: pointer;
   transition: all 0.2s;
@@ -3363,7 +3682,7 @@ onMounted(() => {
 
 .modal-close-btn:hover {
   background-color: rgba(239, 68, 68, 0.2);
-  color: #ef4444;
+  color: var(--color-error);
 }
 
 .player-modal-content {
@@ -3394,14 +3713,14 @@ onMounted(() => {
 .player-modal-name {
   font-size: 1.75rem;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
   margin-bottom: 0.5rem;
   text-align: center;
 }
 
 .player-modal-team {
   font-size: 1.1rem;
-  color: #f97316;
+  color: var(--color-brand);
   margin-bottom: 2rem;
   text-align: center;
 }
@@ -3414,8 +3733,8 @@ onMounted(() => {
 }
 
 .detail-item {
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
   padding: 1rem;
   display: flex;
@@ -3425,26 +3744,26 @@ onMounted(() => {
 }
 
 .detail-item:hover {
-  border-color: #f97316;
+  border-color: var(--color-brand);
   transform: translateY(-2px);
 }
 
 .detail-label {
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 0.85rem;
   font-weight: 500;
 }
 
 .detail-value {
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-size: 1.1rem;
   font-weight: 700;
 }
 
 /* 比赛详情模态框样式 */
 .match-modal {
-  background: linear-gradient(145deg, #0f172a, #000000);
-  border: 1px solid #334155;
+  background: var(--bg-app);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   width: 800px;
   max-width: 95%;
@@ -3459,14 +3778,14 @@ onMounted(() => {
 
 .match-modal-header {
   padding: 1.5rem 2rem;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--border-main);
   background-color: rgba(0, 0, 0, 0.3);
 }
 
 .match-modal-title {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #f1f5f9;
+  color: var(--text-primary);
   margin-bottom: 0.5rem;
 }
 
@@ -3474,7 +3793,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 1rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 1rem;
 }
 
@@ -3485,12 +3804,12 @@ onMounted(() => {
 }
 
 .match-wl.win {
-  color: #10b981;
+  color: var(--color-success);
   background-color: rgba(16, 185, 129, 0.1);
 }
 
 .match-wl.loss {
-  color: #ef4444;
+  color: var(--color-error);
   background-color: rgba(239, 68, 68, 0.1);
 }
 
@@ -3506,18 +3825,18 @@ onMounted(() => {
 }
 
 .stat-group {
-  background-color: #000000;
-  border: 1px solid #334155;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-main);
   border-radius: 0.5rem;
   padding: 1rem;
 }
 
 .stat-group-title {
   font-size: 1.1rem;
-  color: #f97316;
+  color: var(--color-brand);
   margin-bottom: 1rem;
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid #1e293b;
+  border-bottom: 1px solid var(--border-main);
 }
 
 .stat-item {
@@ -3528,16 +3847,16 @@ onMounted(() => {
 }
 
 .stat-item .label {
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .stat-item .value {
-  color: #e2e8f0;
+  color: var(--text-primary);
   font-weight: 600;
 }
 
 .stat-item .value.highlight {
-  color: #f97316;
+  color: var(--color-brand);
   font-size: 1.1rem;
 }
 
@@ -3577,8 +3896,8 @@ onMounted(() => {
 }
 
 .progress-step.done .step-icon {
-  background: #10b981;
-  border-color: #10b981;
+  background: var(--color-success);
+  border-color: var(--color-success);
 }
 
 .step-icon {
@@ -3586,25 +3905,25 @@ onMounted(() => {
   height: 32px;
   border-radius: 50%;
   background: #1e293b;
-  border: 2px solid #f97316;
+  border: 2px solid var(--color-brand);
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
   font-size: 0.9rem;
-  color: #f97316;
+  color: var(--color-brand);
   transition: all 0.3s;
 }
 
 .progress-step.active .step-icon {
-  background: #f97316;
+  background: var(--color-brand);
   color: #fff;
   animation: pulse-step 1s infinite;
 }
 
 .step-text {
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 @keyframes pulse-step {
@@ -3631,30 +3950,44 @@ onMounted(() => {
 
 .odd-item.disabled-finished:hover {
   transform: none;
-  border-color: #1e293b;
+  border-color: var(--color-success);
 }
 
 /* =============== 赛后结果面板 =============== */
 .betting-panel.is-finished {
-  background: linear-gradient(145deg, #0f172a, #1e293b);
+  background: transparent;
+  border: none;
+  padding: 0;
 }
 
 .match-result-panel {
   text-align: center;
+  background: linear-gradient(145deg, rgba(30, 41, 59, 0.4), rgba(15, 23, 42, 0.6));
+  border: 1px solid var(--border-main);
+  border-radius: 1rem;
+  padding: 2rem;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(10px);
 }
 
 .result-header {
-  margin-bottom: 1.5rem;
+  margin-bottom: 2rem;
+  position: relative;
 }
 
 .result-badge {
-  display: inline-block;
-  padding: 0.5rem 1.5rem;
-  background: linear-gradient(135deg, #f97316, #ea580c);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 2rem;
+  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-dark));
   border-radius: 2rem;
   color: #fff;
   font-weight: 700;
   font-size: 1.1rem;
+  box-shadow: 0 4px 15px rgba(232, 165, 102, 0.3);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 /* 最终比分 */
@@ -3662,135 +3995,186 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 1rem;
-  margin-bottom: 1rem;
+  gap: 2rem;
+  margin-bottom: 2rem;
 }
 
 .team-score {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
-  padding: 1rem;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 0.5rem;
-  min-width: 100px;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 1rem;
+  min-width: 140px;
+  transition: all 0.3s ease;
 }
 
 .team-score.winner {
-  background: rgba(16, 185, 129, 0.15);
-  border: 1px solid #10b981;
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.05), rgba(34, 197, 94, 0.15));
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  box-shadow: 0 0 20px rgba(34, 197, 94, 0.1);
+  transform: scale(1.05);
 }
 
 .team-score .team-name {
-  font-size: 0.9rem;
-  color: #94a3b8;
+  font-size: 1rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.team-score.winner .team-name {
+  color: #fff;
 }
 
 .team-score .score {
-  font-size: 2.5rem;
-  font-weight: 700;
-  color: #f1f5f9;
+  font-size: 3.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-primary);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  font-variant-numeric: tabular-nums;
 }
 
 .team-score.winner .score {
-  color: #10b981;
+  color: var(--color-success);
+  text-shadow: 0 0 15px rgba(34, 197, 94, 0.4);
 }
 
 .score-divider {
-  font-size: 2rem;
-  font-weight: 700;
-  color: #64748b;
+  font-size: 3rem;
+  font-weight: 300;
+  color: var(--text-tertiary);
+  opacity: 0.5;
+  margin-top: -1rem;
 }
 
 /* 获胜方显示 */
 .winner-display {
-  margin-bottom: 1.5rem;
+  margin-bottom: 2.5rem;
+  min-height: 2rem;
 }
 
 .winner-text {
-  font-size: 1.2rem;
-  color: #10b981;
-  font-weight: 600;
+  font-size: 1.35rem;
+  background: linear-gradient(90deg, #4ade80, #22c55e);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  filter: drop-shadow(0 0 5px rgba(34, 197, 94, 0.3));
 }
 
 /* 最终赔率 */
 .final-odds {
   display: flex;
   justify-content: center;
-  gap: 2rem;
-  margin-bottom: 1.5rem;
+  gap: 1.5rem;
+  margin-bottom: 2rem;
 }
 
 .final-odds .odds-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.75rem 1.5rem;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 0.5rem;
+  gap: 0.5rem;
+  padding: 1rem 2rem;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--border-light);
+  border-radius: 0.75rem;
+  min-width: 120px;
 }
 
 .final-odds .odds-item.odds-winner {
-  background: rgba(249, 115, 22, 0.15);
-  border: 1px solid #f97316;
+  background: linear-gradient(135deg, rgba(232, 165, 102, 0.1), rgba(232, 165, 102, 0.05));
+  border: 1px solid var(--color-brand);
+  box-shadow: 0 0 10px rgba(232, 165, 102, 0.1);
 }
 
 .final-odds .odds-label {
-  font-size: 0.85rem;
-  color: #94a3b8;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
 }
 
 .final-odds .odds-value {
-  font-size: 1.3rem;
+  font-size: 1.5rem;
   font-weight: 700;
-  color: #f97316;
+  color: var(--color-brand);
 }
 
 /* 订单摘要 */
 .orders-summary {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 0.75rem;
-  padding: 1rem;
-  margin-bottom: 1rem;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border-light);
+  border-radius: 1rem;
+  padding: 1.5rem;
+  margin-bottom: 1.5rem;
 }
 
 .orders-summary h4 {
-  margin: 0 0 1rem;
-  color: #f1f5f9;
-  font-size: 1rem;
+  margin: 0 0 1.25rem;
+  color: var(--text-primary);
+  font-size: 1.1rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.orders-summary h4::before {
+  content: '';
+  display: block;
+  width: 4px;
+  height: 16px;
+  background: var(--color-brand);
+  border-radius: 2px;
 }
 
 .summary-stats {
   display: flex;
   justify-content: space-around;
-  gap: 1rem;
+  gap: 2rem;
 }
 
 .summary-stats .stat-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.5rem;
 }
 
 .summary-stats .stat-label {
-  font-size: 0.8rem;
-  color: #94a3b8;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .summary-stats .stat-value {
-  font-size: 1rem;
+  font-size: 1.2rem;
   font-weight: 700;
-  color: #e2e8f0;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .summary-stats .stat-value.win {
-  color: #10b981;
+  color: var(--color-success);
 }
 
 .summary-stats .stat-value.payout {
-  color: #f97316;
+  color: var(--color-brand);
+  text-shadow: 0 0 10px rgba(232, 165, 102, 0.3);
+}
+
+.match-result-panel .balance-display {
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid var(--border-light);
+  margin-bottom: 0;
 }
 </style>

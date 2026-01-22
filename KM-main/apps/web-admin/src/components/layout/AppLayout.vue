@@ -3,7 +3,7 @@
     <el-aside :width="sidebarCollapsed ? '64px' : '220px'" class="sidebar">
       <div class="logo">
         <img src="@/assets/logo.svg" alt="Logo" class="logo-img" />
-        <span v-if="!sidebarCollapsed" class="logo-text">KMarket Admin</span>
+        <span v-if="!sidebarCollapsed" class="logo-text">{{ $t('layout.title') }}</span>
       </div>
       <el-menu
         :default-active="activeMenu"
@@ -14,7 +14,7 @@
         <template v-for="route in menuRoutes" :key="route.path">
           <el-menu-item :index="route.path">
             <el-icon><component :is="route.meta?.icon" /></el-icon>
-            <template #title>{{ route.meta?.title }}</template>
+            <template #title>{{ $t(route.meta?.title as string) }}</template>
           </el-menu-item>
         </template>
       </el-menu>
@@ -28,9 +28,9 @@
             <Expand v-else />
           </el-icon>
           <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: '/' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: '/' }">{{ $t('layout.home') }}</el-breadcrumb-item>
             <el-breadcrumb-item v-if="currentRoute?.meta?.title">
-              {{ currentRoute.meta.title }}
+              {{ $t(currentRoute.meta.title as string) }}
             </el-breadcrumb-item>
           </el-breadcrumb>
         </div>
@@ -43,7 +43,7 @@
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+                <el-dropdown-item command="logout">{{ $t('layout.logout') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>

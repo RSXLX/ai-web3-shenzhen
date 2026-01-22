@@ -1,6 +1,17 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
+// Map market status to gameStatusId
+// 1 = Pre-game (赛前), 2 = Live (赛中), 3 = Finished (赛后)
+function getGameStatusId(status: string | undefined): number {
+    if (!status) return 1;
+    const s = status.toLowerCase();
+    if (s === 'pending') return 1;       // Pre-game
+    if (s === 'active') return 2;         // Live
+    if (s === 'closed' || s === 'settled' || s === 'cancelled') return 3; // Finished
+    return 1; // Default to pre-game for unknown statuses
+}
+
 // 获取赛程 - 从本地后端 markets 表获取
 async function fetchGames() {
     try {
@@ -16,7 +27,7 @@ async function fetchGames() {
         if (result.success && result.data) {
             const games = result.data.map((m: any) => ({
                 gameId: m.market_id || m.id,
-                gameStatusId: m.status === 'active' ? 2 : m.status === 'pending' ? 1 : 3,
+                gameStatusId: getGameStatusId(m.status),
                 homeTeam: {
                     teamId: m.home_code || null,
                     teamName: m.home_name || m.option_a || 'Home',

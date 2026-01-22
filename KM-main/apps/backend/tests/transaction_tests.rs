@@ -1,4 +1,4 @@
-use kmarket_backend::repository::order_repo::{OrderRepository, CreateOrderRequest};
+﻿use kmarket_backend::repository::order_repo::{OrderRepository, CreateOrderRequest};
 use kmarket_backend::repository::user_repo::{UserRepository, CreateUserRequest};
 use kmarket_backend::repository::market_repo::{MarketRepository, CreateMarketRequest};
 #[path = "common/helpers.rs"]
@@ -28,6 +28,12 @@ async fn test_create_order_with_audit_tx() {
         amount: 1.0,
         odds: 2.0,
         option: 0,
+        signature: String::new(),
+        fixture_id: None,
+        leverage: None,
+        margin: None,
+        take_profit_odds: None,
+        stop_loss_odds: None,
     }).await.unwrap();
 
     let audit_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM order_audits WHERE order_id = $1")

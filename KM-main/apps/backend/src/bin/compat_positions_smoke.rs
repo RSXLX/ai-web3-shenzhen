@@ -1,4 +1,4 @@
-use actix_web::{web};
+﻿use actix_web::{web};
 use sqlx::Row;
 use kmarket_backend::{state::AppState, routes::compat::{get_frontend_positions_by_wallet, PositionsByWalletQuery}};
 use actix_web::body::to_bytes;
@@ -51,6 +51,8 @@ async fn main() {
             signature: String::new(),
             leverage: None,
             margin: None,
+            take_profit_odds: None,
+            stop_loss_odds: None,
         };
         let _order = ord_repo.create(req).await.expect("create order");
     }

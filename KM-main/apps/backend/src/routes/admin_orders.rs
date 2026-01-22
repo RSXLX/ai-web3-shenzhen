@@ -223,9 +223,13 @@ pub async fn settle_order(req: HttpRequest, state: web::Data<AppState>, path: we
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
     let winning: Option<i16> = market_row.and_then(|r| r.try_get::<Option<i16>, _>("winning_option").ok()).flatten();
-    let is_win = winning.map(|w| w == option).unwrap_or(false);
-    let close_price = if is_win { amount * odds } else { 0.0 };
-    let close_pnl = close_price - amount;
+    // winning_option: 0 = 主队赢, 1 = 客队赢
+    // order.option: 1 = 主队, 2 = 客队
+    // 映射转换: winning_option=0 对应 option=1, winning_option=1 对应 option=2
+    let is_draw = winning.map(|w| !(w == 0 || w == 1)).unwrap_or(false);
+    let is_win = !is_draw && winning.map(|w| (w == 0 && option == 1) || (w == 1 && option == 2)).unwrap_or(false);
+    let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
+    let close_pnl = if is_draw { 0.0 } else { close_price - amount };
 
     // update order
     let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
@@ -244,6 +248,17 @@ pub async fn settle_order(req: HttpRequest, state: web::Data<AppState>, path: we
         .execute(&mut *tx)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 返还结算金额到用户余额
+    if close_price > 0.0 {
+        let refund_wei = format!("{:.0}", close_price * 1e18);
+        let _ = sqlx::query("UPDATE users SET kmark_balance = COALESCE(kmark_balance, 0) + $1::NUMERIC WHERE id = $2")
+            .bind(&refund_wei)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    }
 
     // audit
     let _ = sqlx::query("INSERT INTO audit_logs (actor_id, action, resource, resource_id, payload_json) VALUES ($1, $2, $3, $4, $5)")

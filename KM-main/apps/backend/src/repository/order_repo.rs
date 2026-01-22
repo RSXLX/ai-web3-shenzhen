@@ -17,13 +17,14 @@ impl OrderRepository {
         }
         let rec = sqlx::query_as::<_, Order>(
             r#"
-            INSERT INTO orders (order_id, user_id, market_id, fixture_id, amount, odds, option, signature, status, leverage, margin)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'placed', $9, $10)
+            INSERT INTO orders (order_id, user_id, market_id, fixture_id, amount, odds, option, signature, status, leverage, margin, take_profit_odds, stop_loss_odds, tp_sl_status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'placed', $9, $10, $11, $12, 'none')
             RETURNING id, order_id, user_id, market_id, fixture_id, amount::TEXT as amount, odds::TEXT as odds,
                       option, status, version, created_at, updated_at, signature, onchain_status,
                       order_type, limit_odds::TEXT as limit_odds, close_price::TEXT as close_price,
                       close_pnl::TEXT as close_pnl, closed_at, leverage, margin::TEXT as margin,
-                      liquidation_price::TEXT as liquidation_price, liquidated_at, liquidation_reason
+                      liquidation_price::TEXT as liquidation_price, liquidated_at, liquidation_reason,
+                      take_profit_odds::TEXT as take_profit_odds, stop_loss_odds::TEXT as stop_loss_odds, tp_sl_status
             "#
         )
         .bind(req.order_id)
@@ -36,6 +37,8 @@ impl OrderRepository {
         .bind(&req.signature)
         .bind(req.leverage)
         .bind(req.margin)
+        .bind(req.take_profit_odds)
+        .bind(req.stop_loss_odds)
         .fetch_one(&self.db_pool)
         .await
         .map_err(translate_sqlx_error)?;
@@ -52,13 +55,14 @@ impl OrderRepository {
 
         let order = sqlx::query_as::<_, Order>(
             r#"
-            INSERT INTO orders (order_id, user_id, market_id, fixture_id, amount, odds, option, signature, status, leverage, margin)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'placed', $9, $10)
+            INSERT INTO orders (order_id, user_id, market_id, fixture_id, amount, odds, option, signature, status, leverage, margin, take_profit_odds, stop_loss_odds, tp_sl_status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'placed', $9, $10, $11, $12, 'none')
             RETURNING id, order_id, user_id, market_id, fixture_id, amount::TEXT as amount, odds::TEXT as odds,
                       option, status, version, created_at, updated_at, signature, onchain_status,
                       order_type, limit_odds::TEXT as limit_odds, close_price::TEXT as close_price,
                       close_pnl::TEXT as close_pnl, closed_at, leverage, margin::TEXT as margin,
-                      liquidation_price::TEXT as liquidation_price, liquidated_at, liquidation_reason
+                      liquidation_price::TEXT as liquidation_price, liquidated_at, liquidation_reason,
+                      take_profit_odds::TEXT as take_profit_odds, stop_loss_odds::TEXT as stop_loss_odds, tp_sl_status
             "#
         )
         .bind(req.order_id)
@@ -71,6 +75,8 @@ impl OrderRepository {
         .bind(&req.signature)
         .bind(req.leverage)
         .bind(req.margin)
+        .bind(req.take_profit_odds)
+        .bind(req.stop_loss_odds)
         .fetch_one(&mut *tx)
         .await
         .map_err(translate_sqlx_error)?;
@@ -102,13 +108,14 @@ impl OrderRepository {
 
         let order = sqlx::query_as::<_, Order>(
             r#"
-            INSERT INTO orders (order_id, user_id, market_id, fixture_id, amount, odds, option, signature, status, leverage, margin)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'placed', $9, $10)
+            INSERT INTO orders (order_id, user_id, market_id, fixture_id, amount, odds, option, signature, status, leverage, margin, take_profit_odds, stop_loss_odds, tp_sl_status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'placed', $9, $10, $11, $12, 'none')
             RETURNING id, order_id, user_id, market_id, fixture_id, amount::TEXT as amount, odds::TEXT as odds,
                       option, status, version, created_at, updated_at, signature, onchain_status,
                       order_type, limit_odds::TEXT as limit_odds, close_price::TEXT as close_price,
                       close_pnl::TEXT as close_pnl, closed_at, leverage, margin::TEXT as margin,
-                      liquidation_price::TEXT as liquidation_price, liquidated_at, liquidation_reason
+                      liquidation_price::TEXT as liquidation_price, liquidated_at, liquidation_reason,
+                      take_profit_odds::TEXT as take_profit_odds, stop_loss_odds::TEXT as stop_loss_odds, tp_sl_status
             "#
         )
         .bind(req.order_id)
@@ -121,6 +128,8 @@ impl OrderRepository {
         .bind(&req.signature)
         .bind(req.leverage)
         .bind(req.margin)
+        .bind(req.take_profit_odds)
+        .bind(req.stop_loss_odds)
         .fetch_one(&mut *tx)
         .await
         .map_err(|e| {
@@ -607,6 +616,8 @@ pub struct CreateOrderRequest {
     pub signature: String,
     pub leverage: Option<i16>,    // 杠杆倍数 (1-10)
     pub margin: Option<f64>,      // 保证金（用户实际投入）
+    pub take_profit_odds: Option<f64>,  // 止盈目标赔率
+    pub stop_loss_odds: Option<f64>,    // 止损目标赔率
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

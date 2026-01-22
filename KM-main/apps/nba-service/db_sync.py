@@ -203,6 +203,64 @@ class OddsDatabase:
             logger.error(f"❌ Database connection test failed: {e}")
             return False
     
+    def save_polymarket_odds(self, match_id: str, 
+                            home_price: float, away_price: float,
+                            event_title: str,
+                            market_question: str) -> bool:
+        """
+        保存 Polymarket 赔率 (预测市场价格)
+        
+        Args:
+            match_id: 关联的比赛ID (可以是 Polymarket ID 或 内部 match_id)
+            home_price: 主队/OptionA 价格 (0-1)
+            away_price: 客队/OptionB 价格 (0-1)
+            event_title: 事件标题
+            market_question: 市场问题
+            
+        Returns:
+            Success bool
+        """
+        cursor = self.conn.cursor()
+        try:
+            # 价格转赔率 (Decimal Odds)
+            # 防止除以零
+            home_odds = round(1.0 / home_price, 2) if home_price > 0.001 else 0
+            away_odds = round(1.0 / away_price, 2) if away_price > 0.001 else 0
+            
+            cursor.execute(
+                """
+                INSERT INTO public.odds_ticks 
+                (match_id, ts, 
+                 home_odds, away_odds, draw_odds,
+                 source,
+                 meta)
+                VALUES 
+                (%s, NOW(),
+                 %s, %s, NULL,
+                 'polymarket',
+                 %s)
+                """,
+                (
+                    match_id,
+                    home_odds, away_odds,
+                    psycopg2.extras.Json({
+                        'home_price': home_price,
+                        'away_price': away_price,
+                        'event_title': event_title,
+                        'market_question': market_question,
+                        'type': 'prediction_market'
+                    })
+                )
+            )
+            self.conn.commit()
+            return True
+        except Exception as e:
+            self.conn.rollback()
+            logger.error(f"❌ Failed to save Polymarket odds: {e}")
+            return False
+        finally:
+            cursor.close()
+
     def close(self):
         """关闭连接"""
         if self.conn:

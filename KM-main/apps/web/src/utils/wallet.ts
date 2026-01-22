@@ -166,3 +166,145 @@ export async function isSupportedChain(): Promise<boolean> {
   const chainId = await getChainId();
   return chainId === 56 || chainId === 97;
 }
+
+// ============ KMARK Token 授权相关 ============
+
+// ERC20 标准 ABI（精简版）
+const ERC20_ABI = [
+  'function allowance(address owner, address spender) view returns (uint256)',
+  'function approve(address spender, uint256 amount) returns (bool)',
+  'function balanceOf(address account) view returns (uint256)',
+  'function decimals() view returns (uint8)',
+];
+
+/**
+ * 获取 KMARK Token 合约地址（从环境变量或配置）
+ */
+export function getKmarkTokenAddress(): string {
+  // 可通过环境变量配置，默认使用测试网地址
+  return import.meta.env.VITE_TOKEN_ADDRESS || '0x0000000000000000000000000000000000000000';
+}
+
+/**
+ * 获取平台合约地址（用于授权）
+ */
+export function getPlatformAddress(): string {
+  // 可通过环境变量配置
+  return import.meta.env.VITE_PLATFORM_ADDRESS || import.meta.env.VITE_TOKEN_ADDRESS || '0x0000000000000000000000000000000000000000';
+}
+
+/**
+ * 检查 KMARK 授权额度
+ * @param ownerAddress 用户地址
+ * @param spenderAddress 被授权地址（平台合约）
+ * @returns 授权额度（KMARK，非 Wei）
+ */
+export async function checkKmarkAllowance(
+  ownerAddress: string, 
+  spenderAddress?: string
+): Promise<{ allowance: string; allowanceWei: string; isApproved: boolean }> {
+  if (!isMetaMaskInstalled()) {
+    throw new Error('请安装 MetaMask 钱包插件');
+  }
+
+  const provider = new ethers.providers.Web3Provider(window.ethereum);
+  const tokenAddress = getKmarkTokenAddress();
+  const spender = spenderAddress || getPlatformAddress();
+  
+  const tokenContract = new ethers.Contract(tokenAddress, ERC20_ABI, provider);
+  
+  try {
+    const allowanceWei = await tokenContract.allowance(ownerAddress, spender);
+    const decimals = await tokenContract.decimals().catch(() => 18);
+    const allowance = ethers.utils.formatUnits(allowanceWei, decimals);
+    
+    // 认为授权额度大于 1000 KMARK 即为已授权
+    const isApproved = parseFloat(allowance) > 1000;
+    
+    return {
+      allowance,
+      allowanceWei: allowanceWei.toString(),
+      isApproved
+    };
+  } catch (error: any) {
+    console.error('检查授权额度失败:', error);
+    throw new Error(`检查授权额度失败: ${error.message}`);
+  }
+}
+
+/**
+ * 授权 KMARK 给平台合约
+ * @param spenderAddress 被授权地址（平台合约）
+ * @param amount 授权金额（KMARK），默认无限授权
+ * @param walletProvider Web3Modal 提供的 provider（可选，推荐传入以确保使用正确的钱包）
+ * @returns 交易哈希
+ */
+export async function approveKmark(
+  spenderAddress?: string,
+  amount?: string,
+  walletProvider?: any
+): Promise<{ txHash: string; status: 'pending' | 'confirmed' | 'failed' }> {
+  // 优先使用传入的 provider，否则回退到 window.ethereum
+  let provider: ethers.providers.Web3Provider;
+  
+  if (walletProvider) {
+    provider = new ethers.providers.Web3Provider(walletProvider);
+  } else if (isMetaMaskInstalled()) {
+    provider = new ethers.providers.Web3Provider(window.ethereum);
+  } else {
+    throw new Error('请连接钱包');
+  }
+
+  const signer = provider.getSigner();
+  const tokenAddress = getKmarkTokenAddress();
+  const spender = spenderAddress || getPlatformAddress();
+  
+  const tokenContract = new ethers.Contract(tokenAddress, ERC20_ABI, signer);
+  
+  try {
+    // 默认授权最大值（无限授权）
+    const approveAmount = amount 
+      ? ethers.utils.parseUnits(amount, 18)
+      : ethers.constants.MaxUint256;
+    
+    console.log(`[approveKmark] Approving ${approveAmount.toString()} to ${spender}`);
+    
+    const tx = await tokenContract.approve(spender, approveAmount);
+    console.log(`[approveKmark] Transaction sent: ${tx.hash}`);
+    
+    // 等待交易确认
+    const receipt = await tx.wait();
+    
+    return {
+      txHash: tx.hash,
+      status: receipt.status === 1 ? 'confirmed' : 'failed'
+    };
+  } catch (error: any) {
+    console.error('授权失败:', error);
+    // 用户拒绝交易
+    if (error.code === 4001 || error.code === 'ACTION_REJECTED') {
+      throw new Error('用户取消了授权');
+    }
+    throw new Error(`授权失败: ${error.message}`);
+  }
+}
+
+/**
+ * 快速检查是否需要授权
+ * @param ownerAddress 用户地址
+ * @param requiredAmount 需要的金额（KMARK）
+ * @returns 是否需要授权
+ */
+export async function needsApproval(
+  ownerAddress: string,
+  requiredAmount: number
+): Promise<boolean> {
+  try {
+    const { allowance } = await checkKmarkAllowance(ownerAddress);
+    return parseFloat(allowance) < requiredAmount;
+  } catch {
+    // 出错时假设需要授权
+    return true;
+  }
+}
+

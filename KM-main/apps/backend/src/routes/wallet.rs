@@ -66,3 +66,57 @@ pub async fn kmark_balance(_state: web::Data<AppState>, _req: HttpRequest, path:
         "chainId": chain_id
     }))))
 }
+
+/// 查询用户对指定地址的 KMARK 授权额度
+/// GET /wallets/{address}/allowance?spender={address}
+#[derive(serde::Deserialize)]
+pub struct AllowanceQuery {
+    pub spender: String,
+}
+
+pub async fn kmark_allowance(
+    _state: web::Data<AppState>,
+    path: web::Path<String>,
+    query: web::Query<AllowanceQuery>,
+) -> Result<HttpResponse> {
+    let owner_str = path.into_inner();
+    let spender_str = &query.spender;
+    
+    tracing::info!(target: "kmarket_backend", "[kmark_allowance] owner={}, spender={}", owner_str, spender_str);
+
+    let owner = parse_evm_address(&owner_str).ok_or_else(|| {
+        actix_web::error::ErrorBadRequest("invalid owner address")
+    })?;
+    
+    let spender = parse_evm_address(spender_str).ok_or_else(|| {
+        actix_web::error::ErrorBadRequest("invalid spender address")
+    })?;
+
+    let token_addr = env_config::require_token_address().map_err(|e| {
+        actix_web::error::ErrorInternalServerError(format!("missing token address: {}", e))
+    })?;
+
+    let cfg = EthConfig::from_env_for(&token_addr).map_err(|e| {
+        actix_web::error::ErrorInternalServerError(e)
+    })?;
+
+    let svc = KmarkTokenService::new(cfg).await.map_err(|e| {
+        actix_web::error::ErrorInternalServerError(e)
+    })?;
+
+    let allowance_wei = svc.allowance(owner, spender).await.map_err(|e| {
+        tracing::error!(target: "kmarket_backend", "[kmark_allowance] failed: {}", e);
+        actix_web::error::ErrorInternalServerError(e)
+    })?;
+
+    let decimals = svc.token_decimals().await.unwrap_or(18u8);
+    let denom = U256::exp10(decimals as usize);
+    let allowance_amount = allowance_wei / denom;
+
+    Ok(HttpResponse::Ok().json(ApiResponse::success(serde_json::json!({
+        "allowance": allowance_wei.to_string(),
+        "allowance_kmark": allowance_amount.to_string(),
+        "owner": owner_str,
+        "spender": spender_str
+    }))))
+}

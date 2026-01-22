@@ -1,24 +1,24 @@
 <template>
   <div class="user-list">
     <div class="page-header">
-      <h2>用户管理</h2>
+      <h2>{{ $t('users.title') }}</h2>
     </div>
 
     <!-- 搜索栏 -->
     <el-card class="search-card">
       <el-form :inline="true" :model="searchForm">
-        <el-form-item label="搜索">
-          <el-input v-model="searchForm.search" placeholder="用户ID/地址 (回车搜索)" clearable @keyup.enter="handleSearch" />
+        <el-form-item :label="$t('users.search.label')">
+          <el-input v-model="searchForm.search" :placeholder="$t('users.search.placeholder')" clearable @keyup.enter="handleSearch" />
         </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="searchForm.status" placeholder="全部状态" clearable>
-            <el-option label="正常" value="active" />
-            <el-option label="禁用" value="disabled" />
+        <el-form-item :label="$t('users.search.status')">
+          <el-select v-model="searchForm.status" :placeholder="$t('users.search.all_status')" clearable>
+            <el-option :label="$t('users.search.active')" value="active" />
+            <el-option :label="$t('users.search.disabled')" value="disabled" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="handleSearch">搜索</el-button>
-          <el-button @click="handleReset">重置</el-button>
+          <el-button type="primary" @click="handleSearch">{{ $t('users.search.submit') }}</el-button>
+          <el-button @click="handleReset">{{ $t('users.search.reset') }}</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -26,14 +26,14 @@
     <!-- 批量操作栏 -->
     <el-card v-if="selectedUsers.length > 0" class="batch-card">
       <div class="batch-actions">
-        <span class="selected-count">已选择 {{ selectedUsers.length }} 个用户</span>
+        <span class="selected-count">{{ $t('users.batch.selected', { count: selectedUsers.length }) }}</span>
         <el-button type="danger" size="small" @click="handleBatchDisable" :loading="batchLoading">
-          批量禁用
+          {{ $t('users.batch.disable') }}
         </el-button>
         <el-button type="success" size="small" @click="handleBatchEnable" :loading="batchLoading">
-          批量启用
+          {{ $t('users.batch.enable') }}
         </el-button>
-        <el-button size="small" @click="clearSelection">取消选择</el-button>
+        <el-button size="small" @click="clearSelection">{{ $t('users.batch.cancel') }}</el-button>
       </div>
     </el-card>
 
@@ -42,7 +42,7 @@
       <div class="toolbar">
         <el-button type="primary" plain @click="handleExport" :loading="exportLoading">
           <el-icon><Download /></el-icon>
-          导出 CSV
+          {{ $t('users.batch.export_csv') }}
         </el-button>
       </div>
     </el-card>
@@ -58,43 +58,43 @@
       >
         <el-table-column type="selection" width="55" />
         <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="address" label="钱包地址" min-width="200">
+        <el-table-column prop="address" :label="$t('users.table.address')" min-width="200">
           <template #default="{ row }">
             <span class="address">{{ formatAddress(row.address) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="balance" label="余额" width="120">
+        <el-table-column prop="balance" :label="$t('users.table.balance')" width="120">
           <template #default="{ row }">
             {{ Number(row.balance || 0).toFixed(2) }}
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
+        <el-table-column prop="status" :label="$t('users.table.status')" width="100">
           <template #default="{ row }">
             <el-tag :type="row.status === 'active' ? 'success' : 'danger'">
-              {{ row.status === 'active' ? '正常' : '禁用' }}
+              {{ row.status === 'active' ? $t('users.table.status_active') : $t('users.table.status_disabled') }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="标记" width="120">
+        <el-table-column :label="$t('users.table.tags')" width="120">
           <template #default="{ row }">
-            <el-tag v-if="row.blacklisted" type="danger" size="small">黑名单</el-tag>
-            <el-tag v-if="row.whitelisted" type="success" size="small">白名单</el-tag>
+            <el-tag v-if="row.blacklisted" type="danger" size="small">{{ $t('users.table.blacklist') }}</el-tag>
+            <el-tag v-if="row.whitelisted" type="success" size="small">{{ $t('users.table.whitelist') }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="created_at" label="注册时间" width="180">
+        <el-table-column prop="created_at" :label="$t('users.table.created_at')" width="180">
           <template #default="{ row }">
             {{ formatDate(row.created_at) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column :label="$t('users.table.action')" width="200" fixed="right">
           <template #default="{ row }">
-            <el-button type="primary" link @click="viewDetail(row.id)">详情</el-button>
+            <el-button type="primary" link @click="viewDetail(row.id)">{{ $t('users.table.detail') }}</el-button>
             <el-button
               :type="row.status === 'active' ? 'danger' : 'success'"
               link
               @click="toggleStatus(row)"
             >
-              {{ row.status === 'active' ? '禁用' : '启用' }}
+              {{ row.status === 'active' ? $t('users.table.disable') : $t('users.table.enable') }}
             </el-button>
           </template>
         </el-table-column>
@@ -115,12 +115,14 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download } from '@element-plus/icons-vue'
 import { getUsers, updateUserStatus, batchUpdateStatus, exportUsersCSV } from '@/api/users'
 import type { User } from '@/types/user'
 
 const router = useRouter()
+const { t } = useI18n()
 const loading = ref(false)
 const batchLoading = ref(false)
 const exportLoading = ref(false)
@@ -185,14 +187,14 @@ const viewDetail = (id: number) => {
 
 const toggleStatus = async (user: User) => {
   const newStatus = user.status === 'active' ? 'disabled' : 'active'
-  const action = newStatus === 'active' ? '启用' : '禁用'
+  const action = newStatus === 'active' ? t('users.table.enable') : t('users.table.disable')
   
   try {
-    await ElMessageBox.confirm(`确定要${action}该用户吗？`, '提示', {
+    await ElMessageBox.confirm(t('users.messages.confirm_action', { action }), '提示', {
       type: 'warning',
     })
     await updateUserStatus(user.id, newStatus)
-    ElMessage.success(`${action}成功`)
+    ElMessage.success(t('users.messages.action_success', { action }))
     loadUsers()
   } catch (e) {
     // 用户取消
@@ -215,8 +217,8 @@ const handleBatchDisable = async () => {
   
   try {
     await ElMessageBox.confirm(
-      `确定要禁用选中的 ${selectedUsers.value.length} 个用户吗？`,
-      '批量禁用',
+      t('users.messages.confirm_batch_action', { action: t('users.batch.disable'), count: selectedUsers.value.length }),
+      t('users.batch.disable'),
       { type: 'warning' }
     )
     
@@ -225,7 +227,7 @@ const handleBatchDisable = async () => {
     const res = await batchUpdateStatus(userIds, 'disabled')
     
     if (res.data) {
-      ElMessage.success(`成功禁用 ${res.data.updated} 个用户`)
+      ElMessage.success(t('users.messages.batch_action_success', { action: t('users.table.disable'), count: res.data.updated }))
       clearSelection()
       loadUsers()
     }
@@ -242,8 +244,8 @@ const handleBatchEnable = async () => {
   
   try {
     await ElMessageBox.confirm(
-      `确定要启用选中的 ${selectedUsers.value.length} 个用户吗？`,
-      '批量启用',
+      t('users.messages.confirm_batch_action', { action: t('users.batch.enable'), count: selectedUsers.value.length }),
+      t('users.batch.enable'),
       { type: 'warning' }
     )
     
@@ -252,7 +254,7 @@ const handleBatchEnable = async () => {
     const res = await batchUpdateStatus(userIds, 'active')
     
     if (res.data) {
-      ElMessage.success(`成功启用 ${res.data.updated} 个用户`)
+      ElMessage.success(t('users.messages.batch_action_success', { action: t('users.table.enable'), count: res.data.updated }))
       clearSelection()
       loadUsers()
     }
@@ -271,7 +273,7 @@ const handleExport = () => {
       search: searchForm.search || undefined,
       status: searchForm.status || undefined,
     })
-    ElMessage.success('导出已开始，请检查下载')
+    ElMessage.success(t('users.messages.export_start'))
   } finally {
     setTimeout(() => {
       exportLoading.value = false

@@ -14,9 +14,9 @@ import Header from './components/common/header.vue';
 .app {
   width: 100%;
   height: 100vh;
-  background-color: #000000;
-  color: #e2e8f0;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   display: flex;
   flex-direction: column;
   overflow: hidden;

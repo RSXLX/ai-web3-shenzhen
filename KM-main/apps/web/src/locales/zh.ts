@@ -25,8 +25,6 @@ export default {
     learnMore: '了解更多',
     sportsBetting: '体育交易',
     placeBets: '参与实时体育交易',
-    casinoGames: '赌场游戏',
-    playGames: '畅玩精彩赌场游戏',
     statistics: '统计数据',
     viewStats: '查看交易统计',
     promotions: '促销活动',
@@ -78,23 +76,7 @@ export default {
     featuredTeams: '特色队伍',
     upcomingMatches: '即将到来的比赛'
   },
-  casino: {
-    casinoGames: '赌场游戏',
-    allGames: '全部游戏',
-    slots: '老虎机',
-    tableGames: '桌面游戏',
-    liveCasino: '真人赌场',
-    featuredGames: '特色游戏',
-    newGames: '新游戏',
-    hotGames: '热门游戏',
-    dragonTiger: '龙虎斗',
-    poker: '扑克',
-    baccarat: '百家乐',
-    blackjack: '二十一点',
-    spinToWin: '旋转赢奖',
-    joinNow: '立即加入',
-    tryDemo: '尝试演示'
-  },
+
   stats: {
     statistics: '统计数据',
     trackPerformance: '跟踪您的表现并查看详细统计信息',
@@ -124,7 +106,9 @@ export default {
     overGoals: '超过2.5球',
     handicap: '让分',
     win: '赢',
-    loss: '输'
+    loss: '输',
+    title: '交易统计',
+    volume: '总交易量'
   },
   settings: {
     settings: '设置',
@@ -166,8 +150,8 @@ export default {
   },
   common: {
     home: '首页',
+    exploreSports: '探索体育类别',
     sports: '体育',
-    casino: '赌场',
     stats: '统计',
     settings: '设置',
     balance: '余额',
@@ -221,7 +205,115 @@ export default {
     height: '身高',
     weight: '体重',
     number: '号码',
-    rebounds: '篮板'
+    rebounds: '篮板',
+    rewards: '奖励',
+    leaderboard: '排行榜',
+    // 赔率分析
+    probability: '概率',
+    payoutRate: '返还率',
+    kellyCalculator: '凯利计算器',
+    yourProbability: '您估计的胜率',
+    recommendedBet: '建议投注',
+    expectedValue: '期望值',
+    openingOdds: '开盘赔率',
+    currentOdds: '当前赔率',
+    oddsChange: '变化',
+    oddsSource: '数据源',
+    oddsAnalysis: '赔率分析',
+    impliedProbability: '隐含概率',
+    bookmakerMargin: '博彩公司抽水',
+    multiSourceOdds: '多源赔率',
+    updatedAgo: '更新于',
+    mockData: '模拟数据',
+    oddsTrend: '赔率走势',
+    loading: '加载中...',
+    profile: '个人中心',
+    takeProfit: '止盈',
+    stopLoss: '止损',
+    tpSlSettings: '止盈止损设置',
+    enableTpSl: '启用止盈止损',
+    targetOdds: '目标赔率',
+    autoClose: '自动平仓',
+    quickActions: '快捷操作',
+    startTrading: '开始交易',
+    homeTeam: '主队',
+    general: '常规',
+    shooting: '投篮',
+    other: '其他',
+    prediction: '预测'
+  },
+  sportDetail: {
+    simulation: {
+      title: '⚡ 模拟控制',
+      running: '运行中',
+      start: '▶ 开始模拟',
+      stop: '⏹ 停止'
+    },
+    result: {
+      finished: '🏆 比赛已结束',
+      winner: '🎉 {team} 获胜',
+      draw: '🤝 平局',
+      myResults: '📊 我的下注结果',
+      totalBet: '总下注',
+      winOrders: '获胜订单',
+      claimable: '可领取',
+      orders: '笔',
+      currentBalance: '💰 当前余额:'
+    },
+    connection: {
+      connected: '实时更新',
+      connecting: '连接中...',
+      reconnecting: '重连中...',
+      disconnected: '已断开'
+    },
+    orderType: {
+      market: '市价单',
+      limit: '限价单',
+      targetOdds: '目标赔率',
+      enterTargetOdds: '输入目标赔率',
+      whenOddsReach: '当赔率达到 {odds} 时自动下注'
+    },
+    leverage: {
+      warning: '⚠️ 高杠杆交易风险较大，请谨慎操作',
+      actualInvest: '实际投入:'
+    },
+    balance: {
+      label: '💰 余额:',
+      exceed: '⚠️ 超过可用余额 (实际投入: {amount} KMARK)'
+    },
+    progress: {
+      step1: '获取签名',
+      step2: '钱包签名',
+      step3: '提交订单'
+    },
+    button: {
+      submitLimit: '提交限价单'
+    },
+    history: {
+      title: '📊 历史对阵',
+      recentRecord: '{team} 近期战绩'
+    },
+    limitOrder: {
+      title: '📋 我的挂单',
+      pending: '挂单中',
+      targetOdds: '目标赔率',
+      currentOdds: '当前赔率',
+      amount: '金额:',
+      distance: '距离目标:',
+      cancelling: '取消中...',
+      cancel: '取消挂单'
+    },
+    prediction: {
+      win: '🎉 获胜',
+      lose: '❌ 落败',
+      claimableProfit: '可领取收益:',
+      cancelling: '取消中...',
+      cancelOrder: '❌ 取消订单',
+      cashOut: '💹 平仓',
+      claiming: '领取中...',
+      claimProfit: '💰 领取收益',
+      claimed: '✅ 已领取'
+    }
   },
   order: {
     tradingStats: '交易统计',
