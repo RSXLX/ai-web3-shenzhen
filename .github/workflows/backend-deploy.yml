@@ -66,7 +66,7 @@ jobs:
           fi
 
           # 3. 复制新的二进制文件到该路径
-          cp target/release/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend
+          cp KM-main/apps/backend/target/release/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend
 
           # 4. 赋予执行权限
           chmod +x ${{ env.DEPLOY_DIR }}/kmarket-backend
