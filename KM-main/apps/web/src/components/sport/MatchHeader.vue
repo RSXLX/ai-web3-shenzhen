@@ -59,7 +59,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+// Vue core imports removed - not needed for this component
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();

@@ -773,7 +773,7 @@ const chartRef = ref<HTMLElement | null>(null);
 const chartInstance = ref<any>(null);  // ECharts 实例引用
 const MAX_CHART_POINTS = 100;  // 图表最大数据点数
 
-// 图表时间范围选择
+// 图表时间范围选择（注意：当前模板中图表已被注释）
 const selectedChartRange = ref('all');
 const chartTimeRanges = computed(() => [
   { value: 'all', label: locale.value === 'zh' ? '全部' : 'All' },
@@ -781,12 +781,14 @@ const chartTimeRanges = computed(() => [
   { value: '30m', label: '30M' },
   { value: '10m', label: '10M' }
 ]);
+void chartTimeRanges; // 暂时未使用，图表在模板中被注释
 
 // 切换时间范围
 const changeChartTimeRange = (range: string) => {
   selectedChartRange.value = range;
   initChart();  // 重新渲染图表
 };
+void changeChartTimeRange; // 暂时未使用，图表在模板中被注释
 
 // 根据时间范围过滤赔率历史数据
 const getFilteredOddsHistory = () => {

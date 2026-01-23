@@ -44,11 +44,14 @@ export const useUserStore = defineStore('user', () => {
     onAccountsChanged((accounts: string[]) => {
       if (accounts.length === 0) {
         disconnect();
-      } else if (walletAddress.value && accounts[0].toLowerCase() !== walletAddress.value.toLowerCase()) {
-        // 账户切换，需要重新登录
-        disconnect();
-        walletAddress.value = accounts[0];
-        localStorage.setItem('walletAddress', accounts[0]);
+      } else {
+        const newAddress = accounts[0];
+        if (newAddress && walletAddress.value && newAddress.toLowerCase() !== walletAddress.value.toLowerCase()) {
+          // 账户切换，需要重新登录
+          disconnect();
+          walletAddress.value = newAddress;
+          localStorage.setItem('walletAddress', newAddress);
+        }
       }
     });
   }

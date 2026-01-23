@@ -19,7 +19,7 @@ import { useUserStore } from '../stores/user';
 // Web3Modal hooks
 const { address, isConnected, chainId } = useWeb3ModalAccount();
 const { walletProvider } = useWeb3ModalProvider();
-const { disconnect } = useDisconnect();
+const { disconnect: _disconnect } = useDisconnect(); void _disconnect; // 保留供将来使用
 
 // 用户 store
 const userStore = useUserStore();

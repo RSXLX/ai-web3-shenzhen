@@ -1,48 +1,65 @@
 import { ethers } from 'ethers';
+import type { ExternalProvider } from '@ethersproject/providers';
 
-declare global {
-  interface Window {
-    ethereum?: any;
+// Ethereum Provider 类型定义（兼容 MetaMask 和 ethers）
+interface EthereumProvider extends ExternalProvider {
+  isMetaMask?: boolean;
+  request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+  on: (event: string, callback: (...args: unknown[]) => void) => void;
+  removeListener: (event: string, callback: (...args: unknown[]) => void) => void;
+}
+
+/**
+ * 获取 ethereum provider（类型安全）
+ */
+function getEthereumProvider(): EthereumProvider | undefined {
+  if (typeof window !== 'undefined' && (window as any).ethereum) {
+    return (window as any).ethereum as EthereumProvider;
   }
+  return undefined;
 }
 
 /**
  * 检查是否安装了 MetaMask
  */
 export function isMetaMaskInstalled(): boolean {
-  return typeof window !== 'undefined' && !!window.ethereum?.isMetaMask;
+  const provider = getEthereumProvider();
+  return !!provider?.isMetaMask;
 }
 
 /**
  * 连接 MetaMask 钱包
  */
 export async function connectMetaMask(): Promise<string> {
-  if (!isMetaMaskInstalled()) {
+  const provider = getEthereumProvider();
+  if (!provider) {
     throw new Error('请安装 MetaMask 钱包插件');
   }
 
-  const accounts = await window.ethereum.request({
+  const accounts = await provider.request({
     method: 'eth_requestAccounts',
-  });
+  }) as string[];
 
-  if (!accounts || accounts.length === 0) {
+  const firstAccount = accounts[0];
+  if (!firstAccount) {
     throw new Error('未能获取钱包地址');
   }
 
-  return accounts[0];
+  return firstAccount;
 }
 
 /**
  * 获取当前链 ID
  */
 export async function getChainId(): Promise<number> {
-  if (!isMetaMaskInstalled()) {
+  const provider = getEthereumProvider();
+  if (!provider) {
     throw new Error('请安装 MetaMask 钱包插件');
   }
 
-  const chainIdHex = await window.ethereum.request({
+  const chainIdHex = await provider.request({
     method: 'eth_chainId',
-  });
+  }) as string;
 
   return parseInt(chainIdHex, 16);
 }
@@ -51,11 +68,12 @@ export async function getChainId(): Promise<number> {
  * 使用钱包签名消息
  */
 export async function signMessage(message: string): Promise<string> {
-  if (!isMetaMaskInstalled()) {
+  const ethereumProvider = getEthereumProvider();
+  if (!ethereumProvider) {
     throw new Error('请安装 MetaMask 钱包插件');
   }
 
-  const provider = new ethers.providers.Web3Provider(window.ethereum);
+  const provider = new ethers.providers.Web3Provider(ethereumProvider);
   const signer = provider.getSigner();
   const signature = await signer.signMessage(message);
   
@@ -74,8 +92,9 @@ export function formatAddress(address: string): string {
  * 监听账户变化
  */
 export function onAccountsChanged(callback: (accounts: string[]) => void): void {
-  if (isMetaMaskInstalled()) {
-    window.ethereum.on('accountsChanged', callback);
+  const provider = getEthereumProvider();
+  if (provider) {
+    provider.on('accountsChanged', callback as (...args: unknown[]) => void);
   }
 }
 
@@ -83,8 +102,9 @@ export function onAccountsChanged(callback: (accounts: string[]) => void): void 
  * 监听链变化
  */
 export function onChainChanged(callback: (chainId: string) => void): void {
-  if (isMetaMaskInstalled()) {
-    window.ethereum.on('chainChanged', callback);
+  const provider = getEthereumProvider();
+  if (provider) {
+    provider.on('chainChanged', callback as (...args: unknown[]) => void);
   }
 }
 
@@ -92,14 +112,15 @@ export function onChainChanged(callback: (chainId: string) => void): void {
  * 切换到指定链
  */
 export async function switchChain(chainId: number): Promise<void> {
-  if (!isMetaMaskInstalled()) {
+  const provider = getEthereumProvider();
+  if (!provider) {
     throw new Error('请安装 MetaMask 钱包插件');
   }
 
   const chainIdHex = `0x${chainId.toString(16)}`;
   
   try {
-    await window.ethereum.request({
+    await provider.request({
       method: 'wallet_switchEthereumChain',
       params: [{ chainId: chainIdHex }],
     });
@@ -123,7 +144,9 @@ export async function switchChain(chainId: number): Promise<void> {
  * 添加 BSC 主网
  */
 async function addBscMainnet(): Promise<void> {
-  await window.ethereum.request({
+  const provider = getEthereumProvider();
+  if (!provider) throw new Error('请安装 MetaMask');
+  await provider.request({
     method: 'wallet_addEthereumChain',
     params: [{
       chainId: '0x38',
@@ -143,7 +166,9 @@ async function addBscMainnet(): Promise<void> {
  * 添加 BSC 测试网
  */
 async function addBscTestnet(): Promise<void> {
-  await window.ethereum.request({
+  const provider = getEthereumProvider();
+  if (!provider) throw new Error('请安装 MetaMask');
+  await provider.request({
     method: 'wallet_addEthereumChain',
     params: [{
       chainId: '0x61',
@@ -203,11 +228,12 @@ export async function checkKmarkAllowance(
   ownerAddress: string, 
   spenderAddress?: string
 ): Promise<{ allowance: string; allowanceWei: string; isApproved: boolean }> {
-  if (!isMetaMaskInstalled()) {
+  const ethereumProvider = getEthereumProvider();
+  if (!ethereumProvider) {
     throw new Error('请安装 MetaMask 钱包插件');
   }
 
-  const provider = new ethers.providers.Web3Provider(window.ethereum);
+  const provider = new ethers.providers.Web3Provider(ethereumProvider);
   const tokenAddress = getKmarkTokenAddress();
   const spender = spenderAddress || getPlatformAddress();
   
@@ -244,15 +270,17 @@ export async function approveKmark(
   amount?: string,
   walletProvider?: any
 ): Promise<{ txHash: string; status: 'pending' | 'confirmed' | 'failed' }> {
-  // 优先使用传入的 provider，否则回退到 window.ethereum
+  // 优先使用传入的 provider，否则回退到 getEthereumProvider()
   let provider: ethers.providers.Web3Provider;
   
   if (walletProvider) {
     provider = new ethers.providers.Web3Provider(walletProvider);
-  } else if (isMetaMaskInstalled()) {
-    provider = new ethers.providers.Web3Provider(window.ethereum);
   } else {
-    throw new Error('请连接钱包');
+    const ethereumProvider = getEthereumProvider();
+    if (!ethereumProvider) {
+      throw new Error('请连接钱包');
+    }
+    provider = new ethers.providers.Web3Provider(ethereumProvider);
   }
 
   const signer = provider.getSigner();

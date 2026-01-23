@@ -107,9 +107,10 @@ export function createLiveStream(
   let isManualClose = false;
   const maxReconnectDelay = 30000; // 最大重连间隔 30s
   
-  // 连接状态
+  // 连接状态类型（仅用于回调通知）
   type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'reconnecting';
-  let currentStatus: ConnectionStatus = 'connecting';
+  let _lastStatus: ConnectionStatus = 'connecting'; // 前缀下划线表示故意未使用
+  void _lastStatus; // 消除 TS6133 警告
   
   const connect = () => {
     if (isManualClose) return;
@@ -129,7 +130,7 @@ export function createLiveStream(
     // 连接打开
     eventSource.onopen = () => {
       console.log('SSE 连接已建立:', marketId);
-      currentStatus = 'connected';
+      _lastStatus = 'connected';
       reconnectAttempts = 0; // 重置重连计数
       // 可选：通知组件连接已恢复
       onMessage({ kind: 'status', status: 'connected' } as any);
@@ -138,7 +139,7 @@ export function createLiveStream(
     // 错误处理 - 添加自动重连
     eventSource.onerror = (event) => {
       console.error('SSE 连接错误:', event);
-      currentStatus = 'disconnected';
+      _lastStatus = 'disconnected';
       eventSource?.close();
       
       // 通知组件断开
@@ -149,7 +150,7 @@ export function createLiveStream(
       if (!isManualClose) {
         const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), maxReconnectDelay);
         reconnectAttempts++;
-        currentStatus = 'reconnecting';
+        _lastStatus = 'reconnecting';
         console.log(`SSE 将在 ${delay}ms 后重连 (尝试 #${reconnectAttempts})`);
         
         reconnectTimer = setTimeout(() => {

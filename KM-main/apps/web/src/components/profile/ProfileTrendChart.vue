@@ -102,7 +102,8 @@ function updateChart() {
   const data = filteredData.value;
   const dates = data.map(d => d.date);
   const values = data.map(d => d.value);
-  const isPositive = values.length > 0 && values[values.length - 1] >= 0;
+  const lastValue = values[values.length - 1];
+  const isPositive = values.length > 0 && (lastValue ?? 0) >= 0;
   
   const option: echarts.EChartsOption = {
     grid: {

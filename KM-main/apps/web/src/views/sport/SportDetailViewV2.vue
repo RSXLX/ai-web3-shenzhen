@@ -53,6 +53,7 @@
               :key="team.name"
               :teamName="team.name"
               :isHome="team === matchData.homeTeam"
+              :players="[]"
             />
           </div>
 
@@ -68,6 +69,8 @@
             v-else-if="activeTab === 'history'"
             :homeTeamName="matchData.homeTeam.name"
             :awayTeamName="matchData.awayTeam.name"
+            :homeTeamHistory="[]"
+            :awayTeamHistory="[]"
           />
         </div>
       </main>
