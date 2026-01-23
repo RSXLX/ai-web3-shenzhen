@@ -9,6 +9,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 1
+  CARGO_NET_GIT_FETCH_WITH_CLI: true
   DEPLOY_DIR: /home/administrator/kmarket_system/backend
 
 jobs:
@@ -23,18 +25,13 @@ jobs:
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Cargo Dependencies
-        uses: actions/cache@v4
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            KM-main/apps/backend/target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('KM-main/apps/backend/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
+          workspaces: "KM-main/apps/backend -> target"
+          cache-targets: "true"
+          cache-on-failure: "true"
+          shared-key: "backend-release"
 
       - name: Build Release Binary
         working-directory: KM-main/apps/backend
