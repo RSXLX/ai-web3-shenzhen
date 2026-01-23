@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'KM-main/apps/backend/**'
+      - "KM-main/apps/backend/**"
   workflow_dispatch:
 
 env:
@@ -15,14 +15,14 @@ jobs:
   build-and-deploy:
     name: Build and Deploy Backend
     runs-on: self-hosted
-    
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
-      
+
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
-      
+
       - name: Cache Cargo Dependencies
         uses: actions/cache@v4
         with:
@@ -35,29 +35,42 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('KM-main/apps/backend/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
-      
+
       - name: Build Release Binary
         working-directory: KM-main/apps/backend
         run: cargo build --release
-      
+
       - name: Stop Existing Service
         run: systemctl --user stop kmarket-backend 2>/dev/null || true
         continue-on-error: true
-      
+
       - name: Ensure Deploy Directory Exists
         run: mkdir -p ${{ env.DEPLOY_DIR }}
-      
+
       - name: Backup Current Binary
         run: |
           if [ -f ${{ env.DEPLOY_DIR }}/kmarket-backend ]; then
             cp ${{ env.DEPLOY_DIR }}/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend.backup.$(date +%Y%m%d_%H%M%S)
           fi
-      
+
       - name: Deploy New Binary
         run: |
-          cp KM-main/apps/backend/target/release/kmarket-backend ${{ env.DEPLOY_DIR }}/
+          # 1. 再次尝试确保服务停止 (防止上一步没停干净)
+          systemctl --user stop kmarket-backend || true
+
+          # 2. 【关键】将旧的二进制文件强制移走 (重命名)
+          # mv 操作是原子的，即使文件正被占用也能成功
+          # 这样 /home/administrator/.../kmarket-backend 这个路径就空出来了
+          if [ -f ${{ env.DEPLOY_DIR }}/kmarket-backend ]; then
+            mv ${{ env.DEPLOY_DIR }}/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend.old
+          fi
+
+          # 3. 复制新的二进制文件到该路径
+          cp target/release/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend
+
+          # 4. 赋予执行权限
           chmod +x ${{ env.DEPLOY_DIR }}/kmarket-backend
-      
+
       - name: Generate Environment File
         run: |
           cat > ${{ env.DEPLOY_DIR }}/.env << EOF
@@ -87,7 +100,7 @@ jobs:
           NEXT_PUBLIC_AGENT_MODEL=${{ secrets.NEXT_PUBLIC_AGENT_MODEL }}
           EOF
           chmod 600 ${{ env.DEPLOY_DIR }}/.env
-      
+
       - name: Start Service
         run: |
           cd ${{ env.DEPLOY_DIR }}
@@ -103,10 +116,10 @@ jobs:
           nohup ./kmarket-backend > ./kmarket-backend.log 2>&1 &
           echo $! > ./kmarket-backend.pid
           echo "Started with PID: $(cat ./kmarket-backend.pid)"
-      
+
       - name: Wait for Service Startup
         run: sleep 10
-      
+
       - name: Verify Process Running
         run: |
           cd ${{ env.DEPLOY_DIR }}
@@ -124,7 +137,7 @@ jobs:
             echo "❌ PID file not found!"
             exit 1
           fi
-      
+
       - name: Health Check
         run: |
           PORT=$(echo "${{ secrets.SERVER_ADDR }}" | cut -d':' -f2)
@@ -142,12 +155,12 @@ jobs:
           echo "=== Last 50 lines of log ==="
           tail -50 ${{ env.DEPLOY_DIR }}/kmarket-backend.log || true
           exit 1
-      
+
       - name: Cleanup Old Backups
         run: |
           cd ${{ env.DEPLOY_DIR }}
           ls -t kmarket-backend.backup.* 2>/dev/null | tail -n +4 | xargs rm -f || true
-      
+
       - name: Report Status
         if: always()
         run: |
