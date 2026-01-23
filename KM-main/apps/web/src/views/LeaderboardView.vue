@@ -1,109 +1,113 @@
 <template>
   <div class="leaderboard-view">
+    <!-- Ambient Background Effect -->
+    <div class="ambient-glow"></div>
+
     <!-- 页面标题 -->
     <div class="page-header">
-      <h1>
-        <span class="title-icon">🏆</span>
-        {{ t('leaderboard.title') }}
-      </h1>
-      <p>{{ t('leaderboard.description') }}</p>
+      <div class="header-content">
+        <h1>
+          {{ t('leaderboard.title') }}
+        </h1>
+        <p>{{ t('leaderboard.description') }}</p>
+      </div>
     </div>
 
-    <!-- 时间筛选 -->
-    <div class="time-filter">
-      <button 
-        v-for="period in periods" 
-        :key="period.value"
-        :class="['period-btn', { active: activePeriod === period.value }]"
-        @click="changePeriod(period.value)"
-      >
-        {{ t(period.label) }}
-      </button>
-    </div>
-
-    <!-- 排行榜表格 -->
-    <div class="leaderboard-table-container">
+    <!-- 排行榜表格容器 (Glassmorphism) -->
+    <div class="glass-panel">
       <div v-if="loading" class="loading-state">
-        <div class="skeleton-row" v-for="i in 10" :key="i"></div>
+        <div class="skeleton-row" v-for="i in 8" :key="i"></div>
       </div>
 
-      <table v-else class="leaderboard-table">
-        <thead>
-          <tr>
-            <th>{{ t('leaderboard.rank') }}</th>
-            <th>{{ t('leaderboard.trader') }}</th>
-            <th>{{ t('leaderboard.pnl') }}</th>
-            <th>{{ t('leaderboard.winRate') }}</th>
-            <th>{{ t('leaderboard.trades') }}</th>
-            <th>{{ t('leaderboard.trend') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr 
-            v-for="trader in traders" 
-            :key="trader.address"
-            class="trader-row"
-          >
-            <td class="rank-cell">
-              <span :class="['rank', getRankClass(trader.rank)]">
-                {{ getRankIcon(trader.rank) || trader.rank }}
-              </span>
-            </td>
-            <td class="address-cell">
-              <span class="address">{{ formatAddress(trader.address) }}</span>
-              <button class="copy-btn" @click="copyAddress(trader.address)" title="Copy address">
-                📋
-              </button>
-            </td>
-            <td class="pnl-cell">
-              <span :class="['pnl', { positive: trader.pnl >= 0, negative: trader.pnl < 0 }]">
-                {{ formatPnl(trader.pnl) }}
-              </span>
-            </td>
-            <td class="winrate-cell">
-              <div class="winrate-bar">
-                <div class="winrate-fill" :style="{ width: `${Math.min(trader.winRate, 100)}%` }"></div>
-              </div>
-              <span class="winrate-text">{{ trader.winRate }}%</span>
-            </td>
-            <td class="trades-cell">{{ trader.trades }}</td>
-            <td class="trend-cell">
-              <span :class="['trend', getTrendClass(trader.trend)]">
-                {{ getTrendIcon(trader.trend) }} {{ Math.abs(trader.trend) }}
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="table-responsive">
+        <table class="leaderboard-table">
+          <thead>
+            <tr>
+              <th class="col-rank">{{ t('leaderboard.rank') }}</th>
+              <th class="col-trader">{{ t('leaderboard.trader') }}</th>
+              <th class="col-pnl text-right">{{ t('leaderboard.pnl') }}</th>
+              <th class="col-trades text-right">{{ t('leaderboard.trades') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr 
+              v-for="trader in traders" 
+              :key="trader.address"
+              class="trader-row"
+            >
+              <!-- Rank -->
+              <td class="col-rank">
+                <div :class="['rank-badge', getRankClass(trader.rank)]">
+                  <span v-if="trader.rank <= 3" class="trophy-icon">
+                    <svg v-if="trader.rank === 1" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                    <svg v-else-if="trader.rank === 2" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="12" cy="12" r="10"/></svg>
+                    <svg v-else-if="trader.rank === 3" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2l10 20H2L12 2z"/></svg>
+                  </span>
+                  <span class="rank-num">{{ trader.rank }}</span>
+                </div>
+              </td>
+
+              <!-- Trader -->
+              <td class="col-trader">
+                <div class="trader-info">
+                  <div class="avatar" :style="{ background: generateAvatarGradient(trader.address) }">
+                    {{ trader.address.slice(2, 4) }}
+                  </div>
+                  <div class="address-wrapper">
+                    <span class="address">{{ formatAddress(trader.address) }}</span>
+                    <button class="copy-btn" @click.stop="copyAddress(trader.address)">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    </button>
+                  </div>
+                </div>
+              </td>
+
+              <!-- PNL -->
+              <td class="col-pnl text-right">
+                <div :class="['pnl-value', { positive: trader.pnl > 0, negative: trader.pnl < 0 }]">
+                  {{ formatPnl(trader.pnl) }}
+                </div>
+              </td>
+
+              <!-- Trades -->
+              <td class="col-trades text-right">
+                <span class="trades-value">{{ trader.trades }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <!-- 分页 -->
-    <div class="pagination" v-if="totalPages > 1">
+    <div class="pagination-container" v-if="totalPages > 1">
       <button 
-        class="page-btn" 
+        class="page-nav-btn" 
         :disabled="currentPage === 1"
         @click="changePage(currentPage - 1)"
       >
-        ←
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
       
-      <template v-for="page in visiblePages" :key="page">
-        <button 
-          v-if="page !== '...'"
-          :class="['page-btn', { active: currentPage === page }]"
-          @click="changePage(page as number)"
-        >
-          {{ page }}
-        </button>
-        <span v-else class="page-ellipsis">...</span>
-      </template>
+      <div class="page-numbers">
+        <template v-for="page in visiblePages" :key="page">
+          <button 
+            v-if="page !== '...'"
+            :class="['page-num-btn', { active: currentPage === page }]"
+            @click="changePage(page as number)"
+          >
+            {{ page }}
+          </button>
+          <span v-else class="page-ellipsis">···</span>
+        </template>
+      </div>
       
       <button 
-        class="page-btn" 
+        class="page-nav-btn" 
         :disabled="currentPage === totalPages"
         @click="changePage(currentPage + 1)"
       >
-        →
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
       </button>
     </div>
   </div>
@@ -116,20 +120,14 @@ import { getLeaderboard, type TraderRank } from '@/api/leaderboard';
 
 const { t } = useI18n();
 
-// 时间周期配置
-const periods = [
-  { value: 'today', label: 'leaderboard.today' },
-  { value: 'week', label: 'leaderboard.thisWeek' },
-  { value: 'month', label: 'leaderboard.thisMonth' },
-  { value: 'all', label: 'leaderboard.allTime' }
-];
-
 // 状态
-const activePeriod = ref('all');
 const loading = ref(true);
 const traders = ref<TraderRank[]>([]);
 const currentPage = ref(1);
 const pageSize = 20;
+
+// Hardcoded for now until backend API response includes total count
+// Currently API returns `total_users` correctly? Yes from implementation_plan.
 const totalItems = ref(0);
 
 // 计算总页数
@@ -152,7 +150,6 @@ const visiblePages = computed(() => {
       pages.push(1, '...', current - 1, current, current + 1, '...', total);
     }
   }
-  
   return pages;
 });
 
@@ -160,7 +157,8 @@ const visiblePages = computed(() => {
 async function loadLeaderboard() {
   loading.value = true;
   try {
-    const response = await getLeaderboard(activePeriod.value, currentPage.value, pageSize);
+    // API param 'all' is placeholder
+    const response = await getLeaderboard('all', currentPage.value, pageSize);
     if (response.ok) {
       traders.value = response.traders;
       totalItems.value = response.total;
@@ -172,21 +170,17 @@ async function loadLeaderboard() {
   }
 }
 
-// 切换时间周期
-function changePeriod(period: string) {
-  activePeriod.value = period;
-  currentPage.value = 1;
-}
-
 // 切换页码
 function changePage(page: number) {
   if (page >= 1 && page <= totalPages.value) {
     currentPage.value = page;
+    window.scrollTo({ top: 0, behavior: 'smooth' }); // Scroll top on page change
   }
 }
 
 // 格式化地址
 function formatAddress(address: string): string {
+  if (!address) return '';
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
@@ -194,50 +188,39 @@ function formatAddress(address: string): string {
 async function copyAddress(address: string) {
   try {
     await navigator.clipboard.writeText(address);
-    // 可以添加 toast 提示
   } catch (error) {
     console.error('Failed to copy:', error);
   }
 }
 
-// 格式化盈亏
+// 格式化盈亏 (Currency format)
 function formatPnl(pnl: number): string {
   const prefix = pnl >= 0 ? '+' : '';
   return `${prefix}$${Math.abs(pnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-// 获取排名样式
+// CSS Helpers
 function getRankClass(rank: number): string {
-  if (rank === 1) return 'gold';
-  if (rank === 2) return 'silver';
-  if (rank === 3) return 'bronze';
-  return '';
+  if (rank === 1) return 'rank-1';
+  if (rank === 2) return 'rank-2';
+  if (rank === 3) return 'rank-3';
+  return 'rank-normal';
 }
 
-// 获取排名图标
-function getRankIcon(rank: number): string {
-  if (rank === 1) return '🥇';
-  if (rank === 2) return '🥈';
-  if (rank === 3) return '🥉';
-  return '';
-}
-
-// 获取趋势样式
-function getTrendClass(trend: number): string {
-  if (trend > 0) return 'up';
-  if (trend < 0) return 'down';
-  return 'stable';
-}
-
-// 获取趋势图标
-function getTrendIcon(trend: number): string {
-  if (trend > 0) return '▲';
-  if (trend < 0) return '▼';
-  return '━';
+function generateAvatarGradient(address: string): string {
+  // Simple hash to generate consistent colors
+  let hash = 0;
+  for (let i = 0; i < address.length; i++) {
+    hash = address.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  
+  const c1 = Math.abs(hash) % 360;
+  const c2 = (c1 + 40) % 360;
+  return `linear-gradient(135deg, hsl(${c1}, 70%, 50%), hsl(${c2}, 70%, 40%))`;
 }
 
 // 监听筛选变化
-watch([activePeriod, currentPage], () => {
+watch(currentPage, () => {
   loadLeaderboard();
 });
 
@@ -247,307 +230,340 @@ onMounted(() => {
 </script>
 
 <style scoped>
+/* 
+====================================================================
+  Leaderboard Premium Styles
+==================================================================== 
+*/
+
 .leaderboard-view {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 2rem;
+  padding-bottom: 4rem;
+  max-width: 1200px;
+  margin: 0 auto;
 }
 
-/* 页面标题 */
+/* 1. Ambient Background Glow */
+.ambient-glow {
+  position: absolute;
+  top: -150px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 800px;
+  height: 500px;
+  background: radial-gradient(50% 50% at 50% 50%, var(--color-brand-bg) 0%, rgba(0, 0, 0, 0) 100%);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.6;
+}
+
+/* 2. Header */
 .page-header {
+  position: relative;
   text-align: center;
-  margin-bottom: 0.5rem;
+  z-index: 1;
+  padding-top: 2rem;
 }
 
 .page-header h1 {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  font-size: 2rem;
-  font-weight: 700;
-  color: var(--text-primary);
+  font-size: 2.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary); /* Use variable instead of hardcoded gradient */
   margin-bottom: 0.5rem;
-}
-
-.title-icon {
-  font-size: 1.75rem;
 }
 
 .page-header p {
-  font-size: 1rem;
   color: var(--text-secondary);
+  font-size: 1.1rem;
+  max-width: 600px;
+  margin: 0 auto;
 }
 
-/* 时间筛选 */
-.time-filter {
-  display: flex;
-  justify-content: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.period-btn {
-  padding: 0.5rem 1.25rem;
-  background-color: transparent;
+/* 3. Glass Panel Container */
+.glass-panel {
+  position: relative;
+  z-index: 1;
+  /* Adaptive background: darker for dark mode, lighter for light mode */
+  background: var(--bg-card); 
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   border: 1px solid var(--border-light);
-  border-radius: var(--radius-full);
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.period-btn:hover {
-  border-color: var(--border-hover);
-  color: var(--text-primary);
-}
-
-.period-btn.active {
-  background: linear-gradient(135deg, var(--color-brand) 0%, var(--color-brand-dark) 100%);
-  border-color: var(--color-brand);
-  color: white;
-  box-shadow: 0 0 15px rgba(221, 150, 86, 0.3);
-}
-
-/* 表格容器 */
-.leaderboard-table-container {
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
+  border-radius: 24px;
+  box-shadow: var(--shadow-card);
   overflow: hidden;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
 }
 
-/* 加载状态 */
-.loading-state {
-  padding: 1rem;
+/* Dark Mode specific overrides for Glass effect */
+:global([data-theme="dark"]) .glass-panel {
+    background: rgba(20, 21, 23, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
-.skeleton-row {
-  height: 56px;
-  background: linear-gradient(90deg, #1e293b 25%, #334155 50%, #1e293b 75%);
-  background-size: 200% 100%;
-  border-radius: 0.375rem;
-  margin-bottom: 0.5rem;
-  animation: shimmer 1.5s infinite;
+/* Light Mode specific overrides for Glass effect */
+:global([data-theme="light"]) .glass-panel {
+    background: rgba(255, 255, 255, 0.8);
+    border: 1px solid rgba(0, 0, 0, 0.05);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
 }
 
-@keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
 }
 
-/* 表格样式 */
+/* 4. Table Styles */
 .leaderboard-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-feature-settings: "tnum"; /* Tabular numbers */
 }
 
 .leaderboard-table th {
-  padding: 1rem;
-  text-align: left;
+  padding: 1.25rem 1.5rem;
   font-size: 0.75rem;
   font-weight: 600;
-  color: var(--text-tertiary);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.1em;
+  color: var(--text-tertiary);
   border-bottom: 1px solid var(--border-light);
-  background-color: var(--bg-card);
+  background: transparent; /* Let glass panel show through */
+  white-space: nowrap;
+}
+
+:global([data-theme="light"]) .leaderboard-table th {
+    background: rgba(0, 0, 0, 0.02); /* Slight contrast for header in light mode */
 }
 
 .leaderboard-table td {
-  padding: 1rem;
-  border-bottom: 1px solid var(--border-main);
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border-light);
+  transition: background 0.2s ease;
 }
 
 .trader-row {
-  transition: background-color 0.2s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .trader-row:hover {
-  background-color: var(--bg-card-hover);
+  background: var(--bg-card-hover);
+  transform: translateY(-1px);
+  z-index: 2; /* Slight lift */
 }
 
 .trader-row:last-child td {
   border-bottom: none;
 }
 
-/* 排名单元格 */
-.rank-cell {
-  width: 60px;
-}
+/* Column Alignments */
+.text-right { text-align: right; }
+.col-rank { width: 80px; text-align: center; }
+.col-trader { width: auto; }
+.col-pnl { width: 20%; }
+.col-trades { width: 15%; }
 
-.rank {
+/* Rank Badge */
+.rank-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  font-size: 0.875rem;
-  font-weight: 600;
+  gap: 4px;
+  font-weight: 700;
+  font-size: 1rem;
   color: var(--text-secondary);
 }
 
-.rank.gold { color: #fbbf24; font-size: 1.25rem; }
-.rank.silver { color: var(--text-secondary); font-size: 1.25rem; }
-.rank.bronze { color: var(--color-brand); font-size: 1.25rem; }
+.trophy-icon {
+  display: flex;
+}
 
-/* 地址单元格 */
-.address-cell {
+/* Rank Colors */
+.rank-1 .trophy-icon { color: #d97706; filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.4)); } /* Darker gold for better contrast */
+.rank-2 .trophy-icon { color: #94a3b8; }
+.rank-3 .trophy-icon { color: #b45309; }
+
+:global([data-theme="dark"]) .rank-1 .trophy-icon { color: #FFD700; }
+:global([data-theme="dark"]) .rank-2 .trophy-icon { color: #C0C0C0; }
+:global([data-theme="dark"]) .rank-3 .trophy-icon { color: #CD7F32; }
+
+.rank-1 .rank-num, .rank-2 .rank-num, .rank-3 .rank-num { display: none; } /* Hide number if top 3 */
+.rank-normal { color: var(--text-tertiary); font-family: monospace; }
+.rank-normal .trophy-icon { display: none; }
+
+/* Trader Info & Avatar */
+.trader-info {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--border-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: white;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.2);
+  flex-shrink: 0;
+}
+
+.address-wrapper {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
 .address {
-  font-family: 'Courier New', monospace;
-  font-size: 0.875rem;
+  font-family: 'JetBrains Mono', 'Consolas', monospace;
+  font-weight: 500;
   color: var(--text-primary);
 }
 
 .copy-btn {
-  background: none;
+  background: transparent;
   border: none;
+  color: var(--text-tertiary);
   cursor: pointer;
-  font-size: 0.75rem;
-  opacity: 0.5;
-  transition: opacity 0.2s ease;
+  padding: 4px;
+  border-radius: 4px;
+  opacity: 0;
+  transform: scale(0.9);
+  transition: all 0.2s ease;
+}
+
+.trader-row:hover .copy-btn {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .copy-btn:hover {
-  opacity: 1;
+  color: var(--color-brand);
+  background: var(--bg-card-hover);
 }
 
-/* 盈亏单元格 */
-.pnl {
-  font-size: 0.875rem;
+/* PNL Styles */
+.pnl-value {
+  font-family: 'Inter', sans-serif;
   font-weight: 600;
-}
-
-.pnl.positive { color: var(--color-positive); }
-.pnl.negative { color: var(--color-negative); }
-
-/* 胜率单元格 */
-.winrate-cell {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.winrate-bar {
-  flex: 1;
-  max-width: 100px;
-  height: 6px;
-  background-color: var(--border-main);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-}
-
-.winrate-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--color-brand-dark), var(--color-brand));
-  border-radius: var(--radius-full);
-  transition: width 0.3s ease;
-}
-
-.winrate-text {
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: 1rem;
   color: var(--text-primary);
-  min-width: 45px;
 }
 
-/* 交易数单元格 */
-.trades-cell {
-  font-size: 0.875rem;
+.pnl-value.positive { color: var(--color-yes); }
+.pnl-value.negative { color: var(--color-no); }
+
+/* Trades Styles */
+.trades-value {
   color: var(--text-secondary);
+  font-weight: 500;
 }
 
-/* 趋势单元格 */
-.trend {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.25rem;
-}
-
-.trend.up {
-  color: var(--color-positive);
-  background-color: rgba(16, 185, 129, 0.1);
-}
-
-.trend.down {
-  color: var(--color-negative);
-  background-color: rgba(239, 68, 68, 0.1);
-}
-
-.trend.stable {
-  color: var(--text-tertiary);
-  background-color: rgba(100, 116, 139, 0.1);
-}
-
-/* 分页 */
-.pagination {
+/* 5. Pagination */
+.pagination-container {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 0.5rem;
+  gap: 1rem;
+  margin-top: 1rem;
+  z-index: 1;
 }
 
-.page-btn {
-  min-width: 36px;
-  height: 36px;
-  padding: 0 0.75rem;
-  background-color: var(--bg-card);
+.page-nav-btn, .page-num-btn {
+  height: 40px;
+  min-width: 40px;
+  border-radius: 12px;
   border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
+  background: var(--bg-card);
   color: var(--text-secondary);
-  font-size: 0.875rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
-.page-btn:hover:not(:disabled) {
+.page-nav-btn:hover:not(:disabled), .page-num-btn:hover {
   border-color: var(--border-hover);
   color: var(--text-primary);
+  background: var(--bg-card-hover);
 }
 
-.page-btn.active {
-  background: linear-gradient(135deg, var(--color-brand) 0%, var(--color-brand-dark) 100%);
-  border-color: var(--color-brand);
-  color: white;
-  box-shadow: 0 0 15px rgba(221, 150, 86, 0.3);
-}
-
-.page-btn:disabled {
+.page-nav-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+  border-color: transparent;
+  background: transparent;
+}
+
+.page-num-btn.active {
+  background: var(--color-brand);
+  color: #1a1a1a;
+  border-color: var(--color-brand);
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(232, 165, 102, 0.3);
+}
+
+.page-num-btn.active:hover {
+  background: var(--color-brand);
+  color: #1a1a1a;
 }
 
 .page-ellipsis {
   color: var(--text-tertiary);
-  padding: 0 0.5rem;
 }
 
-/* 响应式 */
+/* Loading Skeleton */
+.loading-state {
+  padding: 2rem;
+}
+
+.skeleton-row {
+  height: 60px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--bg-tertiary); /* Use theme bg-tertiary */
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-row::after {
+  content: "";
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  /* Adaptive shimmer gradient */
+  background: linear-gradient(90deg, transparent 0%, var(--bg-card-hover) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: shimmer 1.5s infinite;
+}
+
+@keyframes shimmer {
+  100% { transform: translateX(100%); }
+}
+
+/* Mobile Responsive */
 @media (max-width: 768px) {
-  .leaderboard-table {
-    display: block;
-    overflow-x: auto;
-  }
+  .leaderboard-view { padding: 0 1rem; gap: 1.5rem; }
+  .page-header h1 { font-size: 2rem; }
   
-  .leaderboard-table th,
-  .leaderboard-table td {
-    padding: 0.75rem;
-    font-size: 0.8rem;
-  }
+  .col-rank { width: 50px; padding: 0.75rem 0.5rem; }
+  .col-trader { padding: 0.75rem; }
+  .col-pnl, .col-trades { padding: 0.75rem; }
   
-  .winrate-bar {
-    display: none;
-  }
+  /* Hide trades on small screens if too tight */
+  .col-trades { display: none; } 
+  
+  .avatar { width: 32px; height: 32px; font-size: 0.7rem; }
+  .address-wrapper { flex-direction: column; align-items: flex-start; gap: 0; }
+  .copy-btn { opacity: 1; transform: scale(1); padding: 0; margin-top: 4px; }
 }
 </style>

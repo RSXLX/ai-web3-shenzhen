@@ -1,0 +1,48 @@
+﻿
+> kmarket@0.0.0 build
+> vue-tsc -b && vite build
+
+[36mvite v7.2.7 [32mbuilding client environment for production...[36m[39m
+transforming...
+[32m鉁?[39m 3471 modules transformed.
+rendering chunks...
+npm : [33m[plugin vite:reporter] 
+所在位置 行:1 字符: 1
++ npm run build 2>&1 | Out-File -FilePath build_output.txt -Encoding UT ...
++ ~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([33m[plugin vite:reporter] :String) [], RemoteExcepti 
+   on
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(!) C:/Users/94447/Desktop/crypto/doc/KMarket/KM-main/apps/web/src/utils/wallet.ts is dynamically im
+ported by C:/Users/94447/Desktop/crypto/doc/KMarket/KM-main/apps/web/src/api/orders.ts, C:/Users/944
+47/Desktop/crypto/doc/KMarket/KM-main/apps/web/src/stores/user.ts, C:/Users/94447/Desktop/crypto/doc
+/KMarket/KM-main/apps/web/src/views/sport/SportDetailView.vue?vue&type=script&setup=true&lang.ts but
+ also statically imported by C:/Users/94447/Desktop/crypto/doc/KMarket/KM-main/apps/web/src/stores/u
+ser.ts, dynamic import will not move module into another chunk.
+[39m
+computing gzip size...
+[2mdist/[22m[32mindex.html                             [39m[1m[2m    1.04 kB[22m[1m[22m[2m 鈹?gzip:     0.50 kB[22m
+[2mdist/[22m[32massets/LOGO-BBbqNJWs.png               [39m[1m[2m   93.36 kB[22m[1m[22m
+[2mdist/[22m[35massets/LeaderboardView-D_rfLA30.css    [39m[1m[2m    5.17 kB[22m[1m[22m[2m 鈹?gzip:     1.30 kB[22m
+[2mdist/[22m[35massets/RewardsView-C2_pGE1h.css        [39m[1m[2m    8.91 kB[22m[1m[22m[2m 鈹?gzip:     2.14 kB[22m
+[2mdist/[22m[35massets/ProfileView-Dc4hwF47.css        [39m[1m[2m    9.98 kB[22m[1m[22m[2m 鈹?gzip:     2.06 kB[22m
+[2mdist/[22m[35massets/SportDetailViewV2-B74AcaO3.css  [39m[1m[2m   33.13 kB[22m[1m[22m[2m 鈹?gzip:     5.34 kB[22m
+[2mdist/[22m[35massets/index-D8lYYjYp.css              [39m[1m[2m  456.83 kB[22m[1m[22m[2m 鈹?gzip:    62.90 kB[22m
+[2mdist/[22m[36massets/LeaderboardView-sd0p5_QU.js     [39m[1m[2m    5.52 kB[22m[1m[22m[2m 鈹?gzip:     2.47 kB[22m
+[2mdist/[22m[36massets/w3m-modal-DB0dvF3U.js           [39m[1m[2m    7.00 kB[22m[1m[22m[2m 鈹?gzip:     2.49 kB[22m
+[2mdist/[22m[36massets/index-Pa-8brkd.js               [39m[1m[2m    9.39 kB[22m[1m[22m[2m 鈹?gzip:     3.36 kB[22m
+[2mdist/[22m[36massets/RewardsView-C5vetCRy.js         [39m[1m[2m   11.13 kB[22m[1m[22m[2m 鈹?gzip:     4.07 kB[22m
+[2mdist/[22m[36massets/ProfileView-C4NN5HfL.js         [39m[1m[2m   14.05 kB[22m[1m[22m[2m 鈹?gzip:     5.17 kB[22m
+[2mdist/[22m[36massets/index-BIB2phdE.js               [39m[1m[2m   14.14 kB[22m[1m[22m[2m 鈹?gzip:     5.40 kB[22m
+[2mdist/[22m[36massets/SportDetailViewV2-19YQQoVQ.js   [39m[1m[2m   32.87 kB[22m[1m[22m[2m 鈹?gzip:    10.14 kB[22m
+[2mdist/[22m[36massets/index-CPqQcXkv.js               [39m[1m[2m   35.93 kB[22m[1m[22m[2m 鈹?gzip:    12.14 kB[22m
+[2mdist/[22m[36massets/index-BoSrOyIY.js               [39m[1m[2m  123.65 kB[22m[1m[22m[2m 鈹?gzip:    38.17 kB[22m
+[2mdist/[22m[36massets/index-BkteM2bV.js               [39m[1m[33m4,734.64 kB[39m[22m[2m 鈹?gzip: 1,463.40 kB[22m
+[33m
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuratio
+n-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[32m鉁?built in 17.05s[39m

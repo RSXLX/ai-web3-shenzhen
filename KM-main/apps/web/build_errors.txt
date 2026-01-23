@@ -1,0 +1,45 @@
+﻿src/api/sportsLive.ts(112,7): error TS6133: 'currentStatus' is declared but its value is never read.
+src/components/market/MarketCard.vue(95,60): error TS2307: Cannot find module '@/api/sportsLive' or its corresponding type declarations.
+src/components/profile/ProfileTrendChart.vue(105,43): error TS2532: Object is possibly 'undefined'.
+src/components/sport/BettingPanel.vue(164,25): error TS6133: 'watch' is declared but its value is never read.
+src/components/sport/MatchHeader.vue(62,1): error TS6133: 'computed' is declared but its value is never read.
+src/components/sport/TpSlPanel.vue(97,15): error TS6133: 'computed' is declared but its value is never read.
+src/components/Web3Wallet.vue(22,7): error TS6133: 'disconnect' is declared but its value is never read.
+src/stores/user.ts(47,41): error TS2532: Object is possibly 'undefined'.
+src/stores/user.ts(50,9): error TS2322: Type 'string | undefined' is not assignable to type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+src/stores/user.ts(51,47): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+src/utils/wallet.ts(5,5): error TS2717: Subsequent property declarations must have the same type.  Property 'ethereum' must be of type 'Record<string, unknown> | undefined', but here has type 'any'.
+src/utils/wallet.ts(24,26): error TS18048: 'window.ethereum' is possibly 'undefined'.
+src/utils/wallet.ts(24,26): error TS18046: 'window.ethereum.request' is of type 'unknown'.
+src/utils/wallet.ts(43,28): error TS18048: 'window.ethereum' is possibly 'undefined'.
+src/utils/wallet.ts(43,28): error TS18046: 'window.ethereum.request' is of type 'unknown'.
+src/utils/wallet.ts(58,54): error TS2345: Argument of type 'Record<string, unknown> | undefined' is not assignable to parameter of type 'ExternalProvider | JsonRpcFetchFunc'.
+  Type 'undefined' is not assignable to type 'ExternalProvider | JsonRpcFetchFunc'.
+src/utils/wallet.ts(78,5): error TS18048: 'window.ethereum' is possibly 'undefined'.
+src/utils/wallet.ts(78,5): error TS18046: 'window.ethereum.on' is of type 'unknown'.
+src/utils/wallet.ts(87,5): error TS18048: 'window.ethereum' is possibly 'undefined'.
+src/utils/wallet.ts(87,5): error TS18046: 'window.ethereum.on' is of type 'unknown'.
+src/utils/wallet.ts(102,11): error TS18048: 'window.ethereum' is possibly 'undefined'.
+src/utils/wallet.ts(102,11): error TS18046: 'window.ethereum.request' is of type 'unknown'.
+src/utils/wallet.ts(126,9): error TS18048: 'window.ethereum' is possibly 'undefined'.
+src/utils/wallet.ts(126,9): error TS18046: 'window.ethereum.request' is of type 'unknown'.
+src/utils/wallet.ts(146,9): error TS18048: 'window.ethereum' is possibly 'undefined'.
+src/utils/wallet.ts(146,9): error TS18046: 'window.ethereum.request' is of type 'unknown'.
+src/utils/wallet.ts(210,54): error TS2345: Argument of type 'Record<string, unknown> | undefined' is not assignable to parameter of type 'ExternalProvider | JsonRpcFetchFunc'.
+  Type 'undefined' is not assignable to type 'ExternalProvider | JsonRpcFetchFunc'.
+src/utils/wallet.ts(253,50): error TS2345: Argument of type 'Record<string, unknown> | undefined' is not assignable to parameter of type 'ExternalProvider | JsonRpcFetchFunc'.
+  Type 'undefined' is not assignable to type 'ExternalProvider | JsonRpcFetchFunc'.
+src/views/LeaderboardView.vue(115,49): error TS2307: Cannot find module '@/api/leaderboard' or its corresponding type declarations.
+src/views/sport/SportDetailView.vue(778,7): error TS6133: 'chartTimeRanges' is declared but its value is never read.
+src/views/sport/SportDetailView.vue(786,7): error TS6133: 'changeChartTimeRange' is declared but its value is never read.
+src/views/sport/SportDetailViewV2.vue(51,14): error TS2345: Argument of type '{ key: string; teamName: string; isHome: boolean; }' is not assignable to parameter of type '{ readonly teamName: string; readonly isHome: boolean; readonly players: Player[]; readonly "onPlayer-click"?: ((player: Player) => any) | undefined; } & VNodeProps & AllowedComponentProps & ComponentCustomProps & Record<...>'.
+  Property 'players' is missing in type '{ key: string; teamName: string; isHome: boolean; }' but required in type '{ readonly teamName: string; readonly isHome: boolean; readonly players: Player[]; readonly "onPlayer-click"?: ((player: Player) => any) | undefined; }'.
+src/views/sport/SportDetailViewV2.vue(67,12): error TS2345: Argument of type '{ homeTeamName: string; awayTeamName: string; }' is not assignable to parameter of type '{ readonly homeTeamName: string; readonly awayTeamName: string; readonly homeTeamHistory: HistoryMatch[]; readonly awayTeamHistory: HistoryMatch[]; readonly "onMatch-click"?: ((match: HistoryMatch) => any) | undefined; } & VNodeProps & AllowedComponentProps & ComponentCustomProps & Record<...>'.
+  Type '{ homeTeamName: string; awayTeamName: string; }' is missing the following properties from type '{ readonly homeTeamName: string; readonly awayTeamName: string; readonly homeTeamHistory: HistoryMatch[]; readonly awayTeamHistory: HistoryMatch[]; readonly "onMatch-click"?: ((match: HistoryMatch) => any) | undefined; }': homeTeamHistory, awayTeamHistory
+src/views/StatsView.vue(166,30): error TS2307: Cannot find module '@/stores/user' or its corresponding type declarations.
+src/views/StatsView.vue(167,42): error TS2307: Cannot find module '@/api/user' or its corresponding type declarations.
+src/views/StatsView.vue(168,23): error TS2307: Cannot find module '@/components/stats/StatsCard.vue' or its corresponding type declarations.
+src/views/StatsView.vue(169,31): error TS2307: Cannot find module '@/components/stats/TimeRangeSelector.vue' or its corresponding type declarations.
+src/views/StatsView.vue(170,27): error TS2307: Cannot find module '@/components/stats/GameStatsItem.vue' or its corresponding type declarations.

@@ -1,0 +1,8 @@
+﻿src/components/market/MarketCard.vue(95,60): error TS2307: Cannot find module '@/api/sportsLive' or its corresponding type declarations.
+src/components/profile/ProfileTrendChart.vue(105,43): error TS2532: Object is possibly 'undefined'.
+src/views/LeaderboardView.vue(115,49): error TS2307: Cannot find module '@/api/leaderboard' or its corresponding type declarations.
+src/views/StatsView.vue(166,30): error TS2307: Cannot find module '@/stores/user' or its corresponding type declarations.
+src/views/StatsView.vue(167,42): error TS2307: Cannot find module '@/api/user' or its corresponding type declarations.
+src/views/StatsView.vue(168,23): error TS2307: Cannot find module '@/components/stats/StatsCard.vue' or its corresponding type declarations.
+src/views/StatsView.vue(169,31): error TS2307: Cannot find module '@/components/stats/TimeRangeSelector.vue' or its corresponding type declarations.
+src/views/StatsView.vue(170,27): error TS2307: Cannot find module '@/components/stats/GameStatsItem.vue' or its corresponding type declarations.
