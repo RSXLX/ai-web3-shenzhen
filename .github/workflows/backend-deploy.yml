@@ -55,16 +55,14 @@ jobs:
           # 1. 再次尝试确保服务停止 (防止上一步没停干净)
           systemctl --user stop kmarket-backend || true
 
-          # 2. 【关键】将旧的二进制文件强制移走 (重命名)
-          # mv 操作是原子的，即使文件正被占用也能成功
-          # 这样 /home/administrator/.../kmarket-backend 这个路径就空出来了
+          # 2. 将旧的二进制文件强制移走 (重命名)
           if [ -f ${{ env.DEPLOY_DIR }}/kmarket-backend ]; then
             mv ${{ env.DEPLOY_DIR }}/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend.old
           fi
 
           # 2.5 调试：列出构建目录，确认二进制位置
           echo "=== Debug: Listing build directory ==="
-          ls -R KM-main/apps/backend/target/release | head -n 20 || echo "Cannot list target dir"
+          ls -la KM-main/apps/backend/target/release/kmarket-backend || echo "Binary not found in expected location"
           echo "========================================"
 
           # 3. 复制新的二进制文件到该路径
@@ -72,7 +70,7 @@ jobs:
              cp KM-main/apps/backend/target/release/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend
           else
              echo "❌ Error: Source binary not found!"
-             ls -R KM-main/apps/backend/target || true
+             ls -la KM-main/apps/backend/target/release/ || true
              exit 1
           fi
 
@@ -81,33 +79,33 @@ jobs:
 
       - name: Generate Environment File
         run: |
-          cat > ${{ env.DEPLOY_DIR }}/.env << EOF
-          DATABASE_URL=${{ secrets.DATABASE_URL }}
-          SERVER_ADDR=${{ secrets.SERVER_ADDR }}
-          RUST_LOG=${{ secrets.RUST_LOG }}
-          ONCHAIN_ETH_ENABLED=${{ secrets.ONCHAIN_ETH_ENABLED }}
-          RPC_URL=${{ secrets.RPC_URL }}
-          CHAIN_ID=${{ secrets.CHAIN_ID }}
-          CONTRACT_ADDRESS=${{ secrets.CONTRACT_ADDRESS }}
-          TOKEN_ADDRESS=${{ secrets.TOKEN_ADDRESS }}
-          ADMIN_PRIVATE_KEY=${{ secrets.ADMIN_PRIVATE_KEY }}
-          MAX_GAS_PRICE=${{ secrets.MAX_GAS_PRICE }}
-          GAS_LIMIT=${{ secrets.GAS_LIMIT }}
-          ADMIN_JWT_SECRET=${{ secrets.ADMIN_JWT_SECRET }}
-          USER_JWT_SECRET=${{ secrets.USER_JWT_SECRET }}
-          SIWE_DOMAIN=${{ secrets.SIWE_DOMAIN }}
-          SIWE_URI=${{ secrets.SIWE_URI }}
-          SESSION_EXCHANGE_ENABLED=${{ secrets.SESSION_EXCHANGE_ENABLED }}
-          USER_ALLOWED_CHAIN_IDS=${{ secrets.USER_ALLOWED_CHAIN_IDS }}
-          FRONTEND_URL=${{ secrets.FRONTEND_URL }}
-          USE_LOCAL_BALANCE=${{ secrets.USE_LOCAL_BALANCE }}
-          KMARK_TOKEN_ADDRESS=${{ secrets.KMARK_TOKEN_ADDRESS }}
-          DAILY_REWARD_AMOUNT_KMARK=${{ secrets.DAILY_REWARD_AMOUNT_KMARK }}
-          TP_SL_SCAN_INTERVAL_MS=${{ secrets.TP_SL_SCAN_INTERVAL_MS }}
-          DASHSCOPE_API_KEY=${{ secrets.DASHSCOPE_API_KEY }}
-          NEXT_PUBLIC_AGENT_MODEL=${{ secrets.NEXT_PUBLIC_AGENT_MODEL }}
-          EOF
+          echo "DATABASE_URL=${{ secrets.DATABASE_URL }}" > ${{ env.DEPLOY_DIR }}/.env
+          echo "SERVER_ADDR=${{ secrets.SERVER_ADDR }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "RUST_LOG=${{ secrets.RUST_LOG }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "ONCHAIN_ETH_ENABLED=${{ secrets.ONCHAIN_ETH_ENABLED }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "RPC_URL=${{ secrets.RPC_URL }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "CHAIN_ID=${{ secrets.CHAIN_ID }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "CONTRACT_ADDRESS=${{ secrets.CONTRACT_ADDRESS }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "TOKEN_ADDRESS=${{ secrets.TOKEN_ADDRESS }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "ADMIN_PRIVATE_KEY=${{ secrets.ADMIN_PRIVATE_KEY }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "MAX_GAS_PRICE=${{ secrets.MAX_GAS_PRICE }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "GAS_LIMIT=${{ secrets.GAS_LIMIT }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "ADMIN_JWT_SECRET=${{ secrets.ADMIN_JWT_SECRET }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "USER_JWT_SECRET=${{ secrets.USER_JWT_SECRET }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "SIWE_DOMAIN=${{ secrets.SIWE_DOMAIN }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "SIWE_URI=${{ secrets.SIWE_URI }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "SESSION_EXCHANGE_ENABLED=${{ secrets.SESSION_EXCHANGE_ENABLED }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "USER_ALLOWED_CHAIN_IDS=${{ secrets.USER_ALLOWED_CHAIN_IDS }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "FRONTEND_URL=${{ secrets.FRONTEND_URL }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "USE_LOCAL_BALANCE=${{ secrets.USE_LOCAL_BALANCE }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "KMARK_TOKEN_ADDRESS=${{ secrets.KMARK_TOKEN_ADDRESS }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "DAILY_REWARD_AMOUNT_KMARK=${{ secrets.DAILY_REWARD_AMOUNT_KMARK }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "TP_SL_SCAN_INTERVAL_MS=${{ secrets.TP_SL_SCAN_INTERVAL_MS }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "DASHSCOPE_API_KEY=${{ secrets.DASHSCOPE_API_KEY }}" >> ${{ env.DEPLOY_DIR }}/.env
+          echo "NEXT_PUBLIC_AGENT_MODEL=${{ secrets.NEXT_PUBLIC_AGENT_MODEL }}" >> ${{ env.DEPLOY_DIR }}/.env
           chmod 600 ${{ env.DEPLOY_DIR }}/.env
+          echo "=== Generated .env file (first 3 lines) ==="
+          head -3 ${{ env.DEPLOY_DIR }}/.env | sed 's/=.*/=***/'
 
       - name: Start Service
         run: |
@@ -181,7 +179,7 @@ jobs:
              echo "Restoring from kmarket-backend.old..."
              mv kmarket-backend.old kmarket-backend
              chmod +x kmarket-backend
-          elif [ -f kmarket-backend.backup.* ]; then
+          else
              # Try to find latest backup if .old is missing
              LATEST_BACKUP=$(ls -t kmarket-backend.backup.* 2>/dev/null | head -n1)
              if [ -n "$LATEST_BACKUP" ]; then
