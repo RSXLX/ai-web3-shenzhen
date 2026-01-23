@@ -62,8 +62,19 @@ jobs:
             mv ${{ env.DEPLOY_DIR }}/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend.old
           fi
 
+          # 2.5 调试：列出构建目录，确认二进制位置
+          echo "=== Debug: Listing build directory ==="
+          ls -R KM-main/apps/backend/target/release | head -n 20 || echo "Cannot list target dir"
+          echo "========================================"
+
           # 3. 复制新的二进制文件到该路径
-          cp KM-main/apps/backend/target/release/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend
+          if [ -f "KM-main/apps/backend/target/release/kmarket-backend" ]; then
+             cp KM-main/apps/backend/target/release/kmarket-backend ${{ env.DEPLOY_DIR }}/kmarket-backend
+          else
+             echo "❌ Error: Source binary not found!"
+             ls -R KM-main/apps/backend/target || true
+             exit 1
+          fi
 
           # 4. 赋予执行权限
           chmod +x ${{ env.DEPLOY_DIR }}/kmarket-backend
@@ -153,7 +164,48 @@ jobs:
           tail -50 ${{ env.DEPLOY_DIR }}/kmarket-backend.log || true
           exit 1
 
+      - name: Rollback on Failure
+        if: failure()
+        run: |
+          echo "⚠️ Deployment failed, starting rollback..."
+          cd ${{ env.DEPLOY_DIR }}
+
+          # 1. Kill any failed new process
+          if [ -f ./kmarket-backend.pid ]; then
+             kill $(cat ./kmarket-backend.pid) 2>/dev/null || true
+             rm -f ./kmarket-backend.pid
+          fi
+
+          # 2. Restore old binary
+          if [ -f kmarket-backend.old ]; then
+             echo "Restoring from kmarket-backend.old..."
+             mv kmarket-backend.old kmarket-backend
+             chmod +x kmarket-backend
+          elif [ -f kmarket-backend.backup.* ]; then
+             # Try to find latest backup if .old is missing
+             LATEST_BACKUP=$(ls -t kmarket-backend.backup.* 2>/dev/null | head -n1)
+             if [ -n "$LATEST_BACKUP" ]; then
+                echo "Restoring from backup $LATEST_BACKUP..."
+                cp "$LATEST_BACKUP" kmarket-backend
+                chmod +x kmarket-backend
+             fi
+          fi
+
+          # 3. Restart old service
+          if [ -f kmarket-backend ]; then
+             echo "Restarting service..."
+             set -a
+             source ./.env
+             set +a
+             nohup ./kmarket-backend > ./kmarket-backend.log 2>&1 &
+             echo $! > ./kmarket-backend.pid
+             echo "✅ Rolled back and restarted service (PID: $(cat ./kmarket-backend.pid))"
+          else
+             echo "❌ CRITICAL: No binary found for rollback!"
+          fi
+
       - name: Cleanup Old Backups
+        if: success()
         run: |
           cd ${{ env.DEPLOY_DIR }}
           ls -t kmarket-backend.backup.* 2>/dev/null | tail -n +4 | xargs rm -f || true

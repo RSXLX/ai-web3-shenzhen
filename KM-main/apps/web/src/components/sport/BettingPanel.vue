@@ -553,6 +553,7 @@ function handleConfirmBet() {
   background: var(--border-main, #2D2E30);
   border-radius: 3px;
   outline: none;
+  appearance: none;
   -webkit-appearance: none;
 }
 
