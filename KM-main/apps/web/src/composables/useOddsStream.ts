@@ -86,7 +86,6 @@ export function useOddsStream(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let isManualClose = false;
-  let lastReceivedTs: string | null = null;
 
   // 构建 WebSocket URL
   const getWsUrl = (): string => {
@@ -188,11 +187,6 @@ export function useOddsStream(
             oddsHistory.value = data.series;
           }
           
-          // 更新最后接收时间
-          if (data.series.length > 0) {
-            lastReceivedTs = data.series[data.series.length - 1].ts;
-          }
-          
           console.log(`[useOddsStream] Received ${data.series.length} history points (incremental: ${!!data.incremental})`);
         }
         isLoading.value = false;
@@ -208,7 +202,6 @@ export function useOddsStream(
           clock: data.clock,
         };
         oddsHistory.value.push(tick);
-        lastReceivedTs = tick.ts;
         break;
 
       case 'pong':
@@ -293,7 +286,6 @@ export function useOddsStream(
     if (newId !== oldId && newId) {
       console.log('[useOddsStream] MarketId changed, reconnecting...');
       oddsHistory.value = [];
-      lastReceivedTs = null;
       disconnect();
       if (autoConnect) {
         connect();
