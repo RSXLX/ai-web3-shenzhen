@@ -127,10 +127,8 @@ export async function switchChain(chainId: number): Promise<void> {
   } catch (error: any) {
     // 如果链不存在，尝试添加
     if (error.code === 4902) {
-      if (chainId === 56) {
-        await addBscMainnet();
-      } else if (chainId === 97) {
-        await addBscTestnet();
+      if (chainId === 133) {
+        await addHashKeyTestnet();
       } else {
         throw new Error(`不支持添加链 ${chainId}`);
       }
@@ -141,55 +139,33 @@ export async function switchChain(chainId: number): Promise<void> {
 }
 
 /**
- * 添加 BSC 主网
+ * 添加 HashKey Chain Testnet
  */
-async function addBscMainnet(): Promise<void> {
+async function addHashKeyTestnet(): Promise<void> {
   const provider = getEthereumProvider();
   if (!provider) throw new Error('请安装 MetaMask');
   await provider.request({
     method: 'wallet_addEthereumChain',
     params: [{
-      chainId: '0x38',
-      chainName: 'BNB Smart Chain',
+      chainId: '0x85', // 133
+      chainName: 'HashKey Chain Testnet',
       nativeCurrency: {
-        name: 'BNB',
-        symbol: 'BNB',
+        name: 'HashKey Token',
+        symbol: 'HSK',
         decimals: 18,
       },
-      rpcUrls: ['https://bsc-dataseed.binance.org/'],
-      blockExplorerUrls: ['https://bscscan.com/'],
+      rpcUrls: ['https://testnet.hsk.xyz'],
+      blockExplorerUrls: ['https://testnet-explorer.hsk.xyz'],
     }],
   });
 }
 
 /**
- * 添加 BSC 测试网
- */
-async function addBscTestnet(): Promise<void> {
-  const provider = getEthereumProvider();
-  if (!provider) throw new Error('请安装 MetaMask');
-  await provider.request({
-    method: 'wallet_addEthereumChain',
-    params: [{
-      chainId: '0x61',
-      chainName: 'BNB Smart Chain Testnet',
-      nativeCurrency: {
-        name: 'tBNB',
-        symbol: 'tBNB',
-        decimals: 18,
-      },
-      rpcUrls: ['https://data-seed-prebsc-1-s1.binance.org:8545/'],
-      blockExplorerUrls: ['https://testnet.bscscan.com/'],
-    }],
-  });
-}
-
-/**
- * 检查是否在支持的 BSC 链上
+ * 检查是否在支持的链上
  */
 export async function isSupportedChain(): Promise<boolean> {
   const chainId = await getChainId();
-  return chainId === 56 || chainId === 97;
+  return chainId === 133;
 }
 
 // ============ KMARK Token 授权相关 ============

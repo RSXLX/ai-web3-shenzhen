@@ -510,7 +510,7 @@ pub async fn post_events(state: web::Data<AppState>, body: web::Json<EventBody>)
 async fn publish(state: &AppState, key: &str, payload: String) {
     let mut map = state.live_channels.write().await;
     let tx = map.entry(key.to_string()).or_insert_with(|| tokio::sync::broadcast::channel::<String>(1024).0.clone());
-    tracing::info!(target: "sports_live_sse_publish", "send key={} payload_len={}", key, payload.len());
+
     let _ = tx.send(payload);
 }
 
@@ -1289,6 +1289,21 @@ pub async fn sim_stop(state: web::Data<AppState>, body: web::Json<SimStopBody>) 
         let digits: String = fid.chars().filter(|c| c.is_ascii_digit()).collect();
         digits.parse::<i64>().unwrap_or(0)
     });
+    
+    // 保障措施：在结束前确保 live_odds 有值
+    tracing::info!(target: "sim_stop", "Ensuring live_odds snapshot for fixture_id={}", fid);
+    let _ = sqlx::query(
+        r#"UPDATE markets 
+           SET live_odds_home_bps = COALESCE(live_odds_home_bps, odds_home_bps),
+               live_odds_away_bps = COALESCE(live_odds_away_bps, odds_away_bps),
+               live_odds_updated_at = COALESCE(live_odds_updated_at, NOW())
+           WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)
+             AND (live_odds_home_bps IS NULL OR live_odds_home_bps = 0)"#
+    )
+    .bind(fid_num)
+    .execute(&state.db_pool)
+    .await;
+    
     // 更新市场状态为 closed
     let _ = sqlx::query("UPDATE markets SET status = 'closed', sim_ends_at = NOW(), end_time = NOW() WHERE id = (SELECT id FROM markets WHERE market_id = $1 ORDER BY id DESC LIMIT 1)")
         .bind(fid_num)

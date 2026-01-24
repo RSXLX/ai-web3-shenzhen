@@ -28,7 +28,7 @@ pub async fn wallet_login(state: web::Data<AppState>, payload: web::Json<WalletL
     let message = payload.message.trim();
     let chain_id = payload.chain_id;
 
-    if !(chain_id == 56 || chain_id == 97) {
+    if chain_id != 133 {
         return Ok(HttpResponse::BadRequest().json(ApiResponse::<()>::error("unsupported_chain", "unsupported chain")));
     }
 
@@ -195,7 +195,7 @@ fn is_allowed_chain(c: u64) -> bool {
         let set: std::collections::HashSet<u64> = v.split(',').filter_map(|s| s.trim().parse::<u64>().ok()).collect();
         return set.is_empty() || set.contains(&c);
     }
-    c == 56 || c == 97
+    c == 133
 }
 
 pub async fn logout(_state: web::Data<AppState>) -> Result<HttpResponse> {

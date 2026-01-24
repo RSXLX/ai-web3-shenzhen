@@ -51,8 +51,8 @@ watch([isConnected, address], async ([connected, addr]) => {
 
 // 监听链变化
 watch(chainId, (newChainId) => {
-  if (newChainId && newChainId !== 56 && newChainId !== 97) {
-    console.warn('当前网络不受支持，请切换到 BSC');
+  if (newChainId && newChainId !== 133) {
+    console.warn('当前网络不受支持，请切换到 HashKey Chain Testnet');
   }
 });
 
@@ -63,7 +63,7 @@ async function performSiweLogin() {
   const { ethers } = await import('ethers');
   const provider = new ethers.providers.Web3Provider(walletProvider.value);
   const signer = provider.getSigner();
-  const currentChainId = chainId.value || 97;
+  const currentChainId = chainId.value || 133;
 
   // 获取 nonce
   const { getNonce, verify } = await import('../api/auth');

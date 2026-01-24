@@ -1229,12 +1229,14 @@ pub async fn get_cash_out_quote(
     
     let fee_rate = 0.02;  // 2% 手续费
     
-    // 平仓价值 = 保证金 × (入场赔率 / 当前赔率) × (1 - 手续费率)
-    // 注：使用欧式赔率公式，当前赔率越低（胜算越高），平仓价值越高
-    let odds_ratio = entry_odds / current_odds;
-    let raw_cash_out = margin * odds_ratio;
-    let fee_amount = raw_cash_out * fee_rate;
-    let cash_out_value = raw_cash_out - fee_amount;
+    // 平仓价值计算（新逻辑：赔率差价模式）
+    // 公式：平仓价值 = 本金 + (本金 × (当前赔率 - 买入赔率)) - 手续费
+    // 注意：与结算逻辑保持一致
+    let odds_diff = current_odds - entry_odds;
+    let raw_pnl = margin * odds_diff;  // 基于保证金计算的盈亏
+    let cash_out_value_before_fee = margin + raw_pnl;  // 平仓总价值（本金+盈亏）
+    let fee_amount = cash_out_value_before_fee.max(0.0) * fee_rate;  // 手续费基于正值收益
+    let cash_out_value = cash_out_value_before_fee - fee_amount;
     
     // 盈亏 = 平仓价值 - 保证金
     let profit = cash_out_value - margin;
@@ -1381,11 +1383,14 @@ pub async fn execute_cash_out(
     };
     
     let fee_rate = 0.02;
-    // 公式修正：Margin * (Entry / Current)
-    let odds_ratio = entry_odds / current_odds;
-    let raw_cash_out = margin * odds_ratio;
-    let fee_amount = raw_cash_out * fee_rate;
-    let actual_value = raw_cash_out - fee_amount;
+    
+    // 平仓价值计算（新逻辑：赔率差价模式）
+    // 与 get_cash_out_quote 保持一致
+    let odds_diff = current_odds - entry_odds;
+    let raw_pnl = margin * odds_diff;
+    let cash_out_value_before_fee = margin + raw_pnl;
+    let fee_amount = cash_out_value_before_fee.max(0.0) * fee_rate;
+    let actual_value = cash_out_value_before_fee - fee_amount;
     
     // 5. 滑点检查 (仅检查负向滑点)
     let min_acceptable = req.expected_value * (1.0 - req.slippage_bps as f64 / 10000.0);

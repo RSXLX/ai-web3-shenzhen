@@ -86,15 +86,23 @@
           </div>
         </div>
         
-        <!-- 赔率显示区域 -->
-        <div class="match-odds" v-if="match.odds && (match.odds.home > 0 || match.odds.away > 0)">
+        <!-- 赔率显示区域（赛前/赛中） -->
+        <div class="match-odds" v-if="match.gameStatusId !== 3 && match.odds && (match.odds.home > 0 || match.odds.away > 0)">
           <div class="odd-btn" @click.stop="quickBet(match, 'home')">
             <span>{{ t('common.home') }}</span>
-            <span class="odd-value">{{ match.odds.home.toFixed(2) }}</span>
+            <span class="odd-value">{{ formatOdds(match.odds.home) }}</span>
           </div>
           <div class="odd-btn" @click.stop="quickBet(match, 'away')">
             <span>{{ t('common.away') }}</span>
-            <span class="odd-value">{{ match.odds.away.toFixed(2) }}</span>
+            <span class="odd-value">{{ formatOdds(match.odds.away) }}</span>
+          </div>
+        </div>
+
+        <!-- 获胜方展示（赛后） -->
+        <div class="result-row" v-else-if="match.gameStatusId === 3">
+          <div class="winner-display" :class="getWinnerClass(match)">
+            <span class="winner-icon">{{ getWinnerIcon(match) }}</span>
+            <span class="winner-text">{{ getWinnerText(match) }}</span>
           </div>
         </div>
 
@@ -179,6 +187,40 @@ const quickBet = (match: any, team: string) => {
   console.log('Quick bet:', match.id, team);
   // Implementation goes here
 };
+
+// 格式化赔率
+function formatOdds(odds: number): string {
+  if (!odds || odds <= 0) return '--';
+  return odds.toFixed(2);
+}
+
+// 获取获胜方样式类
+function getWinnerClass(match: any): string {
+  const homeScore = match.homeTeam?.score || 0;
+  const awayScore = match.awayTeam?.score || 0;
+  if (homeScore > awayScore) return 'winner-home';
+  if (awayScore > homeScore) return 'winner-away';
+  return 'winner-draw';
+}
+
+// 获取获胜方图标
+function getWinnerIcon(match: any): string {
+  const homeScore = match.homeTeam?.score || 0;
+  const awayScore = match.awayTeam?.score || 0;
+  if (homeScore === awayScore) return '⚖️';
+  return '🏆';
+}
+
+// 获取获胜方文本
+function getWinnerText(match: any): string {
+  const homeScore = match.homeTeam?.score || 0;
+  const awayScore = match.awayTeam?.score || 0;
+  const homeName = match.homeTeam?.teamAbbreviation || match.homeTeam?.teamName || 'HOME';
+  const awayName = match.awayTeam?.teamAbbreviation || match.awayTeam?.teamName || 'AWAY';
+  if (homeScore > awayScore) return `${homeName} WIN`;
+  if (awayScore > homeScore) return `${awayName} WIN`;
+  return 'DRAW';
+}
 
 // 数据轮询定时器
 let pollingTimer: number | null = null;
@@ -564,5 +606,52 @@ onUnmounted(() => {
 
 .odd-btn:hover .odd-value {
   color: var(--color-brand-hover);
+}
+
+/* 赛后获胜方展示 */
+.result-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-main);
+}
+
+.winner-display {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1.25rem;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  width: 100%;
+  justify-content: center;
+}
+
+.winner-home {
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.15), rgba(34, 197, 94, 0.05));
+  color: var(--color-yes, #22c55e);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.winner-away {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(239, 68, 68, 0.05));
+  color: var(--color-no, #ef4444);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.winner-draw {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-main);
+}
+
+.winner-icon {
+  font-size: 1rem;
+}
+
+.winner-text {
+  letter-spacing: 0.05em;
 }
 </style>

@@ -67,7 +67,7 @@
               @click.stop="handleTrade(featuredMarket, 'home')"
             >
               <span class="team-abbr">{{ featuredMarket.homeAbbr }}</span>
-              <span class="odds-value">{{ formatOddsPercent(featuredMarket.homeOdds) }}</span>
+              <span class="odds-value">{{ formatOddsValue(featuredLiveOdds.home || featuredMarket.homeOdds) }}</span>
             </button>
             <button class="odds-btn tie" disabled>
               <span class="team-abbr">TIE</span>
@@ -77,7 +77,7 @@
               @click.stop="handleTrade(featuredMarket, 'away')"
             >
               <span class="team-abbr">{{ featuredMarket.awayAbbr }}</span>
-              <span class="odds-value">{{ formatOddsPercent(featuredMarket.awayOdds) }}</span>
+              <span class="odds-value">{{ formatOddsValue(featuredLiveOdds.away || featuredMarket.awayOdds) }}</span>
             </button>
           </div>
 
@@ -181,16 +181,24 @@
           </div>
         </div>
 
-        <!-- 赔率按钮 -->
-        <div class="odds-row">
+        <!-- 赔率按钮（赛前/赛中） -->
+        <div class="odds-row" v-if="market.status !== 'final'">
           <button class="odds-button home" @click.stop="handleTrade(market, 'home')">
             <span class="odds-label">{{ market.homeAbbr }}</span>
-            <span class="odds-percent">{{ formatOddsPercent(market.homeOdds) }}</span>
+            <span class="odds-percent">{{ formatOddsValue(getLiveOdds(market).home || market.homeOdds) }}</span>
           </button>
           <button class="odds-button away" @click.stop="handleTrade(market, 'away')">
             <span class="odds-label">{{ market.awayAbbr }}</span>
-            <span class="odds-percent">{{ formatOddsPercent(market.awayOdds) }}</span>
+            <span class="odds-percent">{{ formatOddsValue(getLiveOdds(market).away || market.awayOdds) }}</span>
           </button>
+        </div>
+
+        <!-- 获胜方展示（赛后） -->
+        <div class="result-row" v-else>
+          <div class="winner-display" :class="getWinnerClass(market)">
+            <span class="winner-icon">{{ getWinnerIcon(market) }}</span>
+            <span class="winner-text">{{ getWinnerText(market) }}</span>
+          </div>
         </div>
 
 
@@ -297,9 +305,9 @@ const markets = computed<MarketInfo[]>(() => {
   }
   
   return matches1.value.map((match: any) => {
-    // 计算赔率：从 bps (basis points, 0.0001) 转换为小数赔率
-    const homeOdds = match.odds?.home > 0 ? (1 / match.odds.home) : 1.80;
-    const awayOdds = match.odds?.away > 0 ? (1 / match.odds.away) : 2.00;
+    // 直接使用 store 中已转换的小数赔率（0 表示缺失）
+    const homeOdds = match.odds?.home > 0 ? match.odds.home : 0;
+    const awayOdds = match.odds?.away > 0 ? match.odds.away : 0;
     
     // 提取球队名称
     const homeTeam = match.homeTeam?.teamName || match._raw?.home_name || 'Home';
@@ -364,10 +372,9 @@ async function initLoad() {
 }
 
 // 格式化函数
-function formatOddsPercent(odds: number): string {
-  if (!odds || odds <= 0) return '0%';
-  const percent = Math.round((1 / odds) * 100);
-  return `${percent}%`;
+function formatOddsValue(odds: number): string {
+  if (!odds || odds <= 0) return '--';  // 缺失时显示明确标识
+  return odds.toFixed(2);
 }
 
 function formatVolume(volume?: number): string {
@@ -519,6 +526,41 @@ function getLiveScore(market: MarketInfo) {
     return { home: liveData.homeScore, away: liveData.awayScore };
   }
   return { home: market.homeScore, away: market.awayScore };
+}
+
+// 获取市场的实时赔率（优先使用 WebSocket 数据）
+function getLiveOdds(market: MarketInfo) {
+  const liveData = liveMarketData.value.get(market.marketId);
+  if (liveData && (liveData.homeOdds > 0 || liveData.awayOdds > 0)) {
+    return { home: liveData.homeOdds, away: liveData.awayOdds };
+  }
+  return { home: 0, away: 0 };
+}
+
+// 获取获胜方样式类
+function getWinnerClass(market: MarketInfo): string {
+  const homeScore = getLiveScore(market).home;
+  const awayScore = getLiveScore(market).away;
+  if (homeScore > awayScore) return 'winner-home';
+  if (awayScore > homeScore) return 'winner-away';
+  return 'winner-draw';
+}
+
+// 获取获胜方图标
+function getWinnerIcon(market: MarketInfo): string {
+  const homeScore = getLiveScore(market).home;
+  const awayScore = getLiveScore(market).away;
+  if (homeScore === awayScore) return '⚖️';
+  return '🏆';
+}
+
+// 获取获胜方文本
+function getWinnerText(market: MarketInfo): string {
+  const homeScore = getLiveScore(market).home;
+  const awayScore = getLiveScore(market).away;
+  if (homeScore > awayScore) return `${market.homeTeam} WIN`;
+  if (awayScore > homeScore) return `${market.awayTeam} WIN`;
+  return 'DRAW';
 }
 
 // 监听市场列表变化，触发 WebSocket 连接管理
@@ -1076,6 +1118,50 @@ onUnmounted(() => {
   color: var(--color-no);
 }
 
+/* 赛后获胜方展示 */
+.result-row {
+  display: flex;
+  justify-content: center;
+  padding: 0.5rem 0;
+}
+
+.winner-display {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1.25rem;
+  border-radius: var(--radius-lg);
+  font-weight: 700;
+  font-size: 0.875rem;
+  width: 100%;
+  justify-content: center;
+}
+
+.winner-home {
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.15), rgba(34, 197, 94, 0.05));
+  color: var(--color-yes);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.winner-away {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(239, 68, 68, 0.05));
+  color: var(--color-no);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.winner-draw {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-main);
+}
+
+.winner-icon {
+  font-size: 1rem;
+}
+
+.winner-text {
+  letter-spacing: 0.05em;
+}
 
 
 /* 加载状态 */

@@ -44,7 +44,7 @@ async function main() {
   // 步骤 2: 部署 PredictionMarket
   // ============================================
   console.log("2. 部署 PredictionMarket 合约...");
-  const PredictionMarket = await ethers.getContractFactory("PredictionMarket");
+  const PredictionMarket = await ethers.getContractFactory("contracts/PredictionMarket.sol:PredictionMarket");
   const predictionMarket = await PredictionMarket.deploy(tokenAddress, deployer.address);
   await predictionMarket.waitForDeployment();
 

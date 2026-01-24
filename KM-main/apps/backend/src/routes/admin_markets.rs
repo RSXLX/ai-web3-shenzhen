@@ -360,7 +360,22 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
         )));
     }
     
-    tracing::info!(target: "kmarket_backend", "[settle_market] update market id={}", id);
+    // 保障措施：确保 live_odds 有值，如果为空则使用初始赔率
+    tracing::info!(target: "kmarket_backend", "[settle_market] ensuring live_odds snapshot for market id={}", id);
+    let _ = sqlx::query(
+        r#"UPDATE markets 
+           SET live_odds_home_bps = COALESCE(live_odds_home_bps, odds_home_bps),
+               live_odds_away_bps = COALESCE(live_odds_away_bps, odds_away_bps),
+               live_odds_updated_at = COALESCE(live_odds_updated_at, NOW())
+           WHERE id = $1 
+             AND (live_odds_home_bps IS NULL OR live_odds_home_bps = 0)"#
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    tracing::info!(target: "kmarket_backend", "[settle_market] update market status id={}", id);
     let _ = sqlx::query("UPDATE markets SET status = 'settled', winning_option = $1, resolved_at = $2 WHERE id = $3")
         .bind(p.winning_option)
         .bind(resolved_at)
@@ -368,6 +383,27 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
         .execute(&mut *tx)
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+
+    // 读取市场赔率（用于结算）
+    tracing::info!(target: "kmarket_backend", "[settle_market] fetching market odds for settlement id={}", id);
+    let market_odds = sqlx::query(
+        "SELECT live_odds_home_bps, live_odds_away_bps, odds_home_bps, odds_away_bps FROM markets WHERE id = $1"
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    let live_home_bps: i32 = market_odds.try_get("live_odds_home_bps").unwrap_or(0);
+    let live_away_bps: i32 = market_odds.try_get("live_odds_away_bps").unwrap_or(0);
+    let odds_home_bps: i32 = market_odds.try_get("odds_home_bps").unwrap_or(20000);
+    let odds_away_bps: i32 = market_odds.try_get("odds_away_bps").unwrap_or(20000);
+    
+    tracing::info!(
+        target: "kmarket_backend", 
+        "[settle_market] market odds: live_home_bps={}, live_away_bps={}, fallback_home_bps={}, fallback_away_bps={}",
+        live_home_bps, live_away_bps, odds_home_bps, odds_away_bps
+    );
 
     // 注意: orders.market_id 存储的是 markets.id (DB ID)，不是 markets.market_id (业务ID)
     // 所以这里直接用 id 查询订单
@@ -386,16 +422,53 @@ pub async fn settle_market(req: HttpRequest, state: web::Data<AppState>, path: w
         let amount_dec: bigdecimal::BigDecimal = r.try_get("amount").unwrap_or_else(|_| bigdecimal::BigDecimal::from(0));
         let amount = amount_dec.to_f64().unwrap_or(0.0);
         let odds_dec: bigdecimal::BigDecimal = r.try_get("odds").unwrap_or_else(|_| bigdecimal::BigDecimal::from(1));
-        let odds = odds_dec.to_f64().unwrap_or(1.0);
+        let buy_odds = odds_dec.to_f64().unwrap_or(1.0);  // 用户买入时的赔率
         let option: i16 = r.try_get("option").unwrap_or(0);
+        
+        // 根据 option 获取结束赔率（live_odds 或回退到初始赔率）
+        let (close_odds, odds_source) = match option {
+            1 => {
+                if live_home_bps > 0 {
+                    (live_home_bps as f64 / 10000.0, "live")
+                } else {
+                    (odds_home_bps as f64 / 10000.0, "fallback_initial")
+                }
+            },
+            2 => {
+                if live_away_bps > 0 {
+                    (live_away_bps as f64 / 10000.0, "live")
+                } else {
+                    (odds_away_bps as f64 / 10000.0, "fallback_initial")
+                }
+            },
+            _ => (buy_odds, "default_buy_odds")  // 默认使用买入赔率
+        };
+        
         // winning_option: 0 = 主队赢, 1 = 客队赢
         // order.option: 1 = 主队, 2 = 客队
         let is_draw = !(p.winning_option == 0 || p.winning_option == 1);
         // 映射转换: winning_option=0 对应 option=1, winning_option=1 对应 option=2
         let is_win = !is_draw && ((p.winning_option == 0 && option == 1) || (p.winning_option == 1 && option == 2));
-        let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
-        let close_pnl = if is_draw { 0.0 } else { close_price - amount };
-        tracing::info!(target: "kmarket_backend", "[settle_market] order id={} user_id={} option={} is_draw={} is_win={} close_price={} close_pnl={}", oid, uid, option, is_draw, is_win, close_price, close_pnl);
+        
+        // 新结算逻辑：基于赔率差价计算
+        let (close_price, close_pnl) = if is_draw {
+            // 平局：返还本金
+            (amount, 0.0)
+        } else if is_win {
+            // 胜利：基于赔率差价计算收益
+            let odds_diff = close_odds - buy_odds;
+            let pnl = amount * odds_diff;
+            (amount + pnl, pnl)
+        } else {
+            // 失败：全损
+            (0.0, -amount)
+        };
+        
+        tracing::info!(
+            target: "settlement",
+            "[settle_market] order id={} user_id={} option={} is_draw={} is_win={} buy_odds={:.4} close_odds={:.4} (source: {}) odds_diff={:.4} close_price={:.2} close_pnl={:.2}",
+            oid, uid, option, is_draw, is_win, buy_odds, close_odds, odds_source, close_odds - buy_odds, close_price, close_pnl
+        );
         let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
             .bind(resolved_at)
             .bind(close_price)
@@ -593,6 +666,22 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
     
     if winning.is_none() { winning = p.winning_option; }
     let resolved_at = p.resolved_at.unwrap_or_else(|| chrono::Utc::now());
+    
+    // 保障措施：确保 live_odds 有值
+    tracing::info!(target: "kmarket_backend", "[settle_market_and_orders] ensuring live_odds snapshot for market id={}", id);
+    let _ = sqlx::query(
+        r#"UPDATE markets 
+           SET live_odds_home_bps = COALESCE(live_odds_home_bps, odds_home_bps),
+               live_odds_away_bps = COALESCE(live_odds_away_bps, odds_away_bps),
+               live_odds_updated_at = COALESCE(live_odds_updated_at, NOW())
+           WHERE id = $1 
+             AND (live_odds_home_bps IS NULL OR live_odds_home_bps = 0)"#
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
     let _ = sqlx::query("UPDATE markets SET status = 'settled', winning_option = $1, resolved_at = $2 WHERE id = $3")
         .bind(winning.unwrap_or(1))
         .bind(resolved_at)
@@ -600,6 +689,20 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
         .execute(&mut *tx)
         .await
         .map_err(|e| { tracing::error!(target: "kmarket_backend", "[结算+订单] 更新市场失败: {:?}", e); actix_web::error::ErrorInternalServerError(e) })?;
+    
+    // 读取市场赔率
+    let market_odds = sqlx::query(
+        "SELECT live_odds_home_bps, live_odds_away_bps, odds_home_bps, odds_away_bps FROM markets WHERE id = $1"
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
+    
+    let live_home_bps: i32 = market_odds.try_get("live_odds_home_bps").unwrap_or(0);
+    let live_away_bps: i32 = market_odds.try_get("live_odds_away_bps").unwrap_or(0);
+    let odds_home_bps: i32 = market_odds.try_get("odds_home_bps").unwrap_or(20000);
+    let odds_away_bps: i32 = market_odds.try_get("odds_away_bps").unwrap_or(20000);;
     
     // 注意: orders.market_id 存储的是 markets.id (DB ID)，不是 markets.market_id (业务ID)
     // 所以这里直接用 id 查询订单
@@ -617,15 +720,50 @@ pub async fn settle_market_and_orders(req: HttpRequest, state: web::Data<AppStat
         let amount_dec: bigdecimal::BigDecimal = r.try_get("amount").unwrap_or_else(|_| bigdecimal::BigDecimal::from(0));
         let amount = amount_dec.to_f64().unwrap_or(0.0);
         let odds_dec: bigdecimal::BigDecimal = r.try_get("odds").unwrap_or_else(|_| bigdecimal::BigDecimal::from(1));
-        let odds = odds_dec.to_f64().unwrap_or(1.0);
+        let buy_odds = odds_dec.to_f64().unwrap_or(1.0);
         let option: i16 = r.try_get("option").unwrap_or(0);
+        
+        // 根据 option 获取结束赔率
+        let (close_odds, odds_source) = match option {
+            1 => {
+                if live_home_bps > 0 {
+                    (live_home_bps as f64 / 10000.0, "live")
+                } else {
+                    (odds_home_bps as f64 / 10000.0, "fallback_initial")
+                }
+            },
+            2 => {
+                if live_away_bps > 0 {
+                    (live_away_bps as f64 / 10000.0, "live")
+                } else {
+                    (odds_away_bps as f64 / 10000.0, "fallback_initial")
+                }
+            },
+            _ => (buy_odds, "default_buy_odds")
+        };
+        
         // winning_option: 0 = 主队赢, 1 = 客队赢
         // order.option: 1 = 主队, 2 = 客队
         let is_draw = winning.map(|w| !(w == 0 || w == 1)).unwrap_or(false);
         // 映射转换: winning_option=0 对应 option=1, winning_option=1 对应 option=2
         let is_win = !is_draw && winning.map(|w| (w == 0 && option == 1) || (w == 1 && option == 2)).unwrap_or(false);
-        let close_price = if is_draw { amount } else if is_win { amount * odds } else { 0.0 };
-        let close_pnl = if is_draw { 0.0 } else { close_price - amount };
+        
+        // 新结算逻辑：基于赔率差价
+        let (close_price, close_pnl) = if is_draw {
+            (amount, 0.0)
+        } else if is_win {
+            let odds_diff = close_odds - buy_odds;
+            let pnl = amount * odds_diff;
+            (amount + pnl, pnl)
+        } else {
+            (0.0, -amount)
+        };
+        
+        tracing::info!(
+            target: "settlement",
+            "[settle_market_and_orders] order id={} buy_odds={:.4} close_odds={:.4} (source: {}) close_pnl={:.2}",
+            oid, buy_odds, close_odds, odds_source, close_pnl
+        );
         let _ = sqlx::query("UPDATE orders SET status = 'settled', closed_at = $1, close_price = $2, close_pnl = $3 WHERE id = $4")
             .bind(resolved_at)
             .bind(close_price)

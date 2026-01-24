@@ -154,22 +154,19 @@ watch(() => userStore.error, (error) => {
 // 网络信息 - 使用 Web3Modal 的 chainId
 const networkClass = computed(() => {
   const id = chainId.value;
-  if (id === 56) return 'bsc-mainnet';
-  if (id === 97) return 'bsc-testnet';
+  if (id === 133) return 'hashkey-testnet';
   return 'unknown';
 });
 
 const networkName = computed(() => {
   const id = chainId.value;
-  if (id === 56) return 'BSC Mainnet';
-  if (id === 97) return 'BSC Testnet';
+  if (id === 133) return 'HashKey Testnet';
   return id ? `Chain ${id}` : 'Unknown';
 });
 
 const networkShort = computed(() => {
   const id = chainId.value;
-  if (id === 56) return 'BSC';
-  if (id === 97) return 'tBSC';
+  if (id === 133) return 'HSK';
   return id ? id.toString() : '?';
 });
 
@@ -235,11 +232,11 @@ async function performLogin() {
     isLoggingIn.value = true;
     userStore.error = '';
 
-    const currentChainId = chainId.value || 97;
+    const currentChainId = chainId.value || 133;
     
     // 检查是否在支持的链上
-    if (currentChainId !== 56 && currentChainId !== 97) {
-      userStore.error = '请切换到 BSC 网络';
+    if (currentChainId !== 133) {
+      userStore.error = '请切换到 HashKey Chain Testnet';
       return;
     }
 

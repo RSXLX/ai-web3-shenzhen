@@ -12,7 +12,7 @@ impl OrderRepository {
     pub fn new(db_pool: PgPool) -> Self { Self { db_pool } }
 
     pub async fn create(&self, req: CreateOrderRequest) -> Result<Order, DataAccessError> {
-        if req.order_id <= 0 || req.user_id <= 0 || req.market_id <= 0 || req.amount <= 0.0 || req.odds <= 0.0 || (req.option != 0 && req.option != 1) {
+        if req.order_id <= 0 || req.user_id <= 0 || req.market_id <= 0 || req.amount <= 0.0 || req.odds <= 0.0 || (req.option != 1 && req.option != 2 && req.option != 0) {
             return Err(DataAccessError::InvalidArgument("order fields".into()));
         }
         let rec = sqlx::query_as::<_, Order>(
@@ -48,7 +48,7 @@ impl OrderRepository {
 
     /// Create order and write audit log atomically in a transaction
     pub async fn create_with_audit(&self, req: CreateOrderRequest) -> Result<Order, DataAccessError> {
-        if req.order_id <= 0 || req.user_id <= 0 || req.market_id <= 0 || req.amount <= 0.0 || req.odds <= 0.0 || (req.option != 0 && req.option != 1) {
+        if req.order_id <= 0 || req.user_id <= 0 || req.market_id <= 0 || req.amount <= 0.0 || req.odds <= 0.0 || (req.option != 1 && req.option != 2 && req.option != 0) {
             return Err(DataAccessError::InvalidArgument("order fields".into()));
         }
         let mut tx = self.db_pool.begin().await.map_err(translate_sqlx_error)?;
@@ -97,7 +97,7 @@ impl OrderRepository {
     pub async fn create_with_audit_detail(&self, req: CreateOrderRequest, detail: serde_json::Value) -> Result<Order, DataAccessError> {
         tracing::debug!(target: "kmarket_backend", "order_repo: create_with_audit_detail start, order_id={}, user_id={}, market_id={}", req.order_id, req.user_id, req.market_id);
 
-        if req.order_id <= 0 || req.user_id <= 0 || req.market_id <= 0 || req.amount <= 0.0 || req.odds <= 0.0 || (req.option != 0 && req.option != 1) {
+        if req.order_id <= 0 || req.user_id <= 0 || req.market_id <= 0 || req.amount <= 0.0 || req.odds <= 0.0 || (req.option != 1 && req.option != 2 && req.option != 0) {
             tracing::error!(target: "kmarket_backend", "order_repo: invalid arguments, order_id={}, user_id={}, market_id={}, amount={}, odds={}, option={}", req.order_id, req.user_id, req.market_id, req.amount, req.odds, req.option);
             return Err(DataAccessError::InvalidArgument("order fields".into()));
         }

@@ -94,40 +94,22 @@
       </div>
     </div>
 
-    <!-- 下注面板 + 胜率折线图 -->
+    <!-- 下注面板 + 赔率折线图 -->
     <div class="betting-chart-section">
-      <!-- 左列：胜率折线图 + 我的预测 -->
+      <!-- 左列：赔率折线图 + 我的预测 -->
       <div class="left-column">
-        <!-- 胜率折线图（暂时隐藏）
-        <div class="chart-container">
-        <div class="chart-header">
-          <div class="chart-legend-inline">
-            <div class="legend-item home">
-              <span class="legend-dot"></span>
-              <span class="team-name">{{ matchData.homeTeam.name }} {{ t('common.odds') }}</span>
-            </div>
-            <div class="legend-item away">
-              <span class="legend-dot"></span>
-              <span class="team-name">{{ matchData.awayTeam.name }} {{ t('common.odds') }}</span>
-            </div>
-          </div>
-          
-          <div class="time-range-tabs">
-            <button 
-              v-for="range in chartTimeRanges" 
-              :key="range.value"
-              class="time-tab"
-              :class="{ active: selectedChartRange === range.value }"
-              @click="changeChartTimeRange(range.value)"
-            >
-              {{ range.label }}
-            </button>
-          </div>
+        <!-- 赔率折线图 (复用 WinRateChart 组件) -->
+        <div class="chart-section">
+          <WinRateChart
+            ref="oddsChartRef"
+            :marketId="realMarketId || String(matchData.id)"
+            :homeTeamName="matchData.homeTeam.name"
+            :awayTeamName="matchData.awayTeam.name"
+            :homeOdds="matchData.odds.home"
+            :awayOdds="matchData.odds.away"
+          />
         </div>
-        
-        <div ref="chartRef" class="chart"></div>
-        </div>
-        -->
+
 
         <!-- 我的预测模块（左列内） -->
         <div class="my-predictions-section">
@@ -146,10 +128,46 @@
                   <span>{{ t('common.betAmount') }}:</span>
                   <span class="value">{{ order.amount }} KMARK</span>
                 </div>
-                <div class="detail-row">
+
+                <!-- 赔率对比显示 -->
+                <div class="odds-comparison" v-if="order.status === 'placed'">
+                  <div class="odds-compare-row">
+                    <div class="odds-item buy">
+                      <span class="odds-label">买入赔率</span>
+                      <span class="odds-value">@{{ order.odds }}</span>
+                    </div>
+                    <svg class="odds-arrow" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M5 12h14M12 5l7 7-7 7"/>
+                    </svg>
+                    <div class="odds-item current">
+                      <span class="odds-label">当前赔率</span>
+                      <span class="odds-value" :class="getOddsTrendClass(order)">@{{ getCurrentOdds(order) }}</span>
+                    </div>
+                  </div>
+                  <div class="odds-diff-info" :class="getOddsDiffClass(order)">
+                    <span class="diff-label">{{ getOddsDiffText(order) }}</span>
+                    <span class="diff-value">{{ calculateCurrentProfit(order) }}</span>
+                  </div>
+                </div>
+                
+                <!-- 已结算订单显示结算赔率 -->
+                <div class="odds-settled" v-else-if="order.status === 'settled'">
+                  <div class="detail-row">
+                    <span>买入赔率:</span>
+                    <span class="value">@{{ order.odds }}</span>
+                  </div>
+                  <div class="detail-row">
+                    <span>结算赔率:</span>
+                    <span class="value">@{{ order.close_odds || order.odds }}</span>
+                  </div>
+                </div>
+
+                <!-- 其他状态显示单一赔率 -->
+                 <div class="detail-row" v-else>
                   <span>{{ t('common.odds') }}:</span>
                   <span class="value">{{ order.odds }}</span>
                 </div>
+
                 <div class="detail-row">
                   <span>{{ t('common.leverage') }}:</span>
                   <span class="value">{{ order.leverage }}x</span>
@@ -417,6 +435,8 @@
               {{ t('sportDetail.leverage.actualInvest') }} <strong>{{ (betAmount * leverage).toFixed(2) }} KMARK</strong>
             </div>
           </div>
+
+
 
           <div class="potential-profit">
             <span>{{ t('common.potentialProfit') }}:</span>
@@ -717,17 +737,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import * as echarts from 'echarts';
 import CashOutDialog from '../../components/CashOutDialog.vue';
 import OddsAnalysisPanel from '../../components/sport/OddsAnalysisPanel.vue';
-import OddsTrendChart from '../../components/sport/OddsTrendChart.vue';
 import TpSlPanel from '../../components/sport/TpSlPanel.vue';
 import PlayerModal from '../../components/sport/PlayerModal.vue';
 import MatchStatsModal from '../../components/sport/MatchStatsModal.vue';
+import WinRateChart from '../../components/sport/WinRateChart.vue';
 
 const { t, locale } = useI18n();
 const router = useRouter();
@@ -768,46 +788,8 @@ const closeMatchModal = () => {
   selectedMatch.value = null;
 };
 
-// 图表引用
-const chartRef = ref<HTMLElement | null>(null);
-const chartInstance = ref<any>(null);  // ECharts 实例引用
-const MAX_CHART_POINTS = 100;  // 图表最大数据点数
-
-// 图表时间范围选择（注意：当前模板中图表已被注释）
-const selectedChartRange = ref('all');
-const chartTimeRanges = computed(() => [
-  { value: 'all', label: locale.value === 'zh' ? '全部' : 'All' },
-  { value: '1h', label: '1H' },
-  { value: '30m', label: '30M' },
-  { value: '10m', label: '10M' }
-]);
-void chartTimeRanges; // 暂时未使用，图表在模板中被注释
-
-// 切换时间范围
-const changeChartTimeRange = (range: string) => {
-  selectedChartRange.value = range;
-  initChart();  // 重新渲染图表
-};
-void changeChartTimeRange; // 暂时未使用，图表在模板中被注释
-
-// 根据时间范围过滤赔率历史数据
-const getFilteredOddsHistory = () => {
-  if (selectedChartRange.value === 'all' || oddsHistory.value.length === 0) {
-    return oddsHistory.value;
-  }
-  
-  const now = new Date();
-  let cutoffMinutes = 60;
-  
-  switch (selectedChartRange.value) {
-    case '1h': cutoffMinutes = 60; break;
-    case '30m': cutoffMinutes = 30; break;
-    case '10m': cutoffMinutes = 10; break;
-  }
-  
-  const cutoffTime = now.getTime() - cutoffMinutes * 60 * 1000;
-  return oddsHistory.value.filter(d => new Date(d.ts).getTime() >= cutoffTime);
-};
+// 赔率图表组件引用 (WinRateChart)
+const oddsChartRef = ref<InstanceType<typeof WinRateChart> | null>(null);
 
 // 下注数据
 const betAmount = ref(100);
@@ -2151,6 +2133,94 @@ watch(realMarketId, (newVal) => {
 onMounted(() => {
   initChart();
 });
+
+
+
+
+// ============================================
+// 订单赔率对比功能
+// ============================================
+
+/**
+ * 获取订单的当前实时赔率
+ */
+function getCurrentOdds(order: any): string {
+  if (!order || !matchData.value) return order.odds;
+  
+  // 根据订单的 option 返回对应的当前赔率
+  if (order.option === 1) {
+    return matchData.value.odds.home.toFixed(2);
+  } else if (order.option === 2) {
+    return matchData.value.odds.away.toFixed(2);
+  }
+  return order.odds;
+}
+
+/**
+ * 获取赔率趋势样式类
+ */
+function getOddsTrendClass(order: any): string {
+  const buyOdds = parseFloat(order.odds);
+  const currentOdds = parseFloat(getCurrentOdds(order));
+  
+  if (currentOdds > buyOdds) {
+    return 'odds-up';  // 赔率上涨（绿色）
+  } else if (currentOdds < buyOdds) {
+    return 'odds-down';  // 赔率下跌（红色）
+  }
+  return '';
+}
+
+/**
+ * 获取赔率差异文本
+ */
+function getOddsDiffText(order: any): string {
+  const buyOdds = parseFloat(order.odds);
+  const currentOdds = parseFloat(getCurrentOdds(order));
+  const diff = currentOdds - buyOdds;
+  
+  if (diff > 0) {
+    return `赔率上涨 +${diff.toFixed(2)}`;
+  } else if (diff < 0) {
+    return `赔率下跌 ${diff.toFixed(2)}`;
+  }
+  return '赔率持平';
+}
+
+/**
+ * 获取赔率差异样式类
+ */
+function getOddsDiffClass(order: any): string {
+  const buyOdds = parseFloat(order.odds);
+  const currentOdds = parseFloat(getCurrentOdds(order));
+  const diff = currentOdds - buyOdds;
+  
+  if (diff > 0) {
+    return 'profit-positive';
+  } else if (diff < 0) {
+    return 'profit-negative';
+  }
+  return '';
+}
+
+/**
+ * 计算基于当前赔率的预估收益
+ */
+function calculateCurrentProfit(order: any): string {
+  const amount = parseFloat(order.amount);
+  const buyOdds = parseFloat(order.odds);
+  const currentOdds = parseFloat(getCurrentOdds(order));
+  
+  // 新公式：收益 = 本金 × (当前赔率 - 买入赔率)
+  const profit = amount * (currentOdds - buyOdds);
+  
+  if (profit > 0) {
+    return `+${profit.toFixed(2)} KMARK`;
+  } else if (profit < 0) {
+    return `${profit.toFixed(2)} KMARK`;
+  }
+  return '0.00 KMARK';
+}
 </script>
 
 <style scoped>
@@ -3369,6 +3439,11 @@ onMounted(() => {
   cursor: not-allowed;
 }
 
+/* 赔率图表区域 */
+.chart-section {
+  margin-bottom: 1.5rem;
+}
+
 /* 我的预测 */
 .my-predictions-section {
   background: var(--bg-app);
@@ -4179,4 +4254,31 @@ onMounted(() => {
   border: 1px solid var(--border-light);
   margin-bottom: 0;
 }
+ .odds-comparison { background: rgba(59, 130, 246, 0.05); border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 8px; padding: 12px; margin: 8px 0; }
+
+.odds-compare-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+
+.odds-item { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+
+.odds-item.buy { text-align: left; }
+
+.odds-item.current { text-align: right; }
+
+.odds-label { font-size: 11px; color: rgba(255, 255, 255, 0.6); text-transform: uppercase; letter-spacing: 0.5px; }
+
+.odds-value { font-size: 16px; font-weight: 700; color: var(--color-brand); }
+
+.odds-value.odds-up { color: #10b981; animation: pulse-green 0.3s ease; }
+
+.odds-value.odds-down { color: #ef4444; animation: pulse-red 0.3s ease; }
+
+.odds-arrow { color: rgba(255, 255, 255, 0.4); flex-shrink: 0; }
+
+.odds-diff-info { display: flex; justify-content: space-between; padding: 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+
+.odds-diff-info.profit-positive { background: rgba(16, 185, 129, 0.15); color: #10b981; }
+
+.odds-diff-info.profit-negative { background: rgba(239, 68, 68, 0.15); color: #ef4444; }
+
+.odds-settled { padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.1); border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
 </style>

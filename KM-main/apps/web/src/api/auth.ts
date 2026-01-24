@@ -37,7 +37,7 @@ export async function getNonce(address: string, chainId: number): Promise<SiweNo
     
     // 特殊错误处理
     if (response.status === 400 && errorMessage.includes('unsupported_chain')) {
-      throw new Error('不支持的链，请切换到 BSC 网络 (Chain ID: 56 或 97)');
+      throw new Error('不支持的链，请切换到 HashKey Chain Testnet (Chain ID: 133)');
     }
     
     throw new Error(errorMessage);

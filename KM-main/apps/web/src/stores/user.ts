@@ -88,19 +88,19 @@ export const useUserStore = defineStore('user', () => {
       // 1. 获取链 ID 并检查是否支持
       const chainId = await getChainId();
       
-      // 如果不是 BSC 链，提示用户切换
-      if (chainId !== 56 && chainId !== 97) {
-        error.value = '请切换到 BSC 网络 (主网: 56 或 测试网: 97)';
+      // 如果不是 HashKey Chain Testnet，提示用户切换
+      if (chainId !== 133) {
+        error.value = '请切换到 HashKey Chain Testnet';
         isLoading.value = false;
         
-        // 尝试自动切换到 BSC 测试网
+        // 尝试自动切换
         try {
           const { switchChain } = await import('../utils/wallet');
-          await switchChain(97); // 默认切换到测试网
+          await switchChain(133);
           error.value = '';
         } catch (switchError: any) {
           console.error('切换网络失败:', switchError);
-          throw new Error('请手动切换到 BSC 网络');
+          throw new Error('请手动切换到 HashKey Chain Testnet');
         }
         isLoading.value = true;
       }

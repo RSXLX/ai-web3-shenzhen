@@ -17,23 +17,30 @@ module.exports = {
   },
 
   networks: {
-    // BSC 测试网 (使用QuickNode/Ankr节点)
+    // BSC Testnet
     bscTestnet: {
       url: process.env.BSC_TESTNET_RPC || "https://bsc-dataseed1.binance.org",
       chainId: 97,
-      gasPrice: 10000000000, // 10 Gwei
+      gasPrice: 10000000000,
       accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : [],
     },
 
-    // BSC 主网
+    // BSC Mainnet
     bscMainnet: {
       url: process.env.BSC_MAINNET_RPC || "https://bsc-dataseed1.binance.org",
       chainId: 56,
-      gasPrice: 5000000000, // 5 Gwei
+      gasPrice: 5000000000,
       accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : [],
     },
 
-    // 本地开发网络
+    // HashKey Chain Testnet
+    hashKeyTestnet: {
+      url: process.env.HASHKEY_TESTNET_RPC || "https://testnet.hsk.xyz",
+      chainId: 133,
+      accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : [],
+    },
+
+    // Localhost
     localhost: {
       url: "http://127.0.0.1:8545",
       chainId: 31337,
@@ -45,7 +52,18 @@ module.exports = {
     apiKey: {
       bscTestnet: process.env.BSCSCAN_API_KEY || "",
       bsc: process.env.BSCSCAN_API_KEY || "",
+      hashKeyTestnet: "abc", // Arbitrary value
     },
+    customChains: [
+      {
+        network: "hashKeyTestnet",
+        chainId: 133,
+        urls: {
+          apiURL: "https://testnet-explorer.hsk.xyz/api",
+          browserURL: "https://testnet-explorer.hsk.xyz"
+        }
+      }
+    ],
   },
 
   // Gas报告配置
