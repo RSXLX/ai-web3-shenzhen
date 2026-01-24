@@ -1422,8 +1422,106 @@ async fn match_limit_orders_for_market(
 }
 
 // ============================================
+// WebSocket 客户端命令处理
+// ============================================
+
+/// WebSocket 客户端命令结构
+#[derive(Deserialize, Debug)]
+struct WsClientCommand {
+    r#type: String,
+    #[serde(default)]
+    include_history: Option<bool>,
+    #[serde(default)]
+    history_limit: Option<i64>,
+    #[serde(default)]
+    since: Option<String>,
+}
+
+/// 获取全量历史赔率数据（用于 WebSocket subscribe 命令）
+async fn fetch_ws_odds_history(pool: &sqlx::PgPool, market_id: &str) -> Vec<serde_json::Value> {
+    // 全量返回历史数据（比赛时间短，不需要 limit）
+    let rows = sqlx::query(
+        r#"SELECT ts, home_odds, away_odds, period, clock_seconds 
+           FROM public.odds_ticks 
+           WHERE match_id = $1 
+           ORDER BY ts ASC"#
+    )
+    .bind(market_id)
+    .fetch_all(pool)
+    .await;
+    
+    match rows {
+        Ok(list) => {
+            list.iter().map(|r| {
+                let ts: chrono::DateTime<chrono::Utc> = r.try_get("ts").unwrap_or(chrono::Utc::now());
+                let home: f64 = r.try_get("home_odds").unwrap_or(0.0);
+                let away: f64 = r.try_get("away_odds").unwrap_or(0.0);
+                let period: Option<i32> = r.try_get("period").ok();
+                let clock: Option<i32> = r.try_get("clock_seconds").ok();
+                serde_json::json!({
+                    "ts": ts,
+                    "home": home,
+                    "away": away,
+                    "period": period,
+                    "clock": clock
+                })
+            }).collect()
+        }
+        Err(e) => {
+            tracing::error!(target: "ws_stream", "Failed to fetch history: {}", e);
+            vec![]
+        }
+    }
+}
+
+/// 获取指定时间之后的增量历史数据（用于断线重连）
+async fn fetch_ws_odds_since(pool: &sqlx::PgPool, market_id: &str, since: &str) -> Vec<serde_json::Value> {
+    let since_dt = since.parse::<chrono::DateTime<chrono::Utc>>().ok();
+    
+    let rows = if let Some(dt) = since_dt {
+        sqlx::query(
+            r#"SELECT ts, home_odds, away_odds, period, clock_seconds 
+               FROM public.odds_ticks 
+               WHERE match_id = $1 AND ts > $2
+               ORDER BY ts ASC"#
+        )
+        .bind(market_id)
+        .bind(dt)
+        .fetch_all(pool)
+        .await
+    } else {
+        // 如果时间解析失败，返回空
+        return vec![];
+    };
+    
+    match rows {
+        Ok(list) => {
+            list.iter().map(|r| {
+                let ts: chrono::DateTime<chrono::Utc> = r.try_get("ts").unwrap_or(chrono::Utc::now());
+                let home: f64 = r.try_get("home_odds").unwrap_or(0.0);
+                let away: f64 = r.try_get("away_odds").unwrap_or(0.0);
+                let period: Option<i32> = r.try_get("period").ok();
+                let clock: Option<i32> = r.try_get("clock_seconds").ok();
+                serde_json::json!({
+                    "ts": ts,
+                    "home": home,
+                    "away": away,
+                    "period": period,
+                    "clock": clock
+                })
+            }).collect()
+        }
+        Err(e) => {
+            tracing::error!(target: "ws_stream", "Failed to fetch history since {}: {}", since, e);
+            vec![]
+        }
+    }
+}
+
+// ============================================
 // WebSocket 实时推送端点
 // ============================================
+
 
 /// WebSocket实时推送端点
 /// 替代SSE，提供更可靠的实时数据推送
@@ -1457,10 +1555,12 @@ pub async fn ws_stream(
     };
     
     let market_id_clone = market_id.clone();
+    let db_pool = state.db_pool.clone();
     
     // Spawn WebSocket handler task
     actix_web::rt::spawn(async move {
         let mut rx = rx;
+        let pool = db_pool;
         
         // 发送连接成功消息
         let connected_msg = serde_json::json!({
@@ -1520,8 +1620,81 @@ pub async fn ws_stream(
                             // 心跳响应，忽略
                         }
                         Some(Ok(actix_ws::Message::Text(text))) => {
-                            // 处理客户端消息（如果需要）
+                            // 解析客户端命令
                             tracing::debug!(target: "ws_stream", "Received text: {}", text);
+                            
+                            if let Ok(cmd) = serde_json::from_str::<WsClientCommand>(&text) {
+                                match cmd.r#type.as_str() {
+                                    "subscribe" => {
+                                        tracing::info!(target: "ws_stream", "Processing subscribe command for market_id={}", market_id_clone);
+                                        
+                                        // 获取全量历史数据（比赛时间短，不需要limit）
+                                        if cmd.include_history.unwrap_or(true) {
+                                            let history = fetch_ws_odds_history(&pool, &market_id_clone).await;
+                                            let history_msg = serde_json::json!({
+                                                "kind": "history",
+                                                "market_id": market_id_clone,
+                                                "series": history,
+                                                "count": history.len()
+                                            });
+                                            
+                                            if let Err(e) = session.text(history_msg.to_string()).await {
+                                                tracing::error!(target: "ws_stream", "Failed to send history: {}", e);
+                                                break;
+                                            }
+                                            tracing::info!(target: "ws_stream", "Sent {} history points for market_id={}", history.len(), market_id_clone);
+                                        }
+                                        
+                                        // 发送订阅成功确认
+                                        let subscribed_msg = serde_json::json!({
+                                            "kind": "status",
+                                            "status": "subscribed",
+                                            "market_id": market_id_clone
+                                        });
+                                        if let Err(e) = session.text(subscribed_msg.to_string()).await {
+                                            tracing::error!(target: "ws_stream", "Failed to send subscribed status: {}", e);
+                                            break;
+                                        }
+                                    }
+                                    "subscribe_since" => {
+                                        // 断线重连：增量历史数据
+                                        if let Some(since) = cmd.since {
+                                            tracing::info!(target: "ws_stream", "Processing subscribe_since for market_id={}, since={}", market_id_clone, since);
+                                            
+                                            let history = fetch_ws_odds_since(&pool, &market_id_clone, &since).await;
+                                            let history_msg = serde_json::json!({
+                                                "kind": "history",
+                                                "market_id": market_id_clone,
+                                                "series": history,
+                                                "count": history.len(),
+                                                "incremental": true
+                                            });
+                                            
+                                            if let Err(e) = session.text(history_msg.to_string()).await {
+                                                tracing::error!(target: "ws_stream", "Failed to send incremental history: {}", e);
+                                                break;
+                                            }
+                                            tracing::info!(target: "ws_stream", "Sent {} incremental history points for market_id={}", history.len(), market_id_clone);
+                                        }
+                                        
+                                        // 发送订阅成功确认
+                                        let subscribed_msg = serde_json::json!({
+                                            "kind": "status",
+                                            "status": "subscribed",
+                                            "market_id": market_id_clone
+                                        });
+                                        let _ = session.text(subscribed_msg.to_string()).await;
+                                    }
+                                    "ping" => {
+                                        // 应用层心跳
+                                        let pong_msg = serde_json::json!({"kind": "pong"});
+                                        let _ = session.text(pong_msg.to_string()).await;
+                                    }
+                                    _ => {
+                                        tracing::debug!(target: "ws_stream", "Unknown command type: {}", cmd.r#type);
+                                    }
+                                }
+                            }
                         }
                         Some(Ok(actix_ws::Message::Close(_))) => {
                             tracing::info!(target: "ws_stream", "Client closed connection");

@@ -32,9 +32,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import * as echarts from 'echarts';
+import { useOddsStream, type OddsTick } from '../../composables/useOddsStream';
 
 const { t, locale } = useI18n();
 
@@ -44,6 +45,7 @@ const props = defineProps<{
   awayTeamName: string;
   homeOdds: number;
   awayOdds: number;
+  marketId?: string; // 新增：市场 ID，用于加载历史数据
 }>();
 
 // 图表引用
@@ -59,6 +61,16 @@ const timeRanges = computed(() => [
   { value: '10m', label: '10M' },
   { value: '5m', label: '5M' }
 ]);
+
+// 使用 WebSocket 加载历史数据（如果有 marketId）
+const { oddsHistory, isLoading: wsLoading } = props.marketId 
+  ? useOddsStream(toRef(props, 'marketId') as any, {
+      autoConnect: true,
+      autoSubscribe: true,
+      includeHistory: true,
+      reconnectInterval: 60000,
+    })
+  : { oddsHistory: ref<OddsTick[]>([]), isLoading: ref(false) };
 
 // 图表数据
 const chartData = ref<{
@@ -280,13 +292,32 @@ watch(selectedRange, () => {
 onMounted(() => {
   initChart();
   
-  // 初始化数据点
-  if (props.homeOdds > 0 || props.awayOdds > 0) {
+  // 如果没有 marketId，使用初始 props 初始化数据点
+  if (!props.marketId && (props.homeOdds > 0 || props.awayOdds > 0)) {
     updateChartWithLiveOdds(props.homeOdds, props.awayOdds);
   }
   
   window.addEventListener('resize', handleResize);
 });
+
+// 监听 WebSocket 历史数据加载
+watch(oddsHistory, (history) => {
+  if (history && history.length > 0) {
+    // 清空当前数据
+    chartData.value = { timestamps: [], homeOdds: [], awayOdds: [] };
+    
+    // 加载历史数据
+    history.forEach(tick => {
+      const date = new Date(tick.ts);
+      const timeStr = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+      chartData.value.timestamps.push(timeStr);
+      chartData.value.homeOdds.push(tick.home);
+      chartData.value.awayOdds.push(tick.away);
+    });
+    
+    updateChart();
+  }
+}, { deep: true });
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize);

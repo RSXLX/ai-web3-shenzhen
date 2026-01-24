@@ -67,10 +67,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, toRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import * as echarts from 'echarts';
-import { getHistoryOdds } from '../../api/sportsLive';
+import { useOddsStream, type OddsTick } from '../../composables/useOddsStream';
 
 const { t, locale } = useI18n();
 
@@ -80,21 +80,25 @@ const props = defineProps<{
   awayTeam: string;
 }>();
 
+// 使用 WebSocket 统一数据流
+const { 
+  isLoading, 
+  error: wsError, 
+  oddsHistory: oddsData,
+  latestOdds 
+} = useOddsStream(toRef(props, 'marketId'), {
+  autoConnect: true,
+  autoSubscribe: true,
+  includeHistory: true,
+  reconnectInterval: 60000, // 60秒重连间隔
+});
+
 const chartRef = ref<HTMLElement | null>(null);
-const isLoading = ref(true);
 const error = ref('');
 const selectedRange = ref('all');
 const chartType = ref<'line' | 'candlestick'>('line');
 
 let chartInstance: echarts.ECharts | null = null;
-
-interface OddsTick {
-  ts: string;
-  home: number;
-  away: number;
-}
-
-const oddsData = ref<OddsTick[]>([]);
 
 const timeRanges = computed(() => [
   { value: 'all', label: locale.value === 'zh' ? '全部' : 'All' },
@@ -201,32 +205,8 @@ const ohlcData = computed(() => {
   return { home: homeOHLC, away: awayOHLC, times };
 });
 
-const fetchOddsHistory = async () => {
-  try {
-    isLoading.value = true;
-    error.value = '';
-    
-    const result = await getHistoryOdds(props.marketId, 500);
-    
-    if (result.ok && result.series) {
-      oddsData.value = result.series;
-    } else {
-      // 如果 API 没有数据，使用 Mock 数据
-      oddsData.value = generateMockData();
-    }
-    
-    await nextTick();
-    initChart();
-  } catch (e) {
-    console.error('获取历史赔率失败:', e);
-    // 使用 Mock 数据
-    oddsData.value = generateMockData();
-    await nextTick();
-    initChart();
-  } finally {
-    isLoading.value = false;
-  }
-};
+// fetchOddsHistory 已被 useOddsStream 替代
+// 数据通过 WebSocket 自动加载
 
 // 生成 Mock 赔率历史数据
 const generateMockData = (): OddsTick[] => {
@@ -496,9 +476,31 @@ const handleResize = () => {
   chartInstance?.resize();
 };
 
+// 监听数据变化，初始化/更新图表
+watch(oddsData, async (newData) => {
+  if (newData && newData.length > 0) {
+    await nextTick();
+    initChart();
+  }
+}, { deep: true });
+
+// 监听实时更新，增量追加
+watch(latestOdds, (tick) => {
+  if (tick && chartInstance) {
+    // 图表会通过 oddsData 自动更新
+  }
+});
+
+// 监听 WebSocket 错误
+watch(wsError, (err) => {
+  if (err) {
+    error.value = err;
+  }
+});
+
 onMounted(() => {
-  fetchOddsHistory();
   window.addEventListener('resize', handleResize);
+  // 数据加载由 useOddsStream 自动处理
 });
 
 onUnmounted(() => {

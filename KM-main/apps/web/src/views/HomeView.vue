@@ -97,6 +97,7 @@
           <WinRateChart
             v-if="featuredMarket"
             ref="winRateChartRef"
+            :market-id="featuredMarket.marketId"
             :home-team-name="featuredMarket.homeTeam"
             :away-team-name="featuredMarket.awayTeam"
             :home-odds="featuredLiveOdds.home || featuredMarket.homeOdds"
