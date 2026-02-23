@@ -123,7 +123,9 @@ const stopLossOdds = ref<number | null>(null);
 const calculateProfit = (targetOdds: number) => {
   const entryOdds = props.currentOdds;
   const amount = props.betAmount * props.leverage;
-  const profit = amount * (targetOdds / entryOdds - 1);
+  // 修复: KMarket使用赔率差模型
+  // 收益 = 名义价值 × (目标赔率 - 入场赔率)
+  const profit = amount * (targetOdds - entryOdds);
   return profit.toFixed(2);
 };
 

@@ -87,10 +87,11 @@ export function useOddsStream(
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let isManualClose = false;
 
-  // 构建 WebSocket URL
+  // 构建 WebSocket URL - 始终使用当前页面的 host（支持 ngrok 代理）
   const getWsUrl = (): string => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = import.meta.env.VITE_WS_HOST || window.location.host;
+    // 使用当前页面的 host，确保通过代理（ngrok/Vite）访问时正常工作
+    const host = window.location.host;
     return `${protocol}//${host}/api/v1/sports/live/ws?market_id=${marketIdRef.value}`;
   };
 

@@ -639,11 +639,12 @@ pub struct SettlementResult {
 }
 
 impl OrderRepository {
-    /// 结算单个订单
+    /// 结算单个订单（赔率差模型）
     pub async fn settle_order(
         &self,
         id: i64,
         winning_option: i16,
+        close_odds: f64,
         audit_detail: serde_json::Value
     ) -> Result<(Order, SettlementResult), DataAccessError> {
         if id <= 0 { return Err(DataAccessError::InvalidArgument("id".into())); }
@@ -668,15 +669,17 @@ impl OrderRepository {
         let user_id: i64 = order_row.try_get("user_id").unwrap_or(0);
         let order_id: i64 = order_row.try_get("order_id").unwrap_or(0);
         
-        // 2. 计算盈亏
+        // 2. 计算盈亏（赔率差模型）
         let is_draw = winning_option == 2;
         let is_win = option == winning_option;
         
         let (close_price, close_pnl) = if is_draw {
             (amount, 0.0)  // 平局: 退还本金
         } else if is_win {
-            let payout = amount * odds;
-            (payout, payout - amount)  // 胜利: 本金 × 赔率
+            // 赔率差模型: 收益 = 本金 × (结算赔率 - 买入赔率)
+            let odds_diff = close_odds - odds;
+            let pnl = amount * odds_diff;
+            (amount + pnl, pnl)  // 返还本金 + 盈亏
         } else {
             (0.0, -amount)  // 失败: 损失全部本金
         };
@@ -752,15 +755,37 @@ impl OrderRepository {
         }))
     }
     
-    /// 批量结算市场下所有订单
+    /// 批量结算市场下所有订单（赔率差模型）
     pub async fn settle_orders_by_market(
         &self,
         market_id: i64,
         winning_option: i16
     ) -> Result<Vec<SettlementResult>, DataAccessError> {
+        // 获取市场赔率（用于赔率差计算）
+        let market_row = sqlx::query(
+            r#"SELECT live_odds_home_bps, live_odds_away_bps, odds_home_bps, odds_away_bps FROM markets WHERE id = $1"#
+        )
+        .bind(market_id)
+        .fetch_optional(&self.db_pool)
+        .await
+        .map_err(translate_sqlx_error)?;
+        
+        let (home_odds, away_odds) = if let Some(row) = market_row {
+            let live_home: i32 = row.try_get("live_odds_home_bps").unwrap_or(0);
+            let live_away: i32 = row.try_get("live_odds_away_bps").unwrap_or(0);
+            let init_home: i32 = row.try_get("odds_home_bps").unwrap_or(20000);
+            let init_away: i32 = row.try_get("odds_away_bps").unwrap_or(20000);
+            (
+                if live_home > 0 { live_home as f64 / 10000.0 } else { init_home as f64 / 10000.0 },
+                if live_away > 0 { live_away as f64 / 10000.0 } else { init_away as f64 / 10000.0 },
+            )
+        } else {
+            (2.0, 2.0) // 默认赔率
+        };
+        
         // 获取所有待结算订单
-        let order_ids: Vec<(i64,)> = sqlx::query_as(r#"
-            SELECT id FROM orders WHERE market_id = $1 AND status = 'placed'
+        let order_rows = sqlx::query(r#"
+            SELECT id, option FROM orders WHERE market_id = $1 AND status = 'placed'
         "#)
         .bind(market_id)
         .fetch_all(&self.db_pool)
@@ -769,10 +794,16 @@ impl OrderRepository {
         
         let mut results = Vec::new();
         
-        for (order_id,) in order_ids {
+        for row in order_rows {
+            let order_id: i64 = row.try_get("id").unwrap_or(0);
+            let option: i16 = row.try_get("option").unwrap_or(0);
+            // 根据option选择对应赔率
+            let close_odds = if option == 1 { home_odds } else { away_odds };
+            
             match self.settle_order(
                 order_id,
                 winning_option,
+                close_odds,
                 serde_json::json!({"market_id": market_id, "winning_option": winning_option})
             ).await {
                 Ok((_, result)) => results.push(result),

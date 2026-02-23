@@ -187,9 +187,9 @@ export function createLiveWebSocket(
   onMessage: (data: SSEUpdateMessage) => void,
   onError?: (error: Event) => void
 ): () => void {
-  // 构建 WebSocket URL
+  // 构建 WebSocket URL - 始终使用当前页面的 host（支持 ngrok 代理）
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const host = import.meta.env.VITE_WS_HOST || window.location.host;
+  const host = window.location.host;
   const wsUrl = `${protocol}//${host}/api/v1/sports/live/ws?market_id=${marketId}`;
   
   let ws: WebSocket | null = null;

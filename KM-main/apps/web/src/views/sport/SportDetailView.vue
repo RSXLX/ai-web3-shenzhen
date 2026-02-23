@@ -646,11 +646,6 @@
             </div>
           </div>
 
-          <div class="potential-profit">
-            <span>{{ t("common.potentialProfit") }}:</span>
-            <span class="profit-amount">${{ calculateProfit() }}</span>
-          </div>
-
           <!-- 止盈止损设置 -->
           <TpSlPanel
             :currentOdds="
@@ -1102,7 +1097,6 @@ const closeMatchModal = () => {
   selectedMatch.value = null;
 };
 
-
 // ECharts 图表相关
 const chartRef = ref<HTMLElement | null>(null);
 const chartInstance = ref<echarts.ECharts | null>(null);
@@ -1469,7 +1463,9 @@ async function fetchUserOrders(marketId: string) {
       userOrders.value = orders.map((o: any) => {
         const amount = parseFloat(o.amount) || 0;
         const odds = parseFloat(o.odds) || 1;
-        const profit = amount * odds - amount;
+        // 修复: KMarket使用赔率差模型,初始潜在收益为0
+        // 实际收益 = amount × (平仓赔率 - 买入赔率)
+        const profit = 0;  // 下单时赔率差为0,无潜在收益
         const isSettled = o.status === "settled";
         const closePnl = o.close_pnl ? parseFloat(o.close_pnl) : null;
         const isWin = isSettled && closePnl !== null && closePnl > 0;
@@ -1541,7 +1537,8 @@ async function fetchUserOrders(marketId: string) {
               ? `${closePnl >= 0 ? "+" : ""}${closePnl.toFixed(2)} KMARK`
               : null,
           isProfit: closePnl !== null ? closePnl > 0 : null,
-          payout: isWin ? parseFloat((amount * odds).toFixed(2)) : 0,
+          // 使用后端结算时计算的close_price（已基于赔率差模型）
+          payout: o.close_price ? parseFloat(parseFloat(o.close_price).toFixed(2)) : 0,
 
           // 结算
           closedAt: o.closed_at,
@@ -1990,14 +1987,6 @@ onUnmounted(() => {
 });
 
 // 计算潜在收益
-const calculateProfit = () => {
-  const odds =
-    selectedOption.value === 1
-      ? matchData.value.odds.home
-      : matchData.value.odds.away;
-  const profit = betAmount.value * leverage.value * (odds - 1);
-  return profit.toFixed(2);
-};
 
 // 确认下注
 const confirmBet = async () => {
@@ -2186,7 +2175,11 @@ const getStatusText = (status: string) => {
 const oddsHistory = ref<Array<{ ts: string; home: number; away: number }>>([]);
 
 // 根据时间范围过滤赔率历史数据
-function getFilteredOddsHistory(): Array<{ ts: string; home: number; away: number }> {
+function getFilteredOddsHistory(): Array<{
+  ts: string;
+  home: number;
+  away: number;
+}> {
   // 直接返回全部历史数据（未来可扩展时间范围过滤）
   return oddsHistory.value;
 }
@@ -3469,24 +3462,6 @@ function calculateCurrentProfit(order: any): string {
   margin-top: 0.5rem;
   color: var(--text-tertiary);
   font-size: 0.8rem;
-}
-
-.potential-profit {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem;
-  background-color: rgba(249, 115, 22, 0.1);
-  border: 1px solid var(--color-brand);
-  border-radius: 0.5rem;
-  margin-bottom: 1.5rem;
-  color: var(--text-primary);
-}
-
-.profit-amount {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--color-brand);
 }
 
 .action-buttons {

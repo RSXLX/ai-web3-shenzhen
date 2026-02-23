@@ -275,7 +275,7 @@ async fn auto_close_order(
     Ok(())
 }
 
-/// 计算平仓盈亏
+/// 计算平仓盈亏（赔率差模型）
 fn calculate_close_pnl(
     entry_odds: f64,
     close_odds: f64,
@@ -283,21 +283,21 @@ fn calculate_close_pnl(
     leverage: Option<i16>,
     margin: Option<f64>,
 ) -> (f64, f64) {
+    // 赔率差模型: 盈亏 = 本金 × (平仓赔率 - 买入赔率)
+    let odds_diff = close_odds - entry_odds;
+    
     // 如果有杠杆
     if let (Some(lev), Some(mar)) = (leverage, margin) {
         if lev > 1 {
-            // 杠杆交易：盈亏基于赔率变化和保证金
-            // close_price = margin * (close_odds / entry_odds) * leverage
-            // close_pnl = close_price - margin
-            let multiplier = close_odds / entry_odds;
-            let close_price = mar * multiplier * (lev as f64);
-            let close_pnl = close_price - mar;
+            // 杠杆交易: pnl = amount × odds_diff (amount = margin × leverage)
+            let close_pnl = amount * odds_diff;
+            let close_price = mar + close_pnl;  // 返还保证金 + 盈亏
             return (close_price, close_pnl);
         }
     }
     
-    // 普通订单：close_price = amount * close_odds
-    let close_price = amount * close_odds;
-    let close_pnl = close_price - amount;
+    // 普通订单: pnl = amount × (close_odds - entry_odds)
+    let close_pnl = amount * odds_diff;
+    let close_price = amount + close_pnl;  // 返还本金 + 盈亏
     (close_price, close_pnl)
 }

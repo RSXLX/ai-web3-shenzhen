@@ -129,14 +129,7 @@ async fn process_task(
 
     let wallet = wallets.get(&relayer_addr).ok_or_else(|| anyhow::anyhow!("Relayer wallet not found"))?;
     
-    // 1. Nonce
-    let nonce = if let Some(n) = task.nonce {
-        U256::from(n)
-    } else {
-        nonce_manager.get_next_nonce(relayer_addr).await.map_err(|e| anyhow::anyhow!(e))?
-    };
-
-    // 2. Data & Value
+    // 2. Data & Value (prepare before retry loop)
     let data = Bytes::from_str(&task.data)?;
     let value_str = task.value.trim_start_matches("0x");
     let value = if value_str.is_empty() {
@@ -146,43 +139,124 @@ async fn process_task(
     };
     let to_addr = Address::from_str(&task.to)?;
 
-    // 3. Gas Price
-    let gas_price = chain_service.get_gas_price().await.map_err(|e| anyhow::anyhow!(e))?;
+    // Retry loop for nonce issues
+    const MAX_RETRIES: u32 = 3;
+    let mut last_error: Option<anyhow::Error> = None;
+    
+    for attempt in 0..=MAX_RETRIES {
+        if attempt > 0 {
+            tracing::info!("Retry attempt {} for task {} after nonce sync", attempt, task.task_id);
+        }
+        
+        // 1. Nonce - 每次重试都重新获取
+        let nonce = if let Some(n) = task.nonce {
+            U256::from(n)
+        } else {
+            match nonce_manager.get_next_nonce(relayer_addr).await {
+                Ok(n) => n,
+                Err(e) => {
+                    last_error = Some(anyhow::anyhow!("Failed to get nonce: {}", e));
+                    continue;
+                }
+            }
+        };
+        
+        tracing::debug!("Using nonce {} for task {}", nonce, task.task_id);
 
-    // 4. Build Tx Request
-    let mut tx_req = Eip1559TransactionRequest::new()
-        .from(relayer_addr)
-        .to(to_addr)
-        .value(value)
-        .data(data.clone())
-        .nonce(nonce)
-        .chain_id(wallet.chain_id())
-        .max_fee_per_gas(gas_price) // Simple assumption
-        .max_priority_fee_per_gas(gas_price); // Simple assumption
+        // 3. Gas Price
+        let gas_price = match chain_service.get_gas_price().await {
+            Ok(p) => p,
+            Err(e) => {
+                last_error = Some(anyhow::anyhow!("Failed to get gas price: {}", e));
+                continue;
+            }
+        };
 
-    // 5. Gas Limit
-    if let Some(limit) = task.gas_limit {
-        tx_req = tx_req.gas(limit);
-    } else {
-        // Estimate
-        // We need to pass a TransactionRequest to estimate_gas (as per our interface)
-        let legacy_req = TransactionRequest::new()
+        // 4. Build Tx Request
+        let mut tx_req = Eip1559TransactionRequest::new()
             .from(relayer_addr)
             .to(to_addr)
+            .value(value)
             .data(data.clone())
-            .value(value);
-        
-        let estimated = chain_service.estimate_gas(&legacy_req).await.map_err(|e| anyhow::anyhow!(e))?;
-        tx_req = tx_req.gas(estimated);
+            .nonce(nonce)
+            .chain_id(wallet.chain_id())
+            .max_fee_per_gas(gas_price)
+            .max_priority_fee_per_gas(gas_price);
+
+        // 5. Gas Limit
+        if let Some(limit) = task.gas_limit {
+            tx_req = tx_req.gas(limit);
+        } else {
+            let legacy_req = TransactionRequest::new()
+                .from(relayer_addr)
+                .to(to_addr)
+                .data(data.clone())
+                .value(value);
+            
+            match chain_service.estimate_gas(&legacy_req).await {
+                Ok(estimated) => tx_req = tx_req.gas(estimated),
+                Err(e) => {
+                    last_error = Some(anyhow::anyhow!("Failed to estimate gas: {}", e));
+                    continue;
+                }
+            }
+        }
+
+        // 6. Sign
+        let typed_tx: TypedTransaction = tx_req.into();
+        let signature = match wallet.sign_transaction(&typed_tx).await {
+            Ok(s) => s,
+            Err(e) => {
+                last_error = Some(anyhow::anyhow!("Failed to sign transaction: {}", e));
+                continue;
+            }
+        };
+        let signed_tx = typed_tx.rlp_signed(&signature);
+
+        // 7. Send
+        match chain_service.send_raw_transaction(signed_tx).await {
+            Ok(tx_hash) => {
+                // 成功发送，返回结果
+                return handle_tx_success(tx_hash, task, relayer_addr, db_pool, chain_service).await;
+            }
+            Err(e) => {
+                let err_str = e.to_string();
+                tracing::warn!("Transaction send failed (attempt {}): {}", attempt + 1, err_str);
+                
+                // 检查是否是 nonce 相关错误
+                if err_str.contains("nonce too low") || err_str.contains("nonce") || err_str.contains("replacement transaction underpriced") {
+                    tracing::info!("Detected nonce error, syncing from chain...");
+                    
+                    // 从链上同步 nonce
+                    if let Err(sync_err) = nonce_manager.sync_from_chain(relayer_addr).await {
+                        tracing::error!("Failed to sync nonce from chain: {}", sync_err);
+                    } else {
+                        tracing::info!("Successfully synced nonce from chain for {:?}", relayer_addr);
+                    }
+                    
+                    last_error = Some(anyhow::anyhow!("{}", err_str));
+                    // 继续下一次重试
+                    continue;
+                } else {
+                    // 非 nonce 错误，直接返回失败
+                    return Err(anyhow::anyhow!("{}", err_str));
+                }
+            }
+        }
     }
+    
+    // 所有重试都失败了
+    Err(last_error.unwrap_or_else(|| anyhow::anyhow!("Transaction failed after {} retries", MAX_RETRIES)))
+}
 
-    // 6. Sign
-    let typed_tx: TypedTransaction = tx_req.into();
-    let signature = wallet.sign_transaction(&typed_tx).await?;
-    let signed_tx = typed_tx.rlp_signed(&signature);
-
-    // 7. Send
-    let tx_hash = chain_service.send_raw_transaction(signed_tx).await.map_err(|e| anyhow::anyhow!(e))?;
+// 抽取成功处理逻辑到单独函数
+async fn handle_tx_success(
+    tx_hash: TxHash,
+    task: &RelayerTask,
+    relayer_addr: Address,
+    db_pool: &PgPool,
+    chain_service: &Arc<ChainService>,
+) -> anyhow::Result<()> {
     
     tracing::info!("Tx Sent: {:?} for Task {}", tx_hash, task.task_id);
 
